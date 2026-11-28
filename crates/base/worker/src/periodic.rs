@@ -2,9 +2,8 @@
 //!
 //! # Metrics
 //!
-//! A [`Runner`] keeps the metric named by [`STARTED`], and runs its job [`Measured`], which keeps
-//! those of each run. Each has the job's name as its `job_name` label, as in its logs. Times are
-//! in unix seconds.
+//! A [`Runner`] keeps the [`RunnerMetrics`], and runs its job [`Measured`], which keeps the
+//! [`JobMetrics`](crate::JobMetrics) of each run.
 
 use std::any::Any;
 use std::panic::AssertUnwindSafe;
@@ -17,6 +16,7 @@ use uima_cancel::{CancelExt as _, CancelToken};
 use uima_lock::{Lock, LockKey, Ttl};
 use uima_time::{Clock, SystemClock, TimestampExt as _};
 
+use uima_metrics::{Gauge, metrics};
 use uima_runtime::Subsystem;
 
 use crate::{Job, Locked, Measured};
@@ -24,8 +24,14 @@ use crate::{Job, Locked, Measured};
 #[cfg(test)]
 mod tests;
 
-/// The gauge of when the runner started.
-pub const STARTED: &str = "job_started_timestamp_seconds";
+/// The metrics of a [`Runner`], with the job's name as their `job_name` label, as in its logs.
+/// Times are in unix seconds.
+#[metrics(labels(job_name: &str))]
+pub struct RunnerMetrics {
+    /// When the runner started.
+    #[metric(name = "job_started_timestamp_seconds")]
+    started: Gauge,
+}
 
 /// When a job runs.
 #[derive(Clone, Copy, Debug)]
@@ -133,7 +139,9 @@ impl<J: Job> Runner<J> {
         let name = self.job.name().to_owned();
         let job_name = name.as_str();
 
-        metrics::gauge!(STARTED, "job_name" => name.clone()).set(clock.now().unix_seconds());
+        RunnerMetrics::with(job_name)
+            .started()
+            .set(clock.now().unix_seconds());
 
         info!(job_name, "started");
 

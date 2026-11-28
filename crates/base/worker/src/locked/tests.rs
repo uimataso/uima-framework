@@ -3,10 +3,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use metrics_util::debugging::{DebugValue, DebuggingRecorder, Snapshotter};
 use uima_core::{Failure, FailureKind, PortResult};
 use uima_lock::testing::MemoryLockProvider;
 use uima_lock::{Extended, Lease, LockClient, LockProvider, TryAcquire};
+use uima_metrics::testing::{MetricsCapture, Series, Value};
 use uima_testing::{assert, check};
 
 use super::*;
@@ -87,32 +87,41 @@ fn held(takes: Duration) -> Held {
     }
 }
 
-/// What a recorder saw: each counter by its name and `outcome`, and the names of the gauges.
+/// What was recorded for the job, with each counter by its name and `outcome`, and the names of
+/// the gauges.
 #[derive(Debug, Default, PartialEq)]
 struct Seen {
     counters: BTreeMap<String, u64>,
     gauges: BTreeSet<String>,
 }
 
-fn seen_in(snapshotter: &Snapshotter) -> Seen {
+fn seen_in(metrics: &MetricsCapture) -> Seen {
     let mut seen = Seen::default();
-    for (key, _, _, value) in snapshotter.snapshot().into_vec() {
-        let key = key.key();
-        let label = |name| key.labels().find(|label| label.key() == name);
-        check!(label("job_name").map(|label| label.value()) == Some("purge"));
-        let name = key.name().to_owned();
+    for Series {
+        name,
+        mut labels,
+        value,
+    } in metrics.series()
+    {
+        check!(
+            labels.remove("job_name").as_deref() == Some("purge"),
+            "{name}"
+        );
+        let outcome = labels.remove("outcome");
+        check!(labels.is_empty(), "{name}: {labels:?}");
         match value {
-            DebugValue::Counter(count) => {
-                let name = match label("outcome") {
-                    Some(outcome) => format!("{name}{{{}}}", outcome.value()),
+            Value::Counter(count) => {
+                let name = match outcome {
+                    Some(outcome) => format!("{name}{{{outcome}}}"),
                     None => name,
                 };
                 seen.counters.insert(name, count);
             }
-            DebugValue::Gauge(_) => {
+            Value::Gauge(_) => {
+                check!(outcome == None, "{name}");
                 seen.gauges.insert(name);
             }
-            DebugValue::Histogram(_) => panic!("unexpected histogram {name}"),
+            Value::Histogram(_) => panic!("unexpected histogram {name}"),
         }
     }
     seen
@@ -140,9 +149,8 @@ async fn run_once(
     store: Rigged,
     meanwhile: impl AsyncFnOnce(&LockClient<Rigged>, &CancelToken),
 ) -> Ran {
-    let recorder = DebuggingRecorder::new();
-    let snapshotter = recorder.snapshotter();
-    let _recording = metrics::set_default_local_recorder(&recorder);
+    let metrics = MetricsCapture::new();
+    let _recording = metrics.start();
     let (locks, driver) = uima_lock::new(store);
     let cancel = CancelToken::new();
     let mut one = Locked::new(Measured::new(job), locks.clone(), KEY, TTL);
@@ -169,15 +177,18 @@ async fn run_once(
     Ran {
         ended,
         let_go,
-        seen: seen_in(&snapshotter),
+        seen: seen_in(&metrics),
     }
 }
 
 /// Measured's gauges, for a run that ran the job.
 fn ran_gauges() -> BTreeSet<String> {
-    [crate::LAST_ATTEMPT, crate::LAST_SUCCESS]
-        .map(str::to_owned)
-        .into()
+    [
+        "job_last_attempt_timestamp_seconds",
+        "job_last_success_timestamp_seconds",
+    ]
+    .map(str::to_owned)
+    .into()
 }
 
 #[tokio::test(start_paused = true)]
@@ -307,9 +318,8 @@ async fn a_runner_on_one_instance_counts_only_the_runs_it_ran() {
 
     use crate::periodic::{Behavior, Config, FirstRun, Runner};
 
-    let recorder = DebuggingRecorder::new();
-    let snapshotter = recorder.snapshotter();
-    let _recording = metrics::set_default_local_recorder(&recorder);
+    let metrics = MetricsCapture::new();
+    let _recording = metrics.start();
     let (locks, driver) = uima_lock::new(Rigged::default());
     let cancel = CancelToken::new();
     let config = Config {
@@ -342,7 +352,7 @@ async fn a_runner_on_one_instance_counts_only_the_runs_it_ran() {
 
     check!(ended.is_ok());
     check!(job.ran.load(Ordering::SeqCst) == 1);
-    let seen = seen_in(&snapshotter);
+    let seen = seen_in(&metrics);
     check!(
         seen.counters
             == counters(&[

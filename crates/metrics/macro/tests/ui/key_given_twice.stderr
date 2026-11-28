@@ -1,0 +1,49 @@
+error: `name` is given twice
+ --> tests/ui/key_given_twice.rs:6:39
+  |
+6 |     #[metric(name = "job_runs_total", name = "job_tries_total")]
+  |                                       ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: `buckets` is given twice
+  --> tests/ui/key_given_twice.rs:13:58
+   |
+13 |     #[metric(name = "job_wait_seconds", buckets = [1.0], buckets = [2.0])]
+   |                                                          ^^^^^^^^^^^^^^^
+
+error: `labels` is given twice
+  --> tests/ui/key_given_twice.rs:17:35
+   |
+17 | #[metrics(labels(job_name: &str), labels(queue: &str))]
+   |                                   ^^^^^^^^^^^^^^^^^^^
+
+error: `crate` is given twice
+  --> tests/ui/key_given_twice.rs:24:33
+   |
+24 | #[metrics(crate = uima_metrics, crate = uima_metrics)]
+   |                                 ^^^^^^^^^^^^^^^^^^^^
+
+error: `labels` is given twice
+  --> tests/ui/key_given_twice.rs:34:62
+   |
+34 |     #[metric(name = "job_runs_total", labels(outcome: &str), labels(by: &str))]
+   |                                                              ^^^^^^^^^^^^^^^^
+
+error: `crate` is given twice
+  --> tests/ui/key_given_twice.rs:39:31
+   |
+39 | #[label(crate = uima_metrics, crate = uima_metrics)]
+   |                               ^^^^^^^^^^^^^^^^^^^^
+
+error: `rename` is given twice
+  --> tests/ui/key_given_twice.rs:46:28
+   |
+46 |     #[label(rename = "ok", rename = "fine")]
+   |                            ^^^^^^^^^^^^^^^
+
+warning: unused imports: `Counter` and `Histogram`
+ --> tests/ui/key_given_twice.rs:1:20
+  |
+1 | use uima_metrics::{Counter, Histogram, LabelValue, metrics};
+  |                    ^^^^^^^  ^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

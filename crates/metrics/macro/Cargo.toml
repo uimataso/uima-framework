@@ -1,0 +1,24 @@
+[package]
+name = "uima-metrics-macro"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+# crate-local dependencies
+heck = "0.5"
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "3", features = ["full"] }
+
+[dev-dependencies]
+trybuild = "1"
+uima-metrics = { workspace = true, features = ["testing"] }
+uima-testing = { workspace = true }
+
+[lints]
+workspace = true

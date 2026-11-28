@@ -6,24 +6,40 @@ use anyhow::Context as _;
 use tracing::{debug, warn};
 use uima_cancel::{CancelExt as _, CancelToken};
 use uima_lock::{Lock, LockKey, TryLock, Ttl};
+use uima_metrics::{Counter, LabelValue, metrics};
 
 use crate::Job;
 
 #[cfg(test)]
 mod tests;
 
-/// The counter of tries to take a job's lock, by their `outcome` label, one of `taken`, `busy`
-/// for a lock another instance holds, or `failed`.
-pub const LOCK_TRIES: &str = "job_lock_tries_total";
+/// The metrics of a [`Locked`] job's lock, with the job's name as their `job_name` label, as in
+/// its logs.
+#[metrics(labels(job_name: &str))]
+pub struct LockedMetrics {
+    /// Tries to take the job's lock, by how each went, as taken, busy (held by another instance)
+    /// or failed.
+    #[metric(name = "job_lock_tries_total", labels(outcome: LockTry))]
+    lock_tries: Counter,
 
-/// The counter of runs that lost the job's lock before they ended.
-pub const LOCKS_LOST: &str = "job_locks_lost_total";
+    /// Runs that lost the job's lock before they ended.
+    #[metric(name = "job_locks_lost_total")]
+    locks_lost: Counter,
+}
+
+/// How a try to take a job's lock went.
+#[derive(LabelValue)]
+enum LockTry {
+    Taken,
+    /// Another instance holds it.
+    Busy,
+    Failed,
+}
 
 /// A [`Job`] that runs only when it takes the lock on its key, so of the instances running it,
 /// one runs at a time.
 ///
-/// It keeps the metrics named by [`LOCK_TRIES`] and [`LOCKS_LOST`], each with the job's name as
-/// its `job_name` label.
+/// It keeps the [`LockedMetrics`].
 ///
 /// A run another instance holds the lock for is left to it, without running the job. One whose
 /// lock can't be taken fails. The lock is kept for the run by the
@@ -56,10 +72,8 @@ impl<J: Job, L: Lock> Job for Locked<J, L> {
     async fn run_once(&mut self, cancel: &CancelToken) -> anyhow::Result<()> {
         let job_name = self.job.name().to_owned();
         let key = &self.key;
-        let tried = |outcome: &'static str| {
-            metrics::counter!(LOCK_TRIES, "job_name" => job_name.clone(), "outcome" => outcome)
-                .increment(1);
-        };
+        let metrics = LockedMetrics::with(&job_name);
+        let tried = |outcome| metrics.lock_tries(outcome).increment(1);
 
         let Some(taken) = self
             .lock
@@ -71,16 +85,16 @@ impl<J: Job, L: Lock> Job for Locked<J, L> {
         };
         let guard = match taken {
             Ok(TryLock::Locked(guard)) => {
-                tried("taken");
+                tried(LockTry::Taken);
                 guard
             }
             Ok(TryLock::Busy) => {
-                tried("busy");
+                tried(LockTry::Busy);
                 debug!(job_name, %key, "run left to the instance holding the lock");
                 return Ok(());
             }
             Err(error) => {
-                tried("failed");
+                tried(LockTry::Failed);
                 let error = anyhow::Error::from(error);
                 return Err(error.context(format!("failed to take the lock {key}")));
             }
@@ -104,7 +118,7 @@ impl<J: Job, L: Lock> Job for Locked<J, L> {
             warn!(job_name, %key, error = &*error, "failed to let the lock go");
         }
         if lost {
-            metrics::counter!(LOCKS_LOST, "job_name" => job_name.clone()).increment(1);
+            metrics.locks_lost().increment(1);
             let lost = format!("lost the lock {key} during the run");
             ran.context(lost.clone())?;
             return Err(anyhow::Error::msg(lost));

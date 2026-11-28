@@ -1,0 +1,35 @@
+error[E0080]: evaluation panicked: the buckets of `a_seconds` are some, finite and each above the one before
+ --> tests/ui/buckets_not_rising.rs:9:44
+  |
+9 |     #[metric(name = "a_seconds", buckets = [])]
+  |                                            ^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the buckets of `b_seconds` are some, finite and each above the one before
+  --> tests/ui/buckets_not_rising.rs:13:44
+   |
+13 |     #[metric(name = "b_seconds", buckets = [1.0, 0.5])]
+   |                                            ^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the buckets of `c_seconds` are some, finite and each above the one before
+  --> tests/ui/buckets_not_rising.rs:17:44
+   |
+17 |     #[metric(name = "c_seconds", buckets = &[1.0, 0.5])]
+   |                                            ^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the buckets of `d_seconds` are some, finite and each above the one before
+  --> tests/ui/buckets_not_rising.rs:21:44
+   |
+21 |     #[metric(name = "d_seconds", buckets = NONE)]
+   |                                            ^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the buckets of `e_seconds` are some, finite and each above the one before
+  --> tests/ui/buckets_not_rising.rs:25:44
+   |
+25 |     #[metric(name = "e_seconds", buckets = NAN)]
+   |                                            ^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the buckets of `f_seconds` are some, finite and each above the one before
+  --> tests/ui/buckets_not_rising.rs:29:44
+   |
+29 |     #[metric(name = "f_seconds", buckets = [2.0, 1.0, f64::INFINITY])]
+   |                                            ^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `_` failed here

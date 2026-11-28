@@ -30,6 +30,8 @@ uima-http-axum = { path = "./crates/http/axum", version = "0.0.0" }
 uima-http-axum-api-macro = { path = "./crates/http/axum-api-macro", version = "0.0.0" }
 uima-lock = { path = "./crates/lock/lock", version = "0.0.0" }
 uima-log-tracing-subscriber = { path = "./crates/log/tracing-subscriber", version = "0.0.0" }
+uima-metrics = { path = "./crates/metrics/metrics", version = "0.0.0" }
+uima-metrics-macro = { path = "./crates/metrics/macro", version = "0.0.0" }
 uima-port-macro = { path = "./crates/base/port-macro", version = "0.0.0" }
 uima-runtime = { path = "./crates/base/runtime", version = "0.0.0" }
 uima-testing = { path = "./crates/base/testing", version = "0.0.0" }

@@ -1,0 +1,43 @@
+error[E0603]: struct `HiddenLabelled` is private
+  --> tests/ui/private_metric.rs:33:18
+   |
+33 | fn takes(_: job::HiddenLabelled, _: job::Hidden) {}
+   |                  ^^^^^^^^^^^^^^ private struct
+   |
+note: the struct `HiddenLabelled` is defined here
+  --> tests/ui/private_metric.rs:18:5
+   |
+18 |     #[metrics(labels(job_name: &str))]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: this error originates in the attribute macro `metrics` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0603]: struct `Hidden` is private
+  --> tests/ui/private_metric.rs:33:42
+   |
+33 | fn takes(_: job::HiddenLabelled, _: job::Hidden) {}
+   |                                          ^^^^^^ private struct
+   |
+note: the struct `Hidden` is defined here
+  --> tests/ui/private_metric.rs:25:5
+   |
+25 |     #[metrics]
+   |     ^^^^^^^^^^
+   = note: this error originates in the attribute macro `metrics` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0624]: method `runs` is private
+  --> tests/ui/private_metric.rs:36:34
+   |
+ 4 |     #[metrics(labels(job_name: &str))]
+   |     ---------------------------------- private method defined here
+...
+36 |     job::Labelled::with("purge").runs().increment(1);
+   |                                  ^^^^ private method
+
+error[E0624]: associated function `tries` is private
+  --> tests/ui/private_metric.rs:37:22
+   |
+11 |     #[metrics]
+   |     ---------- private associated function defined here
+...
+37 |     job::Unlabelled::tries().increment(1);
+   |                      ^^^^^ private associated function

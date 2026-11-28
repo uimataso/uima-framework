@@ -3,9 +3,9 @@ use std::pin::pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use metrics_util::debugging::{DebugValue, DebuggingRecorder, Snapshotter};
 use tracing::Level;
 use uima_log_tracing_subscriber::testing::LogCapture;
+use uima_metrics::testing::{MetricsCapture, Series, Value};
 use uima_testing::{assert, check};
 use uima_time::testing::SimulatedClock;
 
@@ -512,7 +512,7 @@ fn wall(outcomes: &[Outcome], clock: &SimulatedClock) -> (Wall, Arc<Mutex<Vec<f6
     (wall, ended_at)
 }
 
-/// The metrics a recorder saw from a [`Wall`].
+/// The metrics recorded for a [`Wall`].
 #[derive(Debug, Default, PartialEq)]
 struct Seen {
     started: Option<f64>,
@@ -522,36 +522,34 @@ struct Seen {
     runs: BTreeMap<String, u64>,
 }
 
-/// What `snapshotter` saw, checking each metric is labelled with the name of a [`Wall`].
-fn seen_in(snapshotter: &Snapshotter) -> Seen {
+/// What `metrics` recorded, checking each metric is labelled with the name of a [`Wall`].
+fn seen_in(metrics: &MetricsCapture) -> Seen {
     let mut seen = Seen::default();
-    for (key, _, _, value) in snapshotter.snapshot().into_vec() {
-        let key = key.key();
-        let mut labels: BTreeMap<_, _> = key
-            .labels()
-            .map(|label| (label.key().to_owned(), label.value().to_owned()))
-            .collect();
+    for Series {
+        name,
+        mut labels,
+        value,
+    } in metrics.series()
+    {
         check!(
             labels.remove("job_name").as_deref() == Some("wall"),
-            "{key:?}"
+            "{name}"
         );
-        match (key.name(), value) {
-            ("job_started_timestamp_seconds", DebugValue::Gauge(at)) => {
-                seen.started = Some(at.into_inner());
+        match (name.as_str(), value) {
+            ("job_started_timestamp_seconds", Value::Gauge(at)) => seen.started = Some(at),
+            ("job_last_attempt_timestamp_seconds", Value::Gauge(at)) => {
+                seen.last_attempt = Some(at);
             }
-            ("job_last_attempt_timestamp_seconds", DebugValue::Gauge(at)) => {
-                seen.last_attempt = Some(at.into_inner());
+            ("job_last_success_timestamp_seconds", Value::Gauge(at)) => {
+                seen.last_success = Some(at);
             }
-            ("job_last_success_timestamp_seconds", DebugValue::Gauge(at)) => {
-                seen.last_success = Some(at.into_inner());
-            }
-            ("job_runs_total", DebugValue::Counter(count)) => {
+            ("job_runs_total", Value::Counter(count)) => {
                 let outcome = labels.remove("outcome").expect("a run has an outcome");
                 seen.runs.insert(outcome, count);
             }
             (name, value) => panic!("unexpected metric {name}: {value:?}"),
         }
-        check!(labels.is_empty(), "{key:?}");
+        check!(labels.is_empty(), "{name}: {labels:?}");
     }
     seen
 }
@@ -567,9 +565,8 @@ fn runs(counts: &[(&str, u64)]) -> BTreeMap<String, u64> {
 /// The metrics after runs ending in `outcomes`, the clock's time when the job started, and at the
 /// end of each run.
 async fn metrics_after(outcomes: &[Outcome]) -> (Seen, f64, Vec<f64>) {
-    let recorder = DebuggingRecorder::new();
-    let snapshotter = recorder.snapshotter();
-    let _recording = metrics::set_default_local_recorder(&recorder);
+    let metrics = MetricsCapture::new();
+    let _recording = metrics.start();
     let clock = SimulatedClock::new();
     let (wall, ended_at) = wall(outcomes, &clock);
     let config = Config {
@@ -586,7 +583,7 @@ async fn metrics_after(outcomes: &[Outcome]) -> (Seen, f64, Vec<f64>) {
         .expect("it ends once its last run does");
 
     let ended_at = ended_at.lock().unwrap().clone();
-    (seen_in(&snapshotter), started, ended_at)
+    (seen_in(&metrics), started, ended_at)
 }
 
 #[tokio::test(start_paused = true)]
@@ -616,9 +613,8 @@ async fn the_metrics_mark_the_start_each_run_and_each_success() {
     let (seen, _, ended_at) = metrics_after(&[Outcome::Fail, Outcome::Succeed]).await;
     check!(seen.last_success == Some(ended_at[1]));
 
-    let recorder = DebuggingRecorder::new();
-    let snapshotter = recorder.snapshotter();
-    let _recording = metrics::set_default_local_recorder(&recorder);
+    let metrics = MetricsCapture::new();
+    let _recording = metrics.start();
     let clock = SimulatedClock::new();
     let (wall, _) = wall(&[Outcome::Succeed], &clock);
     let config = Config {
@@ -632,7 +628,7 @@ async fn the_metrics_mark_the_start_each_run_and_each_success() {
     );
     check!(run.now_or_never().is_none());
     check!(
-        seen_in(&snapshotter)
+        seen_in(&metrics)
             == Seen {
                 started: Some(clock.now().unix_seconds()),
                 ..Seen::default()

@@ -1,0 +1,5 @@
+error: `Failed` already has the value `failed`
+ --> tests/ui/label_value_twice.rs:7:5
+  |
+7 |     GaveUp,
+  |     ^^^^^^

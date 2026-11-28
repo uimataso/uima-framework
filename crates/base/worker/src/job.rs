@@ -5,16 +5,8 @@ use std::panic::AssertUnwindSafe;
 
 use futures_util::FutureExt as _;
 use uima_cancel::CancelToken;
+use uima_metrics::{Counter, Gauge, LabelValue, metrics};
 use uima_time::{Clock, SystemClock, TimestampExt as _};
-
-/// The gauge of when the last run ended, however it ended.
-pub const LAST_ATTEMPT: &str = "job_last_attempt_timestamp_seconds";
-
-/// The gauge of when the last run that succeeded ended. Until one does, there is none.
-pub const LAST_SUCCESS: &str = "job_last_success_timestamp_seconds";
-
-/// The counter of runs, by their `outcome` label, one of `succeeded`, `failed` or `panicked`.
-pub const RUNS: &str = "job_runs_total";
 
 /// A job that runs over and over, such as a cleanup, through a runner such as
 /// [`periodic::Runner`](crate::periodic::Runner).
@@ -32,9 +24,32 @@ pub trait Job: Send {
     -> impl Future<Output = anyhow::Result<()>> + Send;
 }
 
-/// A [`Job`] that keeps the metrics of each of its runs, named by [`LAST_ATTEMPT`],
-/// [`LAST_SUCCESS`] and [`RUNS`], each with the job's name as its `job_name` label. Times are in
-/// unix seconds, read from `C`.
+/// The metrics of each run of a [`Measured`] job, with the job's name as their `job_name` label,
+/// as in its logs. Times are in unix seconds.
+#[metrics(labels(job_name: &str))]
+pub struct JobMetrics {
+    /// When the last run ended, however it ended.
+    #[metric(name = "job_last_attempt_timestamp_seconds")]
+    last_attempt: Gauge,
+
+    /// When the last run that succeeded ended. Until one does, there is none.
+    #[metric(name = "job_last_success_timestamp_seconds")]
+    last_success: Gauge,
+
+    /// Runs, by how each ended, as succeeded, failed or panicked.
+    #[metric(name = "job_runs_total", labels(outcome: Outcome))]
+    runs: Counter,
+}
+
+/// How a run ended.
+#[derive(LabelValue)]
+enum Outcome {
+    Succeeded,
+    Failed,
+    Panicked,
+}
+
+/// A [`Job`] that keeps the [`JobMetrics`] of each of its runs, reading their time from `C`.
 ///
 /// A run that panics is counted, then goes on panicking, so the runner still sees the panic.
 pub struct Measured<J, C = SystemClock> {
@@ -68,22 +83,18 @@ impl<J: Job, C: Clock> Job for Measured<J, C> {
             .catch_unwind()
             .await;
 
-        let name = self.job.name().to_owned();
-        let gauge = |metric: &'static str, at: f64| {
-            metrics::gauge!(metric, "job_name" => name.clone()).set(at);
-        };
-
+        let metrics = JobMetrics::with(self.job.name());
         let ended_at = self.clock.now().unix_seconds();
         let outcome = match ran {
             Ok(Ok(())) => {
-                gauge(LAST_SUCCESS, ended_at);
-                "succeeded"
+                metrics.last_success().set(ended_at);
+                Outcome::Succeeded
             }
-            Ok(Err(_)) => "failed",
-            Err(_) => "panicked",
+            Ok(Err(_)) => Outcome::Failed,
+            Err(_) => Outcome::Panicked,
         };
-        gauge(LAST_ATTEMPT, ended_at);
-        metrics::counter!(RUNS, "job_name" => name, "outcome" => outcome).increment(1);
+        metrics.last_attempt().set(ended_at);
+        metrics.runs(outcome).increment(1);
 
         ran.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     }

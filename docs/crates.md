@@ -27,9 +27,10 @@ API keeps hidden, as `cancel` does `tokio-util`.
   such as a database transaction, stays in its client.
 
 **Base libraries** are the libraries the whole framework commits to, as it does to std: `tokio`,
-`serde`, `uuid`, `jiff`, `anyhow` and `tracing`. Any crate may use them in its public API, and no
-crate's name names them. Replacing one is a breaking change across the framework, not a new crate
-beside the old one. Every other library is an edge library.
+`serde`, `uuid`, `jiff`, `anyhow`, `tracing` and `metrics`. Any crate may use them in its public
+API, and a crate built around one is named for its purpose alone, not `<purpose>-<library>`.
+Replacing one is a breaking change across the framework, not a new crate beside the old one. Every
+other library is an edge library.
 
 ## Directory and package name
 
@@ -37,7 +38,7 @@ Every crate lives two levels deep, under a group:
 
 ```sh
 crates/
-├── base/              # crates with a plain name
+├── base/              # crates whose purpose has no group
 │   ├── core/          # uima-core
 │   └── time/          # uima-time
 ├── client/            # clients
@@ -46,9 +47,9 @@ crates/
     └── axum/          # uima-http-axum
 ```
 
-- A crate with a plain name goes in `base/`; a client in `client/`. A crate named for a library
-  goes in a group named for its purpose, and a port gets a group named for it, holding the port
-  crate and its impl crates.
+- A crate goes in the group of its purpose, as a port gets a group named for it, holding the port
+  crate and its impl crates, and a client goes in `client/`. `base/` holds the crates whose purpose
+  has no group of its own.
 - In `base/` the package is `uima-<dir>`. In any other group it is `uima-<group>-<dir>`, or
   `uima-<group>` when the directory has the group's name: a port `job` is `<port>/<port>`
   (`uima-job`), and its impl on `client/postgres-sqlx` is `job/postgres-sqlx`
