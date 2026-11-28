@@ -1,0 +1,19 @@
+error: a metric needs `#[metric(name = "..")]`
+ --> tests/ui/no_name.rs:6:5
+  |
+6 |     runs: Counter,
+  |     ^^^^
+
+error: a metric needs `#[metric(name = "..")]`
+  --> tests/ui/no_name.rs:11:5
+   |
+11 |     /// Runs.
+   |     ^^^^^^^^^
+
+warning: unused import: `Counter`
+ --> tests/ui/no_name.rs:1:20
+  |
+1 | use uima_metrics::{Counter, metrics};
+  |                    ^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

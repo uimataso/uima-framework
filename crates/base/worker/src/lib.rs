@@ -38,5 +38,5 @@ mod job;
 mod locked;
 pub mod periodic;
 
-pub use job::{Job, LAST_ATTEMPT, LAST_SUCCESS, Measured, RUNS};
-pub use locked::{LOCK_TRIES, LOCKS_LOST, Locked};
+pub use job::{Job, JobMetrics, Measured};
+pub use locked::{Locked, LockedMetrics};

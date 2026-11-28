@@ -1,0 +1,5 @@
+error: a metric's type is `Counter`, `Gauge` or `Histogram`
+ --> tests/ui/not_a_metric_type.rs:7:11
+  |
+7 |     runs: u64,
+  |           ^^^

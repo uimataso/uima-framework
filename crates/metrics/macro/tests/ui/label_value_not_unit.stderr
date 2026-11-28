@@ -1,0 +1,5 @@
+error: `LabelValue` only supports unit variants
+ --> tests/ui/label_value_not_unit.rs:5:5
+  |
+5 |     Failed(String),
+  |     ^^^^^^

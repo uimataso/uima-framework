@@ -1,0 +1,5 @@
+error: a metric's type is `Counter`, `Gauge` or `Histogram`
+ --> tests/ui/generic_handle.rs:9:11
+  |
+9 |     runs: Counter<u64>,
+  |           ^^^^^^^

@@ -1,0 +1,13 @@
+error: a metric's name is snake case, of a-z, 0-9 and single `_`, starting with a letter
+ --> tests/ui/not_snake_case.rs:6:21
+  |
+6 |     #[metric(name = "decodesWaiting")]
+  |                     ^^^^^^^^^^^^^^^^
+
+warning: unused import: `Gauge`
+ --> tests/ui/not_snake_case.rs:1:20
+  |
+1 | use uima_metrics::{Gauge, metrics};
+  |                    ^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

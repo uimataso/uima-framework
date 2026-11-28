@@ -1,0 +1,28 @@
+[package]
+name = "uima-metrics"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[features]
+# test helpers
+testing = ["dep:metrics-util"]
+
+[dependencies]
+# local crates
+uima-metrics-macro = { workspace = true }
+
+# workspace dependencies
+metrics = { workspace = true }
+
+# testing-only, behind the `testing` feature
+metrics-util = { version = "0.20", default-features = false, features = [
+  "registry",
+], optional = true }
+
+[dev-dependencies]
+uima-testing = { workspace = true }
+
+[lints]
+workspace = true
