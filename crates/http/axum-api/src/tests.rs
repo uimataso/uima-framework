@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use tracing::Level;
+use uima_http_api::{Patch, PatchOption};
 use uima_log_tracing_subscriber::testing::LogCapture;
 use uima_testing::{assert, check};
 
@@ -16,11 +17,25 @@ struct Item {
     n: u32,
 }
 
+#[derive(Debug, Deserialize)]
+struct ItemPatch {
+    #[serde(default)]
+    n: Patch<u32>,
+    #[serde(default)]
+    note: PatchOption<String>,
+}
+
 fn router() -> Router {
     let router = Router::new()
         .route(
             "/json",
             post(|ApiJson(item): ApiJson<Item>| async move { ApiJson(item) }),
+        )
+        .route(
+            "/patch",
+            post(|ApiJson(patch): ApiJson<ItemPatch>| async move {
+                ApiJson(format!("{:?} {:?}", patch.n, patch.note))
+            }),
         )
         .route(
             "/query",
@@ -100,6 +115,24 @@ async fn a_missing_or_mistyped_field_is_a_422_naming_it() {
         check!(status == StatusCode::UNPROCESSABLE_ENTITY);
         check_error(&body, "invalid-body");
         check!(body["message"].as_str().unwrap().contains('n'));
+    }
+}
+
+#[tokio::test]
+async fn a_null_removes_a_patch_option_and_for_a_patch_is_a_422() {
+    let patch = async |body: &'static str| {
+        let json = Some("application/json");
+        send(Method::POST, "/patch", json, body.into()).await
+    };
+
+    check!(patch(r#"{"note":null}"#).await == (StatusCode::OK, json!("Keep Remove")));
+    check!(patch(r#"{"n":1,"note":"a"}"#).await == (StatusCode::OK, json!(r#"Set(1) Set("a")"#)));
+
+    for bad in [r#"{"n":null}"#, r#"{"note":1}"#] {
+        let (status, body) = patch(bad).await;
+
+        check!(status == StatusCode::UNPROCESSABLE_ENTITY);
+        check_error(&body, "invalid-body");
     }
 }
 

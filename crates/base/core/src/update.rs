@@ -18,8 +18,8 @@ pub struct Changed(pub bool);
 
 /// A patch to a field that always has a value: keep it, or set a new one.
 ///
-/// A request type reads a field that may be left out as `Option<T>`, which converts into an
-/// `Update<T>`: a missing field keeps the value.
+/// An `Option<T>` converts into an `Update<T>`, `None` keeping the value. A JSON request reads the
+/// field as `uima-http-api`'s `Patch<T>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Update<T> {
     #[default]
@@ -29,8 +29,8 @@ pub enum Update<T> {
 
 /// A patch to a field that may be empty: keep it, remove it, or set a new value.
 ///
-/// A request type reads a field that may be left out or `null` as `Option<Option<T>>`, which
-/// converts into an `UpdateOption<T>`: a missing field keeps the value and a `null` removes it.
+/// An `Option<Option<T>>` converts into an `UpdateOption<T>`, `None` keeping the value and
+/// `Some(None)` removing it. A JSON request reads the field as `uima-http-api`'s `PatchOption<T>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum UpdateOption<T> {
     #[default]

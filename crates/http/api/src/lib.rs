@@ -43,6 +43,7 @@
 
 mod batch;
 mod framework_error;
+mod patch;
 mod schema;
 
 #[doc(hidden)]
@@ -54,6 +55,7 @@ use serde_json::Value;
 
 pub use batch::distinct_uids;
 pub use framework_error::FrameworkError;
+pub use patch::{Patch, PatchOption};
 pub use schema::{CodeSchema, schema};
 pub use uima_http_api_macro::ApiError;
 
