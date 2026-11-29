@@ -32,26 +32,19 @@
 //! # }
 //! ```
 
-use std::sync::Arc;
+use std::future::IntoFuture as _;
 use std::time::Duration;
 
 use anyhow::{Context as _, bail, ensure};
 use axum::Router;
 use axum::routing::get;
-use hyper::server::conn::http1;
-use hyper_util::rt::{TokioIo, TokioTimer};
-use hyper_util::server::graceful::GracefulShutdown;
-use hyper_util::service::TowerToHyperService;
 use metrics::{KeyName, Recorder as _, SharedString};
 use metrics_exporter_prometheus::{
     Matcher, PrometheusBuilder, PrometheusHandle, PrometheusRecorder,
 };
 use tokio::net::TcpListener;
-use tokio::sync::Semaphore;
-use tokio::task::JoinSet;
 use tracing::{info, warn};
 use uima_cancel::{CancelExt as _, CancelToken};
-use uima_metrics::__private::{LABEL_NAME_RULE, is_label_name};
 use uima_metrics::{Description, Gauge, Kind, metrics};
 use uima_runtime::Subsystem;
 
@@ -63,15 +56,6 @@ const UPKEEP_EVERY: Duration = Duration::from_secs(5);
 /// How long the server waits, once cancelled, for its connections to finish. Within Prometheus'
 /// default scrape timeout of 10 s.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
-/// How long a client has to send a request's head, so a half-sent one doesn't keep a connection.
-const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long a connection lives at most, so a client that reads no response doesn't keep it.
-const MAX_CONNECTION_LIFE: Duration = Duration::from_secs(30);
-/// How many connections the server serves at once. More wait to be accepted.
-const MAX_CONNECTIONS: usize = 64;
-/// How long the server waits after failing to accept a connection, such as when out of file
-/// descriptors, before it tries again.
-const ACCEPT_RETRY: Duration = Duration::from_secs(1);
 
 /// The exporter's setup, installed once for the whole process.
 #[derive(Debug, Default)]
@@ -111,8 +95,7 @@ impl Prometheus {
     ///
     /// Fails when a recorder is installed already, when a name is added again as another metric
     /// or clashes with the series of a histogram, when the sha is empty or has whitespace or a
-    /// control character or `build_info` is added besides it, and when a global label is given twice, has an empty value, is not a label's
-    /// name or is also an added metric's label.
+    /// control character or `build_info` is added besides it, and when a global label is given twice or has an empty value.
     pub fn install(self) -> anyhow::Result<Exporter> {
         let recorder = self.build()?;
         let handle = recorder.handle();
@@ -138,7 +121,7 @@ impl Prometheus {
             self.metrics.extend(BuildInfoMetrics::ALL);
         }
         check_declared_once(&self.metrics)?;
-        check_global_labels(&self.global_labels, &self.metrics)?;
+        check_global_labels(&self.global_labels)?;
 
         let mut builder = PrometheusBuilder::new();
         for metric in &self.metrics {
@@ -180,8 +163,8 @@ pub struct Exporter(PrometheusHandle);
 /// Serves `/metrics` on a listener of its own, which should stay off the public network, and
 /// meanwhile drains the histograms' samples so they don't pile up while nobody scrapes.
 ///
-/// It serves up to 64 connections at once, and closes one after 30 s, or once its request's head
-/// takes over 10 s. Once cancelled, it stops within 5 s and closes the connections still open.
+/// Once cancelled, it stops within 5 s. A connection still open then, such as a client that sent
+/// half a request, is left to the runtime, which drops it when it shuts down.
 #[derive(Debug)]
 pub struct MetricsServer {
     listener: TcpListener,
@@ -208,14 +191,31 @@ impl Subsystem for MetricsServer {
             info!(%addr, "serving metrics");
         }
 
+        let serve = axum::serve(listener, router(handle.clone()))
+            .with_graceful_shutdown(cancel.cancelled())
+            .into_future();
+        // axum waits for every connection once shut down, so a stuck one would hold up the
+        // shutdown for ever.
+        let served = async {
+            tokio::select! {
+                served = serve => served,
+                () = async {
+                    cancel.cancelled().await;
+                    tokio::time::sleep(SHUTDOWN_GRACE).await;
+                } => {
+                    warn!("stopped with connections open {SHUTDOWN_GRACE:?} after cancelled");
+                    Ok(())
+                }
+            }
+        };
         let upkeep = async {
             let mut ticker = tokio::time::interval(UPKEEP_EVERY);
             while ticker.tick().until_cancelled(&cancel).await.is_some() {
                 handle.run_upkeep();
             }
         };
-        tokio::join!(serve(listener, handle.clone(), &cancel), upkeep);
-        Ok(())
+        let (served, ()) = tokio::join!(served, upkeep);
+        served.context("failed to serve metrics")
     }
 }
 
@@ -224,54 +224,6 @@ struct BuildInfoMetrics {
     /// Always 1, labelled with the commit the binary was built from.
     #[metric(name = "build_info")]
     build_info: Gauge,
-}
-
-/// Serves the connections `listener` accepts until cancelled, then waits up to `SHUTDOWN_GRACE`
-/// for them to finish. Dropping `connections` at the end closes the rest.
-async fn serve(listener: TcpListener, handle: PrometheusHandle, cancel: &CancelToken) {
-    let service = TowerToHyperService::new(router(handle));
-    let mut http = http1::Builder::new();
-    http.timer(TokioTimer::new())
-        .header_read_timeout(HEAD_TIMEOUT);
-    let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
-    let graceful = GracefulShutdown::new();
-    let mut connections = JoinSet::new();
-
-    loop {
-        while connections.try_join_next().is_some() {}
-        let Some(Ok(slot)) = slots.clone().acquire_owned().until_cancelled(cancel).await else {
-            break;
-        };
-        let stream = match listener.accept().until_cancelled(cancel).await {
-            None => break,
-            Some(Ok((stream, _))) => stream,
-            Some(Err(error)) => {
-                warn!(%error, "failed to accept a connection");
-                if tokio::time::sleep(ACCEPT_RETRY)
-                    .until_cancelled(cancel)
-                    .await
-                    .is_none()
-                {
-                    break;
-                }
-                continue;
-            }
-        };
-        let connection = http.serve_connection(TokioIo::new(stream), service.clone());
-        let connection = graceful.watch(connection);
-        connections.spawn(async move {
-            // A client that leaves mid-response is no error of the server's.
-            let _ = tokio::time::timeout(MAX_CONNECTION_LIFE, connection).await;
-            drop(slot);
-        });
-    }
-
-    if tokio::time::timeout(SHUTDOWN_GRACE, graceful.shutdown())
-        .await
-        .is_err()
-    {
-        warn!("closing the connections still open {SHUTDOWN_GRACE:?} after cancelled");
-    }
 }
 
 /// The server's only route.
@@ -313,12 +265,8 @@ fn series(metric: &Description) -> impl Iterator<Item = String> {
 }
 
 /// Checks that each global label is given once and has a value, since Prometheus reads an empty
-/// one as no label at all, that its name follows `LABEL_NAME_RULE`, and that it is no added
-/// metric's label, which would hide it on that metric.
-fn check_global_labels(
-    labels: &[(String, String)],
-    metrics: &[&Description],
-) -> anyhow::Result<()> {
+/// one as no label at all.
+fn check_global_labels(labels: &[(String, String)]) -> anyhow::Result<()> {
     for (at, (name, value)) in labels.iter().enumerate() {
         ensure!(
             !labels[..at].iter().any(|(earlier, _)| earlier == name),
@@ -328,16 +276,6 @@ fn check_global_labels(
             !value.is_empty(),
             "the global label `{name}` has an empty value"
         );
-        ensure!(
-            is_label_name(name),
-            "`{name}` can't be a global label, since {LABEL_NAME_RULE}",
-        );
-        if let Some(metric) = metrics.iter().find(|m| m.labels.contains(&name.as_str())) {
-            bail!(
-                "the global label `{name}` is also a label of `{}`",
-                metric.name
-            );
-        }
     }
     Ok(())
 }

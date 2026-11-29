@@ -111,50 +111,6 @@ impl LabelValue for u16 {
 pub mod __private {
     pub use metrics;
 
-    /// What snake case is, in the rules below.
-    macro_rules! snake_case {
-        () => {
-            "snake case, of a-z, 0-9 and single `_`, starting with a letter and not ending in `_`"
-        };
-    }
-
-    /// The rule a metric's name follows, as [`is_snake_case`] checks it.
-    pub const METRIC_NAME_RULE: &str = concat!("a metric's name is ", snake_case!());
-
-    /// The rule a label's name follows, as [`is_label_name`] checks it.
-    pub const LABEL_NAME_RULE: &str = concat!(
-        "a label's name is ",
-        snake_case!(),
-        ", and not `job`, `instance`, `le` or `quantile`, which Prometheus or the exporter sets",
-    );
-
-    /// Whether `name` is snake case, as [`METRIC_NAME_RULE`] says.
-    pub const fn is_snake_case(name: &str) -> bool {
-        let name = name.as_bytes();
-        if name.is_empty() || !name[0].is_ascii_lowercase() || name[name.len() - 1] == b'_' {
-            return false;
-        }
-        let mut at = 1;
-        while at < name.len() {
-            let c = name[at];
-            if !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
-                || (c == b'_' && name[at - 1] == b'_')
-            {
-                return false;
-            }
-            at += 1;
-        }
-        true
-    }
-
-    /// Whether `name` follows [`LABEL_NAME_RULE`].
-    pub const fn is_label_name(name: &str) -> bool {
-        // Prometheus labels each scraped series with `job` and `instance`, and the exporter
-        // labels a histogram's buckets with `le` and a summary's quantiles with `quantile`.
-        is_snake_case(name)
-            && !matches!(name.as_bytes(), b"job" | b"instance" | b"le" | b"quantile")
-    }
-
     /// Whether `buckets` are some, finite and each above the one before.
     pub const fn buckets_rise(buckets: &[f64]) -> bool {
         let mut at = 0;
@@ -180,43 +136,6 @@ mod tests {
         check!(&*String::from("purge").label_value() == "purge");
         check!(&*(&"purge").label_value() == "purge");
         check!(&*404_u16.label_value() == "404");
-    }
-
-    #[test]
-    fn a_name_is_snake_case() {
-        for name in ["a", "job_runs", "http2_requests"] {
-            check!(__private::is_snake_case(name), "{name}");
-        }
-        for name in [
-            "",
-            "Job",
-            "_job",
-            "job_",
-            "job__runs",
-            "2xx",
-            "job-runs",
-            "jobRuns",
-            "joB",
-            "é",
-            "aé",
-        ] {
-            check!(!__private::is_snake_case(name), "{name}");
-        }
-    }
-
-    #[test]
-    fn a_label_name_is_snake_case_and_not_reserved() {
-        for name in [
-            "outcome", "job_name", "a", "http2", "a_b_c", "jo", "jot", "inst", "l", "lf",
-        ] {
-            check!(__private::is_label_name(name), "{name}");
-        }
-        for name in [
-            "", "_a", "a_", "a__b", "1a", "Outcome", "a-b", "ab-", "a.b", "a:b", "a b", "\u{3000}",
-            "標籤", "a標", "__name__", "job", "instance", "le", "quantile",
-        ] {
-            check!(!__private::is_label_name(name), "{name}");
-        }
     }
 
     #[test]

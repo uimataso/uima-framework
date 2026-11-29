@@ -91,8 +91,6 @@ pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     let descriptions = metrics
         .iter()
         .map(|metric| metric.description(&m, &krate, &shared));
-    let shared_checks = shared.iter().map(|label| label.name_check(&krate));
-    let name_checks = metrics.iter().map(|metric| metric.name_checks(&krate));
     let bucket_checks = metrics
         .iter()
         .filter_map(|metric| metric.bucket_check(&krate));
@@ -136,8 +134,6 @@ pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
             #vis const ALL: &'static [#krate::Description] = &[#(#descriptions),*];
         }
 
-        #(#shared_checks)*
-        #(#name_checks)*
         #(#bucket_checks)*
     })
 }
@@ -194,18 +190,6 @@ impl Label {
         quote!(#ident: #ty)
     }
 
-    /// A check, when compiled, that the label's name follows `LABEL_NAME_RULE`.
-    fn name_check(&self, krate: &syn::Path) -> TokenStream {
-        let name = &self.name;
-        quote_spanned! {self.ident.span()=>
-            const _: () = ::core::assert!(
-                #krate::__private::is_label_name(#name),
-                "{}",
-                #krate::__private::LABEL_NAME_RULE,
-            );
-        }
-    }
-
     /// The label, from the parameter of its name. A type that isn't a `LabelValue` is an error at
     /// that type.
     fn value(&self, m: &TokenStream, krate: &syn::Path) -> TokenStream {
@@ -223,10 +207,24 @@ fn labels(meta: &syn::meta::ParseNestedMeta<'_>) -> syn::Result<Vec<Label>> {
     Ok(labels.into_iter().collect())
 }
 
-/// Checks that none of `labels` is given twice, also among `taken`.
+/// Checks the names of `labels`, and that none is given twice, also among `taken`.
 fn check_labels(taken: &[Label], labels: &[Label]) -> syn::Result<()> {
     for (at, label) in labels.iter().enumerate() {
         let name = &label.name;
+        if !is_snake_case(name) {
+            return Err(syn::Error::new(
+                label.ident.span(),
+                "a label's name is snake case, of a-z, 0-9 and single `_`, starting with a letter",
+            ));
+        }
+        // Prometheus labels each scraped series with `job` and `instance`, and the exporter labels
+        // a histogram's buckets with `le` and a summary's quantiles with `quantile`.
+        if ["job", "instance", "le", "quantile"].contains(&name.as_str()) {
+            return Err(syn::Error::new(
+                label.ident.span(),
+                format!("`{name}` is a label Prometheus or the exporter sets"),
+            ));
+        }
         if taken
             .iter()
             .chain(&labels[..at])
@@ -457,21 +455,6 @@ impl Metric {
         })
     }
 
-    /// Checks, when compiled, that the name follows `METRIC_NAME_RULE` and each of its own labels'
-    /// names follows `LABEL_NAME_RULE`.
-    fn name_checks(&self, krate: &syn::Path) -> TokenStream {
-        let name = &self.name;
-        let labels = self.labels.iter().map(|label| label.name_check(krate));
-        let name_check = quote_spanned! {self.name_span=>
-            const _: () = ::core::assert!(
-                #krate::__private::is_snake_case(#name),
-                "{}",
-                #krate::__private::METRIC_NAME_RULE,
-            );
-        };
-        quote!(#name_check #(#labels)*)
-    }
-
     /// A check, when compiled, that the buckets are some, finite and each above the one before,
     /// also when given as a constant.
     fn bucket_check(&self, krate: &syn::Path) -> Option<TokenStream> {
@@ -544,6 +527,11 @@ fn help(docs: &[syn::Attribute]) -> Option<String> {
 fn check_name(name: &syn::LitStr, kind: Kind) -> syn::Result<()> {
     let text = name.value();
     let error = |message: &str| Err(syn::Error::new(name.span(), message));
+    if !is_snake_case(&text) {
+        return error(
+            "a metric's name is snake case, of a-z, 0-9 and single `_`, starting with a letter",
+        );
+    }
     match (kind, text.ends_with("_total")) {
         (Kind::Counter, false) => return error("a counter's name ends in `_total`"),
         (Kind::Gauge | Kind::Histogram, true) => {
@@ -588,4 +576,14 @@ fn unit(name: &str, kind: Kind) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// Whether `text` is a-z, 0-9 and single `_`, starting with a letter and not ending in `_`.
+fn is_snake_case(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_lowercase())
+        && !text.ends_with('_')
+        && !text.contains("__")
+        && text
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }

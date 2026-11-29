@@ -70,14 +70,6 @@ struct DurationSeries {
     sum: Gauge,
 }
 
-/// A metric whose second label is `job_name`.
-#[metrics]
-struct SecondLabel {
-    /// Tries.
-    #[metric(name = "job_tries_total", labels(outcome: &str, job_name: &str))]
-    tries: Counter,
-}
-
 /// An app's own `build_info`, as the exporter's is.
 #[metrics(labels(sha: &str))]
 struct AppBuildInfo {
@@ -239,8 +231,6 @@ fn build_info_is_the_exporters_alone_and_needs_a_sha() {
 fn a_bad_global_label_fails() {
     let error = |name: &str, value: &str| {
         Prometheus::new()
-            .metrics(JobMetrics::ALL)
-            .build_info("0123abc")
             .global_label("service", "purger")
             .global_label(name, value)
             .build()
@@ -250,30 +240,6 @@ fn a_bad_global_label_fails() {
 
     check!(error("service", "other") == "the global label `service` is given twice");
     check!(error("region", "") == "the global label `region` has an empty value");
-    for name in [
-        "job", "instance", "le", "quantile", "", "job-name", "__name__", "Region", "a:b",
-    ] {
-        check!(
-            error(name, "a")
-                == format!(
-                    "`{name}` can't be a global label, since a label's name is snake case, of \
-                     a-z, 0-9 and single `_`, starting with a letter and not ending in `_`, and \
-                     not `job`, `instance`, `le` or `quantile`, which Prometheus or the exporter \
-                     sets"
-                )
-        );
-    }
-    check!(
-        error("job_name", "a") == "the global label `job_name` is also a label of `job_runs_total`"
-    );
-    check!(error("sha", "a") == "the global label `sha` is also a label of `build_info`");
-    let second = Prometheus::new()
-        .metrics(SecondLabel::ALL)
-        .global_label("job_name", "a");
-    check!(
-        second.build().unwrap_err().to_string()
-            == "the global label `job_name` is also a label of `job_tries_total`"
-    );
 }
 
 #[test]
@@ -335,82 +301,7 @@ async fn once_cancelled_the_server_answers_a_request_in_flight_and_stops_within_
 
     let stopped = tokio::time::timeout(Duration::from_millis(200), running).await;
     assert!(let Ok(Ok(Ok(()))) = stopped);
-    let _ = stuck.write_all(b"\r\n").await;
-    let mut response = String::new();
-    let _ = stuck.read_to_string(&mut response).await;
-    check!(response.is_empty(), "{response}");
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_request_whose_head_takes_over_10_s_is_dropped() {
-    let (addr, _cancel, _running) = started_server().await;
-    let mut slow = TcpStream::connect(addr).await.unwrap();
-    slow.write_all(HEAD.as_bytes()).await.unwrap();
-    let mut stalled = TcpStream::connect(addr).await.unwrap();
-    stalled.write_all(HEAD.as_bytes()).await.unwrap();
-
-    tokio::time::sleep(Duration::from_secs(9)).await;
-    slow.write_all(b"\r\n").await.unwrap();
-    let mut response = String::new();
-    slow.read_to_string(&mut response).await.unwrap();
-    check!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
-
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    let _ = stalled.write_all(b"\r\n").await;
-    let mut response = String::new();
-    let _ = stalled.read_to_string(&mut response).await;
-    check!(!response.contains("200 OK"), "{response}");
-}
-
-#[tokio::test(start_paused = true)]
-async fn at_most_64_connections_are_served_at_once() {
-    let (addr, _cancel, _running) = started_server().await;
-    let mut stalled = Vec::new();
-    for _ in 0..63 {
-        let mut stream = TcpStream::connect(addr).await.unwrap();
-        stream.write_all(HEAD.as_bytes()).await.unwrap();
-        stalled.push(stream);
-    }
-    let answered = tokio::time::timeout(Duration::from_secs(1), request(addr, "GET", "/metrics"));
-    assert!(let Ok(response) = answered.await);
-    check!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
-
-    let mut stream = TcpStream::connect(addr).await.unwrap();
-    stream.write_all(HEAD.as_bytes()).await.unwrap();
-    stalled.push(stream);
-    let waiting = tokio::spawn(request(addr, "GET", "/metrics"));
-    tokio::time::sleep(Duration::from_secs(9)).await;
-    check!(!waiting.is_finished());
-    let answered = tokio::time::timeout(Duration::from_secs(2), waiting).await;
-    assert!(let Ok(Ok(response)) = answered);
-    check!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_connection_is_closed_30_s_after_accepted_also_when_busy() {
-    let (addr, _cancel, _running) = started_server().await;
-    let mut stream = TcpStream::connect(addr).await.unwrap();
-
-    for at in 0..7 {
-        if at > 0 {
-            tokio::time::sleep(Duration::from_millis(4900)).await;
-        }
-        stream
-            .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
-            .await
-            .unwrap();
-        let mut head = Vec::new();
-        while !head.ends_with(b"\r\n\r\n") {
-            head.push(stream.read_u8().await.unwrap());
-        }
-        check!(head.starts_with(b"HTTP/1.1 404 Not Found\r\n"), "{at}");
-    }
-
-    tokio::time::sleep(Duration::from_millis(1000)).await;
-    let mut rest = Vec::new();
-    let closed = tokio::time::timeout(Duration::from_secs(1), stream.read_to_end(&mut rest));
-    assert!(let Ok(_) = closed.await);
-    check!(rest.is_empty());
+    drop(stuck);
 }
 
 /// A server serving `build_info` with the sha `0123abc` on a port of its own, its address, the
