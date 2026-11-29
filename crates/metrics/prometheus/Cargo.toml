@@ -1,0 +1,41 @@
+[package]
+name = "uima-metrics-prometheus"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+# local crates
+uima-cancel = { workspace = true }
+uima-metrics = { workspace = true }
+uima-runtime = { workspace = true }
+
+# workspace dependencies
+anyhow = { workspace = true }
+axum = { workspace = true }
+metrics = { workspace = true }
+tokio = { workspace = true, features = ["macros", "net", "sync", "time"] }
+tracing = { workspace = true }
+
+# crate-local dependencies
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = [
+  "http1",
+  "server-graceful",
+  "service",
+  "tokio",
+] }
+metrics-exporter-prometheus = { version = "0.18", default-features = false }
+
+[dev-dependencies]
+tokio = { workspace = true, features = [
+  "io-util",
+  "macros",
+  "rt",
+  "test-util",
+] }
+uima-testing = { workspace = true }
+
+[lints]
+workspace = true

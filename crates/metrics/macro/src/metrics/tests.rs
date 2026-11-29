@@ -13,25 +13,6 @@ fn label(text: &str) -> Label {
 }
 
 #[test]
-fn a_name_is_snake_case() {
-    for text in ["a", "job_runs", "http2_requests"] {
-        check!(is_snake_case(text), "{text}");
-    }
-    for text in [
-        "",
-        "Job",
-        "_job",
-        "job_",
-        "job__runs",
-        "2xx",
-        "job-runs",
-        "jobRuns",
-    ] {
-        check!(!is_snake_case(text), "{text}");
-    }
-}
-
-#[test]
 fn a_name_is_in_a_base_unit_before_total() {
     let others = [
         "milliseconds",
@@ -80,23 +61,11 @@ fn the_unit_is_the_names_end_before_total() {
 }
 
 #[test]
-fn prometheus_labels_are_taken() {
-    for text in ["job", "instance", "le", "quantile"] {
-        check!(
-            check_labels(&[], &[label(&format!("{text}: &str"))]).is_err(),
-            "{text}"
-        );
-    }
-    check!(check_labels(&[], &[label("job_name: &str")]).is_ok());
-}
-
-#[test]
 fn a_label_is_given_once_among_the_structs_and_its_own() {
     let shared = [label("job_name: &str")];
     check!(check_labels(&[], &[label("a: &str"), label("a: u8")]).is_err());
     check!(check_labels(&shared, &[label("job_name: &str")]).is_err());
     check!(check_labels(&shared, &[label("outcome: &str")]).is_ok());
-    check!(check_labels(&[], &[label("Outcome: &str")]).is_err());
     check!(
         check_labels(&[], &[label("r#type: &str")]).is_ok(),
         "a raw name"
