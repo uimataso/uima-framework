@@ -1,5 +1,5 @@
 error: `HasPort` only supports structs
- --> tests/ui/enum.rs:4:1
+ --> tests/ui/enum.rs:4:6
   |
 4 | enum Ctx {
-  | ^^^^
+  |      ^^^

@@ -1,0 +1,11 @@
+error: an error's status is 400 to 599
+ --> tests/ui/several_errors.rs:6:20
+  |
+6 |     #[api(status = 200)]
+  |                    ^^^
+
+error: a code is in kebab case: lowercase letters and digits, joined by `-`
+ --> tests/ui/several_errors.rs:9:18
+  |
+9 |     #[api(code = "Bad")]
+  |                  ^^^^^

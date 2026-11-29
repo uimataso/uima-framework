@@ -2,7 +2,7 @@ error: `LabelValue` doesn't support generics
  --> tests/ui/label_value_unsupported.rs:4:13
   |
 4 | enum Generic<T> {
-  |             ^
+  |             ^^^
 
 error: `LabelValue` only supports enums
   --> tests/ui/label_value_unsupported.rs:10:8

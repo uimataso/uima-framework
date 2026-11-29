@@ -74,7 +74,9 @@ crates/
   `http-axum-api` is the JSON API layer of `http-axum`.
 - **Proc macros: `<name>-macro`**, named for the crate or concept whose items the macros generate
   code for. Generated code names its crate as `::uima_<crate>` by default and takes a
-  `crate = <path>` attribute, as serde does, for an app that renames the dependency.
+  `crate = <path>` attribute, as serde does, for an app that renames the dependency. What the
+  macro crates share, such as reading that attribute, is in `uima-macro-util`, which no app
+  depends on directly.
 - **Otherwise a plain name** for what the crate does, also when its public API hides the library
   it uses, as `cancel` hides `tokio-util`.
 

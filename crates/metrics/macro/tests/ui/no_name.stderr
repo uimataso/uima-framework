@@ -5,10 +5,10 @@ error: a metric needs `#[metric(name = "..")]`
   |     ^^^^
 
 error: a metric needs `#[metric(name = "..")]`
-  --> tests/ui/no_name.rs:11:5
+  --> tests/ui/no_name.rs:12:5
    |
-11 |     /// Runs.
-   |     ^^^^^^^^^
+12 |     #[metric(labels(outcome: &str))]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 warning: unused import: `Counter`
  --> tests/ui/no_name.rs:1:20

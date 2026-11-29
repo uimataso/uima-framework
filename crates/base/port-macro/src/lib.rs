@@ -60,9 +60,7 @@ use proc_macro::TokenStream;
 /// are then ambiguous. The attribute takes no arguments.
 #[proc_macro_attribute]
 pub fn has_port(args: TokenStream, item: TokenStream) -> TokenStream {
-    has_port::expand(args.into(), item.into())
-        .unwrap_or_else(syn::Error::into_compile_error)
-        .into()
+    has_port::expand(args.into(), item.into()).into()
 }
 
 /// Implements `Has<Port>` for a struct with named fields, from the field marked

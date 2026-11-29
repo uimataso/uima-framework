@@ -3,6 +3,7 @@
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
+use uima_macro_util::attr::crate_path;
 
 /// Implements axum's `IntoResponse` for a type that implements `ApiError` and `Debug`, through
 /// `uima_http_axum_api::error_response`.
@@ -18,7 +19,7 @@ pub fn derive_into_response(input: TokenStream) -> TokenStream {
 
 fn expand(input: TokenStream2) -> syn::Result<TokenStream2> {
     let input: syn::DeriveInput = syn::parse2(input)?;
-    let krate = crate_path(&input.attrs)?;
+    let krate = crate_path(&input, "into_response", "::uima_http_axum_api")?;
     let ident = &input.ident;
     let mut generics = input.generics.clone();
     // So a generic type's impl holds where the type is an `ApiError` and `Debug`.
@@ -29,31 +30,13 @@ fn expand(input: TokenStream2) -> syn::Result<TokenStream2> {
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
     let response = quote!(#krate::__private::axum::response);
     Ok(quote! {
+        #[automatically_derived]
         impl #impl_generics #response::IntoResponse for #ident #ty_generics #where_clause {
             fn into_response(self) -> #response::Response {
                 #krate::error_response(&self)
             }
         }
     })
-}
-
-/// The path to `uima-http-axum-api`, from `#[into_response(crate = path)]`, or
-/// `::uima_http_axum_api`.
-fn crate_path(attrs: &[syn::Attribute]) -> syn::Result<syn::Path> {
-    let mut krate = None;
-    for attr in attrs.iter().filter(|a| a.path().is_ident("into_response")) {
-        attr.parse_nested_meta(|meta| {
-            if !meta.path.is_ident("crate") {
-                return Err(meta.error("expected `crate`"));
-            }
-            if krate.is_some() {
-                return Err(meta.error("`crate` is given twice"));
-            }
-            krate = Some(meta.value()?.parse()?);
-            Ok(())
-        })?;
-    }
-    Ok(krate.unwrap_or_else(|| syn::parse_quote!(::uima_http_axum_api)))
 }
 
 #[cfg(test)]
