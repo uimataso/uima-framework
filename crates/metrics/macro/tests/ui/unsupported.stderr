@@ -2,24 +2,30 @@ error: `metrics` doesn't support generics
  --> tests/ui/unsupported.rs:4:15
   |
 4 | struct Generic<T> {
-  |               ^
+  |               ^^^
 
-error: `metrics` needs a struct with named fields, one for each metric
-  --> tests/ui/unsupported.rs:12:8
+error: `metrics` needs named fields
+  --> tests/ui/unsupported.rs:12:13
    |
 12 | struct Tuple(Counter);
-   |        ^^^^^
+   |             ^^^^^^^^^
+
+error: `metrics` only supports structs
+  --> tests/ui/unsupported.rs:15:6
+   |
+15 | enum Enum {
+   |      ^^^^
 
 error: a metric takes only doc comments and `#[metric(..)]`
-  --> tests/ui/unsupported.rs:18:5
+  --> tests/ui/unsupported.rs:23:5
    |
-18 |     #[allow(dead_code)]
-   |     ^
+23 |     #[allow(dead_code)]
+   |     ^^^^^^^^^^^^^^^^^^^
 
 error: a metric's type is `Counter`, `Gauge` or `Histogram`
-  --> tests/ui/unsupported.rs:26:11
+  --> tests/ui/unsupported.rs:31:11
    |
-26 |     runs: [Counter; 1],
+31 |     runs: [Counter; 1],
    |           ^^^^^^^^^^^^
 
 warning: unused import: `Counter`

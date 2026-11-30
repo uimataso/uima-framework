@@ -1,0 +1,17 @@
+error: `has_port` needs at least one port
+  --> tests/ui/several_errors.rs:11:7
+   |
+11 |     #[has_port()]
+   |       ^^^^^^^^^^
+
+error: a port takes no generics
+  --> tests/ui/several_errors.rs:13:21
+   |
+13 |     #[has_port(Clock<u8>)]
+   |                     ^^^^
+
+error: another field already serves `Clock`
+  --> tests/ui/several_errors.rs:17:16
+   |
+17 |     #[has_port(Clock)]
+   |                ^^^^^

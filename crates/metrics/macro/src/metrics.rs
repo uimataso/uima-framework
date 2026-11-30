@@ -4,8 +4,9 @@ use syn::ext::IdentExt as _;
 use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
-
-use crate::once;
+use uima_macro_util::Errors;
+use uima_macro_util::attr::{once, unknown_key};
+use uima_macro_util::input::{named_fields, no_generics};
 
 #[cfg(test)]
 mod tests;
@@ -21,63 +22,28 @@ pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
             let path = meta.value()?.parse()?;
             once(&mut krate, path, &meta)
         } else {
-            Err(meta.error("expected `labels` or `crate`"))
+            Err(unknown_key(&meta, &["labels", "crate"]))
         }
     });
     syn::parse::Parser::parse2(parser, args)?;
     let shared = shared.unwrap_or_default();
-    let krate = crate::crate_path(krate);
+    let krate: syn::Path = krate.unwrap_or_else(|| syn::parse_quote!(::uima_metrics));
 
-    let input: syn::ItemStruct = syn::parse2(item)?;
-    if !input.generics.params.is_empty() {
-        return Err(syn::Error::new(
-            input.generics.span(),
-            "`metrics` doesn't support generics",
-        ));
-    }
-    let syn::Fields::Named(fields) = &input.fields else {
-        return Err(syn::Error::new(
-            input.ident.span(),
-            "`metrics` needs a struct with named fields, one for each metric",
-        ));
-    };
-    check_labels(&[], &shared)?;
-    let metrics = fields
-        .named
+    let input: syn::DeriveInput = syn::parse2(item)?;
+    no_generics(&input.generics, "metrics")?;
+    let fields = named_fields(&input, "metrics")?;
+    let mut errors = Errors::default();
+    errors.ok(check_labels(&[], &shared));
+    let metrics: Vec<Metric> = fields
         .iter()
-        .map(|field| Metric::parse(field, &shared))
-        .collect::<syn::Result<Vec<_>>>()?;
-    for (at, metric) in metrics.iter().enumerate() {
-        if let Some(other) = metrics[..at].iter().find(|other| other.name == metric.name) {
-            return Err(syn::Error::new(
-                metric.name_span,
-                format!("`{}` already has the name `{}`", other.ident, metric.name),
-            ));
-        }
-        let clash = metrics[..at].iter().find_map(|other| {
-            let series = metric
-                .series()
-                .into_iter()
-                .find(|s| other.series().contains(s))?;
-            Some((other, series))
-        });
-        if let Some((other, series)) = clash {
-            return Err(syn::Error::new(
-                metric.name_span,
-                format!("`{}` already gives the series `{series}`", other.ident),
-            ));
-        }
-        let taken = match shared.is_empty() {
-            true => &["ALL"][..],
-            false => &["ALL", "with"],
-        };
-        if let Some(taken) = taken.iter().find(|&&taken| metric.ident.unraw() == taken) {
-            return Err(syn::Error::new(
-                metric.ident.span(),
-                format!("a metric can't be named `{taken}`, which `metrics` generates"),
-            ));
-        }
+        .filter_map(|field| errors.ok(Metric::parse(field, &shared)))
+        .collect();
+    errors.finish()?;
+    let mut errors = Errors::default();
+    for at in 0..metrics.len() {
+        errors.ok(check_among(&metrics, at, &shared));
     }
+    errors.finish()?;
 
     let m = quote!(#krate::__private::metrics);
     let labels = format_ident!("__uima_labels");
@@ -136,6 +102,42 @@ pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
 
         #(#bucket_checks)*
     })
+}
+
+/// Checks the metric at `at` against those before it, and its name against what `metrics`
+/// generates.
+fn check_among(metrics: &[Metric], at: usize, shared: &[Label]) -> syn::Result<()> {
+    let metric = &metrics[at];
+    if let Some(other) = metrics[..at].iter().find(|other| other.name == metric.name) {
+        return Err(syn::Error::new(
+            metric.name_span,
+            format!("`{}` already has the name `{}`", other.ident, metric.name),
+        ));
+    }
+    let clash = metrics[..at].iter().find_map(|other| {
+        let series = metric
+            .series()
+            .into_iter()
+            .find(|s| other.series().contains(s))?;
+        Some((other, series))
+    });
+    if let Some((other, series)) = clash {
+        return Err(syn::Error::new(
+            metric.name_span,
+            format!("`{}` already gives the series `{series}`", other.ident),
+        ));
+    }
+    let taken = match shared.is_empty() {
+        true => &["ALL"][..],
+        false => &["ALL", "with"],
+    };
+    if let Some(taken) = taken.iter().find(|&&taken| metric.ident.unraw() == taken) {
+        return Err(syn::Error::new(
+            metric.ident.span(),
+            format!("a metric can't be named `{taken}`, which `metrics` generates"),
+        ));
+    }
+    Ok(())
 }
 
 /// The lines of the `# Metrics` section the struct's doc ends with, a table of its metrics.
@@ -288,18 +290,18 @@ impl Metric {
         let mut name = None;
         let mut labels = None;
         let mut buckets = None;
-        let mut given = false;
+        let mut given = None;
         for attr in &field.attrs {
             if attr.path().is_ident("doc") {
                 continue;
             }
             if !attr.path().is_ident("metric") {
-                return Err(syn::Error::new(
-                    attr.span(),
+                return Err(syn::Error::new_spanned(
+                    attr,
                     "a metric takes only doc comments and `#[metric(..)]`",
                 ));
             }
-            given = true;
+            given.get_or_insert(attr);
             attr.parse_nested_meta(|meta| {
                 if meta.path.is_ident("name") {
                     let value = meta.value()?.parse::<syn::LitStr>()?;
@@ -311,16 +313,16 @@ impl Metric {
                     let value = meta.value()?.parse::<syn::Expr>()?;
                     once(&mut buckets, value, &meta)
                 } else {
-                    Err(meta.error("expected `name`, `labels` or `buckets`"))
+                    Err(unknown_key(&meta, &["name", "labels", "buckets"]))
                 }
             })?;
         }
         let Some(name) = name else {
-            let at = if given { field.span() } else { ident.span() };
-            return Err(syn::Error::new(
-                at,
-                "a metric needs `#[metric(name = \"..\")]`",
-            ));
+            let message = "a metric needs `#[metric(name = \"..\")]`";
+            return Err(match given {
+                Some(attr) => syn::Error::new_spanned(attr, message),
+                None => syn::Error::new(ident.span(), message),
+            });
         };
         let labels = labels.unwrap_or_default();
         check_name(&name, kind)?;
@@ -333,8 +335,8 @@ impl Metric {
                 ));
             }
             (Kind::Counter | Kind::Gauge, Some(buckets)) => {
-                return Err(syn::Error::new(
-                    buckets.span(),
+                return Err(syn::Error::new_spanned(
+                    buckets,
                     "only a histogram takes `buckets`",
                 ));
             }
@@ -474,12 +476,8 @@ impl Metric {
 }
 
 fn kind(ty: &syn::Type) -> syn::Result<Kind> {
-    let error = || {
-        syn::Error::new(
-            ty.span(),
-            "a metric's type is `Counter`, `Gauge` or `Histogram`",
-        )
-    };
+    let error =
+        || syn::Error::new_spanned(ty, "a metric's type is `Counter`, `Gauge` or `Histogram`");
     let syn::Type::Path(path) = ty else {
         return Err(error());
     };

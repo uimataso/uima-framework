@@ -3246,6 +3246,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+ "uima-macro-util",
 ]
 
 [[package]]
@@ -3294,6 +3295,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+ "uima-macro-util",
  "uima-testing",
 ]
 
@@ -3334,6 +3336,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "uima-macro-util"
+version = "0.0.0"
+dependencies = [
+ "proc-macro2",
+ "syn 3.0.10",
+ "uima-testing",
+]
+
+[[package]]
 name = "uima-metrics"
 version = "0.0.0"
 dependencies = [
@@ -3352,6 +3363,7 @@ dependencies = [
  "quote",
  "syn 3.0.10",
  "trybuild",
+ "uima-macro-util",
  "uima-metrics",
  "uima-testing",
 ]
@@ -3382,6 +3394,7 @@ dependencies = [
  "syn 3.0.10",
  "tokio",
  "trybuild",
+ "uima-macro-util",
  "uima-testing",
 ]
 

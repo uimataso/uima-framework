@@ -12,6 +12,11 @@ struct Generic<T> {
 struct Tuple(Counter);
 
 #[metrics]
+enum Enum {
+    Runs,
+}
+
+#[metrics]
 struct OtherAttribute {
     /// Runs.
     #[metric(name = "job_runs_total")]

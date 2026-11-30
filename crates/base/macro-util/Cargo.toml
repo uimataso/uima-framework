@@ -1,0 +1,17 @@
+[package]
+name = "uima-macro-util"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+# crate-local dependencies
+syn = "3"
+
+[dev-dependencies]
+proc-macro2 = "1"
+uima-testing = { workspace = true }
+
+[lints]
+workspace = true

@@ -3,59 +3,62 @@ use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use syn::ext::IdentExt as _;
 use syn::spanned::Spanned as _;
+use uima_macro_util::Errors;
+use uima_macro_util::attr::{crate_path, flag, nested_meta, once, unknown_key};
+use uima_macro_util::input::{data_enum, no_generics};
 
 pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
     let input: syn::DeriveInput = syn::parse2(input)?;
-    let syn::Data::Enum(data) = &input.data else {
-        return Err(syn::Error::new(
-            input.ident.span(),
-            "`ApiError` only supports enums",
-        ));
-    };
-    if !input.generics.params.is_empty() {
-        return Err(syn::Error::new(
-            input.generics.span(),
-            "`ApiError` doesn't support generics",
-        ));
-    }
+    let krate = crate_path(&input, "api", "::uima_http_api")?;
+    Ok(implement(&input, &krate).unwrap_or_else(|error| fallback(&input, &krate, &error)))
+}
+
+fn implement(input: &syn::DeriveInput, krate: &syn::Path) -> syn::Result<TokenStream> {
+    let data = data_enum(input, "ApiError")?;
+    no_generics(&input.generics, "ApiError")?;
     if data.variants.is_empty() {
         return Err(syn::Error::new(
             input.ident.span(),
             "`ApiError` needs at least one variant",
         ));
     }
-    let krate = crate_path(&input.attrs)?;
-    let variants = data
+    let mut errors = Errors::default();
+    let variants: Vec<Variant> = data
         .variants
         .iter()
-        .map(Variant::parse)
-        .collect::<syn::Result<Vec<_>>>()?;
+        .filter_map(|variant| errors.ok(Variant::parse(variant)))
+        .collect();
+    errors.finish()?;
+    let mut errors = Errors::default();
     let mut codes: Vec<(String, &syn::Ident)> = Vec::new();
     for variant in &variants {
         if let Kind::Own { .. } = variant.kind {
             let code = variant.code();
             if let Some((_, other)) = codes.iter().find(|(seen, _)| *seen == code) {
-                return Err(syn::Error::new(
+                errors.push(syn::Error::new(
                     variant.ident.span(),
                     format!("`{other}` already has the error code `{code}`"),
                 ));
+                continue;
             }
             codes.push((code, &variant.ident));
         }
     }
+    errors.finish()?;
 
     let ident = &input.ident;
     let name = ident.unraw().to_string();
     let private = quote!(#krate::__private);
     let utoipa = quote!(#private::utoipa);
-    let status = variants.iter().map(|v| v.status(&krate, &private));
-    let error_code = variants.iter().map(|v| v.error_code(&krate));
-    let data = variants.iter().map(|v| v.data(&krate, &private));
-    let code_schemas = variants.iter().map(|v| v.code_schemas(&krate, &private));
+    let status = variants.iter().map(|v| v.status(krate, &private));
+    let error_code = variants.iter().map(|v| v.error_code(krate));
+    let data = variants.iter().map(|v| v.data(krate, &private));
+    let code_schemas = variants.iter().map(|v| v.code_schemas(krate, &private));
     let referred = variants.iter().flat_map(Variant::types);
     let codes = local("codes");
 
     Ok(quote! {
+        #[automatically_derived]
         impl #krate::ApiError for #ident {
             fn status(&self) -> #private::http::StatusCode {
                 match self { #(#status)* }
@@ -76,12 +79,14 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
             }
         }
 
+        #[automatically_derived]
         impl #utoipa::PartialSchema for #ident {
             fn schema() -> #utoipa::openapi::RefOr<#utoipa::openapi::schema::Schema> {
                 #utoipa::openapi::RefOr::T(#krate::schema::<Self>())
             }
         }
 
+        #[automatically_derived]
         impl #utoipa::ToSchema for #ident {
             fn name() -> ::std::borrow::Cow<'static, str> {
                 ::std::borrow::Cow::Borrowed(#name)
@@ -99,23 +104,56 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
     })
 }
 
-/// The path to `uima-http-api`, from `#[api(crate = path)]` on the enum, or
-/// `::uima_http_api`.
-fn crate_path(attrs: &[syn::Attribute]) -> syn::Result<syn::Path> {
-    let mut krate = None;
-    for attr in attrs.iter().filter(|a| a.path().is_ident("api")) {
-        attr.parse_nested_meta(|meta| {
-            if !meta.path.is_ident("crate") {
-                return Err(meta.error("expected `crate` on the enum"));
+/// The error, with the impls of an input the derive refuses, so that the uses of them give no
+/// errors of their own.
+fn fallback(input: &syn::DeriveInput, krate: &syn::Path, error: &syn::Error) -> TokenStream {
+    let error = error.to_compile_error();
+    let ident = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    // `ApiError` needs a `Display` the type may lack. Under `for<..>` the bound isn't checked
+    // here, so the impl holds only where there is one.
+    let mut displayed = input.generics.clone();
+    displayed
+        .make_where_clause()
+        .predicates
+        .push(syn::parse_quote! {
+            for<'__api_error> #ident #ty_generics: ::core::fmt::Display
+        });
+    let displayed = &displayed.where_clause;
+    let private = quote!(#krate::__private);
+    let utoipa = quote!(#private::utoipa);
+    quote! {
+        #error
+
+        #[automatically_derived]
+        impl #impl_generics #krate::ApiError for #ident #ty_generics #displayed {
+            fn status(&self) -> #private::http::StatusCode {
+                ::core::unreachable!()
             }
-            if krate.is_some() {
-                return Err(meta.error("`crate` is given twice"));
+
+            fn error_code(&self) -> &'static str {
+                ::core::unreachable!()
             }
-            krate = Some(meta.value()?.parse()?);
-            Ok(())
-        })?;
+
+            fn data(&self) -> ::core::option::Option<#private::serde_json::Value> {
+                ::core::unreachable!()
+            }
+
+            fn code_schemas() -> ::std::vec::Vec<#krate::CodeSchema> {
+                ::core::unreachable!()
+            }
+        }
+
+        #[automatically_derived]
+        impl #impl_generics #utoipa::PartialSchema for #ident #ty_generics #where_clause {
+            fn schema() -> #utoipa::openapi::RefOr<#utoipa::openapi::schema::Schema> {
+                ::core::unreachable!()
+            }
+        }
+
+        #[automatically_derived]
+        impl #impl_generics #utoipa::ToSchema for #ident #ty_generics #where_clause {}
     }
-    Ok(krate.unwrap_or_else(|| syn::parse_quote!(::uima_http_api)))
 }
 
 struct Variant {
@@ -149,8 +187,8 @@ impl Variant {
     fn parse(variant: &syn::Variant) -> syn::Result<Self> {
         for field in &variant.fields {
             if let Some(attr) = field.attrs.iter().find(|a| a.path().is_ident("api")) {
-                return Err(syn::Error::new(
-                    attr.span(),
+                return Err(syn::Error::new_spanned(
+                    attr,
                     "`api` goes on the variant, not on a field",
                 ));
             }
@@ -158,58 +196,43 @@ impl Variant {
         let mut status = None;
         let mut code = None;
         let (mut transparent, mut no_data, mut debug_data) = (false, false, false);
-        for attr in variant.attrs.iter().filter(|a| a.path().is_ident("api")) {
-            attr.parse_nested_meta(|meta| {
-                let flag = if meta.path.is_ident("status") {
-                    if status.is_some() {
-                        return Err(meta.error("`status` is given twice"));
-                    }
-                    let lit: syn::LitInt = meta.value()?.parse()?;
-                    if !lit.suffix().is_empty() {
-                        return Err(syn::Error::new(lit.span(), "a status has no suffix"));
-                    }
-                    let code: u16 = lit.base10_parse()?;
-                    if !(400..=599).contains(&code) {
-                        return Err(syn::Error::new(
-                            lit.span(),
-                            "an error's status is 400 to 599",
-                        ));
-                    }
-                    status = Some(code);
-                    return Ok(());
-                } else if meta.path.is_ident("code") {
-                    if code.is_some() {
-                        return Err(meta.error("`code` is given twice"));
-                    }
-                    let lit: syn::LitStr = meta.value()?.parse()?;
-                    let value = lit.value();
-                    if !is_kebab(&value) {
-                        return Err(syn::Error::new(
-                            lit.span(),
-                            "a code is in kebab case: lowercase letters and digits, joined by `-`",
-                        ));
-                    }
-                    code = Some(value);
-                    return Ok(());
-                } else if meta.path.is_ident("transparent") {
-                    &mut transparent
-                } else if meta.path.is_ident("no_data") {
-                    &mut no_data
-                } else if meta.path.is_ident("debug_data") {
-                    &mut debug_data
-                } else {
-                    return Err(meta.error(
-                        "expected `status`, `code`, `transparent`, `no_data` or `debug_data`",
-                    ));
-                };
-                if *flag {
-                    let name = meta.path.get_ident().expect("checked above");
-                    return Err(meta.error(format!("`{name}` is given twice")));
+        nested_meta(&variant.attrs, "api", |meta| {
+            if meta.path.is_ident("status") {
+                let lit: syn::LitInt = meta.value()?.parse()?;
+                if !lit.suffix().is_empty() {
+                    return Err(syn::Error::new(lit.span(), "a status has no suffix"));
                 }
-                *flag = true;
-                Ok(())
-            })?;
-        }
+                let code: u16 = lit.base10_parse()?;
+                if !(400..=599).contains(&code) {
+                    return Err(syn::Error::new(
+                        lit.span(),
+                        "an error's status is 400 to 599",
+                    ));
+                }
+                once(&mut status, code, &meta)
+            } else if meta.path.is_ident("code") {
+                let lit: syn::LitStr = meta.value()?.parse()?;
+                let value = lit.value();
+                if !is_kebab(&value) {
+                    return Err(syn::Error::new(
+                        lit.span(),
+                        "a code is in kebab case: lowercase letters and digits, joined by `-`",
+                    ));
+                }
+                once(&mut code, value, &meta)
+            } else if meta.path.is_ident("transparent") {
+                flag(&mut transparent, &meta)
+            } else if meta.path.is_ident("no_data") {
+                flag(&mut no_data, &meta)
+            } else if meta.path.is_ident("debug_data") {
+                flag(&mut debug_data, &meta)
+            } else {
+                Err(unknown_key(
+                    &meta,
+                    &["status", "code", "transparent", "no_data", "debug_data"],
+                ))
+            }
+        })?;
 
         let one_field = match &variant.fields {
             syn::Fields::Unnamed(fields) if fields.unnamed.len() == 1 => {

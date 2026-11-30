@@ -42,26 +42,3 @@ pub fn derive_label_value(input: TokenStream) -> TokenStream {
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }
-
-/// Sets `slot` to `value`, unless the key in `meta` was given before.
-pub(crate) fn once<T>(
-    slot: &mut Option<T>,
-    value: T,
-    meta: &syn::meta::ParseNestedMeta<'_>,
-) -> syn::Result<()> {
-    if slot.is_some() {
-        let key = meta
-            .path
-            .get_ident()
-            .map(ToString::to_string)
-            .unwrap_or_default();
-        return Err(meta.error(format!("`{key}` is given twice")));
-    }
-    *slot = Some(value);
-    Ok(())
-}
-
-/// The path to `uima-metrics` from `crate = path`, or `::uima_metrics`.
-fn crate_path(krate: Option<syn::Path>) -> syn::Path {
-    krate.unwrap_or_else(|| syn::parse_quote!(::uima_metrics))
-}

@@ -9,6 +9,9 @@ authors.workspace = true
 proc-macro = true
 
 [dependencies]
+# local crates
+uima-macro-util = { workspace = true }
+
 # crate-local dependencies
 proc-macro2 = "1"
 quote = "1"
