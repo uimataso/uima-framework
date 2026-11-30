@@ -1,6 +1,8 @@
+[profile.default]
+# Flag a test after 60s, and kill it after 5 periods so a hang can't hold up the run.
+slow-timeout = { period = "60s", terminate-after = 5 }
+
 # The profile CI selects with `NEXTEST_PROFILE=ci`.
 [profile.ci]
 # Report every failing test, not only the first.
 fail-fast = false
-# Flag a test after 60s, and kill it after 5 periods so a hang can't eat the job's time.
-slow-timeout = { period = "60s", terminate-after = 5 }

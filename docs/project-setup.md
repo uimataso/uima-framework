@@ -211,8 +211,9 @@ rustc's and Clippy's default lints, plus a few more that the project's `Cargo.to
   can reach Docker and the project's other tools.
 - **Nix tests**: a flake check named `test-*` is a test of the nix code, and `just test` builds it
   with the rest.
-- **CI profile**: copy this repo's [`.config/nextest.toml`](../.config/nextest.toml). CI runs
-  nextest with its `ci` profile, which reports every failure and kills a hung test.
+- **Nextest config**: copy this repo's [`.config/nextest.toml`](../.config/nextest.toml). Every
+  run kills a hung test, and CI runs nextest with the `ci` profile, which also reports every
+  failure.
 - **External services**: a test that needs a service, such as Postgres, starts it with
   [testcontainers]; see the [style guide](style-guide/testing.md#test-harness).
 - **Proptest**: commit the `proptest-regressions/` files, so a case that once failed runs every
