@@ -10,16 +10,40 @@ error: only a counter's name ends in `_total`
 10 |     #[metric(name = "decodes_waiting_total")]
    |                     ^^^^^^^^^^^^^^^^^^^^^^^
 
-error: `LabelValue` only supports unit variants
-  --> tests/ui/several_errors.rs:16:11
+error: `runs` already has the name `job_runs_total`
+  --> tests/ui/several_errors.rs:21:21
    |
-16 |     Failed(String),
+21 |     #[metric(name = "job_runs_total")]
+   |                     ^^^^^^^^^^^^^^^^
+
+error: `waiting` already has the name `decodes_waiting`
+  --> tests/ui/several_errors.rs:29:21
+   |
+29 |     #[metric(name = "decodes_waiting")]
+   |                     ^^^^^^^^^^^^^^^^^
+
+error: `Failed` already has the value `failed`
+  --> tests/ui/several_errors.rs:37:5
+   |
+37 |     Broken,
+   |     ^^^^^^
+
+error: `Succeeded` already has the value `succeeded`
+  --> tests/ui/several_errors.rs:40:5
+   |
+40 |     Done,
+   |     ^^^^
+
+error: `LabelValue` only supports unit variants
+  --> tests/ui/several_errors.rs:45:11
+   |
+45 |     Failed(String),
    |           ^^^^^^^^
 
 error: expected `=`
-  --> tests/ui/several_errors.rs:17:19
+  --> tests/ui/several_errors.rs:46:19
    |
-17 |     #[label(rename)]
+46 |     #[label(rename)]
    |                   ^
 
 warning: unused imports: `Counter` and `Gauge`

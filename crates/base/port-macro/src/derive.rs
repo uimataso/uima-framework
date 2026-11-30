@@ -54,8 +54,10 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
         }
     }
 
-    errors.finish()?;
-    Ok(quote!(#(#impls)*))
+    // The ports the derive takes keep their impls beside the errors of the others, so that the
+    // uses of them give no errors of their own.
+    let error = errors.finish().err().map(syn::Error::into_compile_error);
+    Ok(quote!(#error #(#impls)*))
 }
 
 /// The ports listed in a field's `#[has_port(...)]` attributes.
