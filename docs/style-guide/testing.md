@@ -76,8 +76,7 @@ A port's `contract` is the test suite every implementation of the port must pass
 pub mod contract {
     pub async fn run_all<C>(isolated: impl AsyncFn() -> C)
     where
-        C: HasUnitOfWork + HasUserRepo,
-        C::Uow: HasUserRepo,
+        C: HasUnitOfWork<Uow: HasUserRepo> + HasUserRepo,
     {
         run_case(&isolated, create_then_get_roundtrips).await;
         // ...

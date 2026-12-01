@@ -5,15 +5,15 @@ and code, see the [style guide](style-guide/README.md).
 
 ## Roles
 
-Every crate has one role. A crate is **inside** when an app's use cases use it directly, and
-**edge** otherwise; the edge crates split into three roles by what they talk to.
+Every crate has one role. A crate is **inside** when an app's use cases use it directly; the rest
+split into three roles by what they talk to.
 
-| Role   | What it holds                                       | Depends on                     |
-| ------ | --------------------------------------------------- | ------------------------------ |
-| inside | domain types, ports and their contracts             | inside crates                  |
-| client | the connection to one outside system, by a library  | `base/` crates, its library    |
-| impl   | one port, implemented with one client               | that port's crate, that client |
-| edge   | the rest of an app's edges: HTTP, config, logs, ... | anything but impl crates       |
+| Role   | What it holds                                       | Depends on                            |
+| ------ | --------------------------------------------------- | ------------------------------------- |
+| inside | domain types, ports and their contracts             | inside crates                         |
+| client | the connection to one outside system, by a library  | inside and wiring crates, its library |
+| impl   | one port, implemented with one client               | inside crates, that client            |
+| wiring | the rest of an app's edges: HTTP, config, logs, ... | anything but impl crates              |
 
 Any crate may also depend on the base libraries below, and on another library that its public
 API keeps hidden, as `cancel` does `tokio-util`.
@@ -23,8 +23,9 @@ API keeps hidden, as `cancel` does `tokio-util`.
 - **A port and its contract are inside; its implementations are impl crates**, each running the
   contract from the port crate's `testing` feature. An implementation that needs no library beyond
   what the port crate has stays in the port crate, as `SystemClock` does in `time`.
-- **A client knows no port, and a port knows no client.** A concept of the outside system itself,
-  such as a database transaction, stays in its client.
+- **A port knows no client, and a client implements only the ports for its system's own
+  concepts**, such as `UnitOfWork` in `uima-core` for a database transaction; every other port's
+  implementation is an impl crate.
 
 **Base libraries** are the libraries the whole framework commits to, as it does to std: `tokio`,
 `serde`, `uuid`, `jiff`, `anyhow`, `tracing` and `metrics`. Any crate may use them in its public
@@ -84,7 +85,7 @@ crates/
 
 Light crates keep an app that needs no database or OpenAPI from building them.
 
-- Inside crates, and edge crates every service uses, are light, so they must not pull in a
+- Inside crates, and wiring crates every service uses, are light, so they must not pull in a
   database driver, OpenAPI, or containers. Put those in their own heavy crate.
 - A light crate depends only on other light crates, so nothing heavy comes in indirectly.
 
