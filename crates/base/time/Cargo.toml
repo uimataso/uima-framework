@@ -19,7 +19,6 @@ uima-port-macro = { workspace = true }
 
 # workspace dependencies; re-exported with its default features, so every app uses this one
 jiff = { workspace = true, features = ["default"] }
-
 serde = { workspace = true, optional = true }
 
 [dev-dependencies]

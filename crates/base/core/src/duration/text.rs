@@ -1,3 +1,5 @@
+//! [`parse_duration`] and [`display_duration`], a length of time as text.
+
 use std::fmt;
 use std::time::Duration;
 
@@ -55,8 +57,8 @@ impl std::fmt::Display for InvalidDuration {
 impl std::error::Error for InvalidDuration {}
 
 /// Writes `duration` for a person, such as `1h 30m`, `24d 20h 31m 23s 647ms` or `500ms`, in units
-/// up to days, which [`parse_duration`] reads back. A length past about 20,000 years, which jiff
-/// can't hold, is written as [`Duration`]'s `Debug`, in seconds.
+/// up to days, which [`parse_duration`] reads back. A length past about 20,000 years is written
+/// as [`Duration`]'s `Debug`, in seconds.
 ///
 /// ```
 /// use std::time::Duration;
@@ -203,7 +205,7 @@ mod tests {
     }
 
     #[test]
-    fn a_length_past_what_a_span_holds_is_written_in_seconds() {
+    fn a_length_past_about_20_000_years_is_written_in_seconds() {
         check!(display_duration(Duration::MAX).to_string() == "18446744073709551615.999999999s");
     }
 
