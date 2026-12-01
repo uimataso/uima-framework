@@ -32,7 +32,8 @@
 //! ERROR panic: panicked: index out of bounds: the len is 0 but the index is 3 thread="tokio-runtime-worker" location=src/users.rs:27:18
 //! ```
 //!
-//! With `RUST_BACKTRACE` set, the event carries the backtrace too. A panic before the subscriber is
+//! The filter always lets it through, whatever `RUST_LOG` says, even `panic=off`. With
+//! `RUST_BACKTRACE` set, the event carries the backtrace too. A panic before the subscriber is
 //! installed still goes to the default hook.
 //!
 //! # Features
@@ -128,6 +129,9 @@ where
         .with_line_number(true)
         .with_ansi(ansi)
         .with_writer(writer);
+
+    // Last, so it wins over any directive for `panic`, as a panic is never noise.
+    let filter = filter.add_directive("panic=error".parse().expect("a valid directive"));
 
     tracing_subscriber::registry()
         // An empty `Vec` layer hints `LevelFilter::OFF` and so silences every event; `None`
@@ -226,10 +230,18 @@ mod tests {
     /// What `panicking` logs through a subscriber writing to a [`Captured`], as the panic hook
     /// installed now logs it.
     fn panic_logged_through(panicking: impl FnOnce() + std::panic::UnwindSafe) -> String {
+        panic_logged_with("info", panicking)
+    }
+
+    /// [`panic_logged_through`] with `filter`.
+    fn panic_logged_with(
+        filter: &str,
+        panicking: impl FnOnce() + std::panic::UnwindSafe,
+    ) -> String {
         let stdout = Captured::default();
         let writer = stdout.clone();
         let subscriber = subscriber(
-            EnvFilter::new("info"),
+            EnvFilter::new(filter),
             Vec::new(),
             move || writer.clone(),
             false,
@@ -261,6 +273,16 @@ mod tests {
 
         let logged = panic_logged_through(|| std::panic::panic_any(number));
         check!(logged.contains("panicked: no message"), "{logged}");
+    }
+
+    // Sets the panic hook, so it relies on nextest running each test in its own process.
+    #[test]
+    fn a_panic_is_logged_whatever_the_filter() {
+        std::panic::set_hook(Box::new(|info| log_panic(info, &Backtrace::disabled())));
+        for filter in ["app=debug", "off", "panic=off"] {
+            let logged = panic_logged_with(filter, || panic!("broken"));
+            check!(logged.contains("panicked: broken"), "{filter}: {logged}");
+        }
     }
 
     // Sets the panic hook, so it relies on nextest running each test in its own process.
