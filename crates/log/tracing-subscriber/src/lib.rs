@@ -22,13 +22,29 @@
 //! A variable counts as set when it isn't empty, whatever its value, so `FORCE_COLOR=0` turns
 //! colors on too. `CLICOLOR` and `CLICOLOR_FORCE` are ignored.
 //!
+//! # Panic hook
+//!
+//! Installing the subscriber also replaces the panic hook, so a panic anywhere in the process, on
+//! any thread and caught or not, is one `error` event with target `panic`, in place of the default
+//! hook's lines on stderr:
+//!
+//! ```text
+//! ERROR panic: panicked: index out of bounds: the len is 0 but the index is 3 thread="tokio-runtime-worker" location=src/users.rs:27:18
+//! ```
+//!
+//! The filter always lets it through, whatever `RUST_LOG` says, even `panic=off`. With
+//! `RUST_BACKTRACE` set, the event carries the backtrace too. A panic before the subscriber is
+//! installed still goes to the default hook.
+//!
 //! # Features
 //!
 //! - `testing`: adds the `testing` module, with `LogCapture` to check what a test logged.
 //!
 //! [directive syntax]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html#directives
 
+use std::backtrace::{Backtrace, BacktraceStatus};
 use std::io::IsTerminal as _;
+use std::panic::PanicHookInfo;
 
 use tracing::Subscriber;
 use tracing_subscriber::filter::ParseError;
@@ -72,7 +88,7 @@ impl Builder {
         self
     }
 
-    /// Installs the subscriber as the global default.
+    /// Installs the subscriber as the global default, and the panic hook that logs through it.
     ///
     /// # Panics
     ///
@@ -87,6 +103,7 @@ impl Builder {
             .use_color(std::io::stdout().is_terminal());
 
         subscriber(filter, self.layers, std::io::stdout, ansi).init();
+        std::panic::set_hook(Box::new(|info| log_panic(info, &Backtrace::capture())));
 
         // Only now is there a subscriber to report it to.
         if let Some(error) = invalid {
@@ -113,12 +130,30 @@ where
         .with_ansi(ansi)
         .with_writer(writer);
 
+    // Last, so it wins over any directive for `panic`, as a panic is never noise.
+    let filter = filter.add_directive("panic=error".parse().expect("a valid directive"));
+
     tracing_subscriber::registry()
         // An empty `Vec` layer hints `LevelFilter::OFF` and so silences every event; `None`
         // hints nothing.
         .with((!layers.is_empty()).then_some(layers))
         .with(fmt_layer)
         .with(filter)
+}
+
+/// Logs a panic as one error event, with `backtrace` when it was captured.
+fn log_panic(info: &PanicHookInfo<'_>, backtrace: &Backtrace) {
+    let thread = std::thread::current();
+    let thread = thread.name().unwrap_or("<unnamed>");
+    let location = info
+        .location()
+        .map_or_else(String::new, ToString::to_string);
+    let message = info.payload_as_str().unwrap_or("no message");
+    if backtrace.status() == BacktraceStatus::Captured {
+        tracing::error!(target: "panic", thread, %location, %backtrace, "panicked: {message}");
+    } else {
+        tracing::error!(target: "panic", thread, %location, "panicked: {message}");
+    }
 }
 
 /// Returns `rust_log` as the filter, or `default` when `rust_log` is unset, blank or invalid.
@@ -181,12 +216,89 @@ mod tests {
 
     use super::*;
 
-    // Installs the global subscriber, so it relies on nextest running each test in its own
-    // process.
+    // Installs the global subscriber and the panic hook, so it relies on nextest running each test
+    // in its own process.
     #[test]
-    fn init_installs_the_global_subscriber() {
+    fn init_installs_the_global_subscriber_and_the_panic_hook() {
         init("info");
         check!(tracing::dispatcher::has_been_set());
+
+        let logged = panic_logged_through(|| panic!("broken"));
+        check!(logged.contains("panicked: broken"), "{logged}");
+    }
+
+    /// What `panicking` logs through a subscriber writing to a [`Captured`], as the panic hook
+    /// installed now logs it.
+    fn panic_logged_through(panicking: impl FnOnce() + std::panic::UnwindSafe) -> String {
+        panic_logged_with("info", panicking)
+    }
+
+    /// [`panic_logged_through`] with `filter`.
+    fn panic_logged_with(
+        filter: &str,
+        panicking: impl FnOnce() + std::panic::UnwindSafe,
+    ) -> String {
+        let stdout = Captured::default();
+        let writer = stdout.clone();
+        let subscriber = subscriber(
+            EnvFilter::new(filter),
+            Vec::new(),
+            move || writer.clone(),
+            false,
+        );
+        tracing::subscriber::with_default(subscriber, || {
+            check!(std::panic::catch_unwind(panicking).is_err());
+        });
+        stdout.text()
+    }
+
+    // Sets the panic hook, so it relies on nextest running each test in its own process.
+    #[test]
+    fn a_panic_is_logged_as_one_error_event_with_its_thread_and_location() {
+        std::panic::set_hook(Box::new(|info| log_panic(info, &Backtrace::disabled())));
+        let number = 7;
+        let line = line!() + 1;
+        let logged = panic_logged_through(|| panic!("broken {number}"));
+
+        check!(logged.lines().count() == 1, "{logged}");
+        check!(logged.contains(" ERROR panic: "), "{logged}");
+        check!(logged.contains("panicked: broken 7"), "{logged}");
+        let thread = std::thread::current().name().unwrap().to_owned();
+        check!(logged.contains(&format!("thread=\"{thread}\"")), "{logged}");
+        check!(
+            logged.contains(&format!("location={}:{line}:", file!())),
+            "{logged}"
+        );
+        check!(!logged.contains("backtrace"), "{logged}");
+
+        let logged = panic_logged_through(|| std::panic::panic_any(number));
+        check!(logged.contains("panicked: no message"), "{logged}");
+    }
+
+    // Sets the panic hook, so it relies on nextest running each test in its own process.
+    #[test]
+    fn a_panic_is_logged_whatever_the_filter() {
+        std::panic::set_hook(Box::new(|info| log_panic(info, &Backtrace::disabled())));
+        for filter in ["app=debug", "off", "panic=off"] {
+            let logged = panic_logged_with(filter, || panic!("broken"));
+            check!(logged.contains("panicked: broken"), "{filter}: {logged}");
+        }
+    }
+
+    // Sets the panic hook, so it relies on nextest running each test in its own process.
+    #[test]
+    fn a_captured_backtrace_goes_with_the_panic() {
+        std::panic::set_hook(Box::new(|info| {
+            log_panic(info, &Backtrace::force_capture())
+        }));
+        let logged = panic_logged_through(|| panic!("broken"));
+
+        check!(logged.contains("panicked: broken"), "{logged}");
+        check!(logged.contains("backtrace="), "{logged}");
+        check!(
+            logged.contains("a_captured_backtrace_goes_with_the_panic"),
+            "the frames: {logged}"
+        );
     }
 
     /// A writer that keeps what was written, for reading back after logging.
