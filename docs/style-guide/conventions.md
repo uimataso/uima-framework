@@ -64,8 +64,8 @@ uima_core::text!(
 ```
 
 - Define it with a `uima-core` macro, `uid!` for an ID, `count!` for a count, `number!` for an
-  integer within a range, `text!` for a string, and `secret!` for a string that must stay out of
-  logs, such as a password or a token.
+  integer within a range, `duration!` for a length of time within a range, `text!` for a string,
+  and `secret!` for a string that must stay out of logs, such as a password or a token.
 - The field is private and the only way in is a constructor that checks the rule, so every
   `InviteCode` in the program is valid. Code that takes an `InviteCode` doesn't check again.
 - The constructor's error is `Invalid<InviteCode>`. Its message names the type and states the

@@ -21,10 +21,10 @@
 //!
 //! # Newtypes
 //!
-//! [`uid!`], [`count!`], [`number!`], [`text!`] and [`secret!`] each define a newtype that holds
-//! only checked values, with [`Invalid<Name>`](Invalid) as its error. Each macro's doc says what
-//! the type implements. With serde, use `try_from` and `into` with the type the macro
-//! converts from, as in the example.
+//! [`uid!`], [`count!`], [`number!`], [`duration!`], [`text!`] and [`secret!`] each define a
+//! newtype that holds only checked values, with [`Invalid<Name>`](Invalid) as its error. Each
+//! macro's doc says what the type implements. With serde, use `try_from` and `into` with the type
+//! the macro converts from, as in the example.
 //!
 //! Don't derive `Default`, or `Deserialize` without `try_from`, since both make a value the
 //! checks never saw.
@@ -40,6 +40,7 @@
 //! - `testing`: adds `unit_of_work::contract`, the cases a unit of work passes.
 
 mod count;
+mod duration;
 mod invalid;
 mod number;
 mod page;
@@ -52,6 +53,7 @@ pub mod unit_of_work;
 mod update;
 
 pub use count::CountErrorKind;
+pub use duration::DurationErrorKind;
 pub use invalid::{Invalid, Newtype};
 pub use number::NumberErrorKind;
 pub use page::{CountedPage, InvalidPage, OffsetPage, OffsetQuery, PageRule};

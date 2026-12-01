@@ -60,4 +60,4 @@ pub use key::{LockKey, LockKeyErrorKind};
 #[cfg(feature = "testing")]
 pub use provider::contract;
 pub use provider::{Extended, Lease, LockProvider, TryAcquire};
-pub use ttl::{Ttl, TtlErrorKind};
+pub use ttl::Ttl;
