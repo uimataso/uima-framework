@@ -27,7 +27,6 @@
 //! - `tzdb-bundle-always`: turns on jiff's, for an image without `/usr/share/zoneinfo`.
 
 mod clock;
-mod duration;
 #[cfg(feature = "serde")]
 pub mod serde;
 #[cfg(feature = "testing")]
@@ -38,6 +37,5 @@ mod zone;
 pub use jiff;
 
 pub use crate::clock::{Clock, HasClock, SystemClock};
-pub use crate::duration::{InvalidDuration, parse_duration};
 pub use crate::timestamp::TimestampExt;
 pub use crate::zone::{InvalidTimeZone, NamedTimeZone};

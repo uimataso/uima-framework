@@ -3,6 +3,10 @@
 use std::fmt;
 use std::time::Duration;
 
+mod text;
+
+pub use text::{InvalidDuration, display_duration, parse_duration};
+
 /// Defines a newtype over [`Duration`] for a length of time within a range, such as a lock's ttl
 /// or a job's period.
 ///
@@ -19,7 +23,7 @@ use std::time::Duration;
 /// assert_eq!(PURGE_TTL.get(), Duration::from_secs(30));
 /// assert_eq!(
 ///     Ttl::new(Duration::ZERO).unwrap_err().to_string(),
-///     "Ttl must be between 1s and 60s, received: 0ns",
+///     "Ttl must be between 1s and 1m, received: 0s",
 /// );
 /// ```
 ///
@@ -36,7 +40,8 @@ use std::time::Duration;
 /// Its errors are [`Invalid<Name>`](crate::Invalid), whose kind is a [`DurationErrorKind`].
 ///
 /// With serde, `try_from = "Duration"` reads serde's `{ "secs": 30, "nanos": 0 }`. For a length
-/// in config, such as `30s`, read a `Duration` with `uima_time` first, then call `new`.
+/// in config, such as `30s`, read a `Duration` with [`parse_duration`](crate::parse_duration)
+/// first, then call `new`.
 ///
 /// # Limits
 ///
@@ -174,7 +179,10 @@ impl fmt::Display for DurationErrorKind {
             Self::OutOfRange { received, min, max } => {
                 write!(
                     f,
-                    "must be between {min:?} and {max:?}, received: {received:?}"
+                    "must be between {} and {}, received: {}",
+                    display_duration(*min),
+                    display_duration(*max),
+                    display_duration(*received),
                 )
             }
         }
@@ -287,7 +295,7 @@ mod tests {
     fn error_names_its_type() {
         check!(
             Ttl::new(Duration::ZERO).unwrap_err().to_string()
-                == "Ttl must be between 1s and 60s, received: 0ns"
+                == "Ttl must be between 1s and 1m, received: 0s"
         );
     }
 }

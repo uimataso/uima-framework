@@ -215,7 +215,7 @@ fn a_period_is_a_nanosecond_to_a_hundred_years() {
     check!(Period::MAX.get() == Duration::from_secs(100 * 365 * 24 * 60 * 60));
     check!(
         Period::new(Duration::ZERO).unwrap_err().to_string()
-            == "Period must be between 1ns and 3153600000s, received: 0ns"
+            == "Period must be between 1ns and 36500d, received: 0s"
     );
 }
 

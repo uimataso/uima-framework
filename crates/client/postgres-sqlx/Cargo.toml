@@ -13,7 +13,6 @@ testing = ["dep:testcontainers"]
 # local crates
 uima-config = { workspace = true }
 uima-core = { workspace = true }
-uima-time = { workspace = true }
 
 # workspace dependencies
 anyhow = { workspace = true }

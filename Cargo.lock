@@ -3197,7 +3197,6 @@ dependencies = [
  "uima-config",
  "uima-core",
  "uima-testing",
- "uima-time",
  "url",
 ]
 
@@ -3214,6 +3213,7 @@ name = "uima-core"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "jiff",
  "proptest",
  "serde",
  "serde_json",
@@ -3425,6 +3425,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "uima-core",
  "uima-port-macro",
  "uima-testing",
 ]

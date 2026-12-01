@@ -1,6 +1,9 @@
+//! [`parse_duration`] and [`display_duration`], a length of time as text.
+
+use std::fmt;
 use std::time::Duration;
 
-use jiff::{Span, SpanRelativeTo};
+use jiff::{SignedDuration, Span, SpanRelativeTo, SpanRound, Unit};
 
 /// Parses a length of time from config, such as `30s`, `1h 30m`, `30d` or `PT30S`.
 ///
@@ -11,7 +14,7 @@ use jiff::{Span, SpanRelativeTo};
 /// ```
 /// use std::time::Duration;
 ///
-/// assert_eq!(uima_time::parse_duration("1h 30m"), Ok(Duration::from_secs(5400)));
+/// assert_eq!(uima_core::parse_duration("1h 30m"), Ok(Duration::from_secs(5400)));
 /// ```
 pub fn parse_duration(s: &str) -> Result<Duration, InvalidDuration> {
     let s = s.trim();
@@ -52,6 +55,37 @@ impl std::fmt::Display for InvalidDuration {
 }
 
 impl std::error::Error for InvalidDuration {}
+
+/// Writes `duration` for a person, such as `1h 30m`, `24d 20h 31m 23s 647ms` or `500ms`, in units
+/// up to days, which [`parse_duration`] reads back. A length past about 20,000 years is written
+/// as [`Duration`]'s `Debug`, in seconds.
+///
+/// ```
+/// use std::time::Duration;
+///
+/// assert_eq!(uima_core::display_duration(Duration::from_secs(5400)).to_string(), "1h 30m");
+/// ```
+pub fn display_duration(duration: Duration) -> impl fmt::Display {
+    DisplayDuration(duration)
+}
+
+struct DisplayDuration(Duration);
+
+impl fmt::Display for DisplayDuration {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match in_days(self.0) {
+            Some(span) => write!(f, "{span:#}"),
+            None => write!(f, "{:?}", self.0),
+        }
+    }
+}
+
+/// `duration` in units up to days, or `None` when jiff can't hold it.
+fn in_days(duration: Duration) -> Option<Span> {
+    let span = Span::try_from(SignedDuration::try_from(duration).ok()?).ok()?;
+    span.round(SpanRound::new().largest(Unit::Day).days_are_24_hours())
+        .ok()
+}
 
 #[cfg(test)]
 mod tests {
@@ -149,6 +183,33 @@ mod tests {
     }
 
     #[test]
+    fn a_length_is_written_largest_unit_first_up_to_days() {
+        for (duration, want) in [
+            (Duration::ZERO, "0s"),
+            (Duration::from_nanos(1), "1ns"),
+            (Duration::from_micros(1), "1µs"),
+            (SECOND + Duration::from_nanos(500), "1s 500ns"),
+            (MINUTE, "1m"),
+            (HOUR + 30 * MINUTE, "1h 30m"),
+            (
+                Duration::from_millis(2_147_483_647),
+                "24d 20h 31m 23s 647ms",
+            ),
+            (36_500 * DAY, "36500d"),
+        ] {
+            check!(
+                display_duration(duration).to_string() == want,
+                "{duration:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_length_past_about_20_000_years_is_written_in_seconds() {
+        check!(display_duration(Duration::MAX).to_string() == "18446744073709551615.999999999s");
+    }
+
+    #[test]
     fn the_message_leaves_the_input_out() {
         let error = parse_duration("hunter2").unwrap_err();
 
@@ -199,6 +260,12 @@ mod props {
             let padded = format!("{before}{written}{after}");
             prop_assert_eq!(parse_duration(&padded), Ok(duration), "{:?}", padded);
         }
+    }
+
+    #[property_test]
+    fn reads_back_a_displayed_length(#[strategy = duration()] duration: Duration) {
+        let displayed = display_duration(duration).to_string();
+        prop_assert_eq!(parse_duration(&displayed), Ok(duration), "{}", displayed);
     }
 
     #[property_test]

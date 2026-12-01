@@ -63,7 +63,7 @@ mod tests {
 
         check!(
             Ttl::new(Duration::ZERO).unwrap_err().to_string()
-                == "Ttl must be between 1s and 31536000s, received: 0ns"
+                == "Ttl must be between 1s and 365d, received: 0s"
         );
     }
 
