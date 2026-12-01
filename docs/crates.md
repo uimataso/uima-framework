@@ -24,7 +24,8 @@ API keeps hidden, as `cancel` does `tokio-util`.
   contract from the port crate's `testing` feature. An implementation that needs no library beyond
   what the port crate has stays in the port crate, as `SystemClock` does in `time`.
 - **A client knows no port, and a port knows no client.** A concept of the outside system itself,
-  such as a database transaction, stays in its client.
+  such as a database transaction, stays in its client; ports reach a transaction through
+  `UnitOfWork` in `uima-core`, which the client implements.
 
 **Base libraries** are the libraries the whole framework commits to, as it does to std: `tokio`,
 `serde`, `uuid`, `jiff`, `anyhow`, `tracing` and `metrics`. Any crate may use them in its public
