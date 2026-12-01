@@ -210,12 +210,12 @@ async fn the_first_run_waits_a_period_when_on_schedule() {
 }
 
 #[test]
-fn a_period_is_a_nanosecond_to_thirty_years() {
+fn a_period_is_a_nanosecond_to_a_hundred_years() {
     check!(Period::MIN.get() == Duration::from_nanos(1));
-    check!(Period::MAX.get() == Duration::from_secs(30 * 365 * 24 * 60 * 60));
+    check!(Period::MAX.get() == Duration::from_secs(100 * 365 * 24 * 60 * 60));
     check!(
         Period::new(Duration::ZERO).unwrap_err().to_string()
-            == "Period must be between 1ns and 946080000s, received: 0ns"
+            == "Period must be between 1ns and 3153600000s, received: 0ns"
     );
 }
 

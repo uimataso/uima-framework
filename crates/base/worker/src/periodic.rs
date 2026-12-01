@@ -43,7 +43,7 @@ pub struct Config {
 uima_core::duration!(
     /// How often a job runs, within [`Period::MIN`]`..=`[`Period::MAX`].
     ///
-    /// The shortest is a nanosecond. The longest is 30 years, far beyond a process's life, so the
+    /// The shortest is a nanosecond. The longest is 100 years, far beyond a process's life, so the
     /// time of the next run can't overflow.
     ///
     /// ```
@@ -56,7 +56,7 @@ uima_core::duration!(
     /// assert_eq!(HOURLY.get(), Duration::from_secs(3600));
     /// assert!(Period::new(Duration::ZERO).is_err());
     /// ```
-    pub Period, range = Duration::from_nanos(1)..=Duration::from_secs(30 * 365 * 24 * 60 * 60)
+    pub Period, range = Duration::from_nanos(1)..=Duration::from_secs(100 * 365 * 24 * 60 * 60)
 );
 
 /// How the next run is scheduled from the last one.
