@@ -29,6 +29,11 @@
 //! Don't derive `Default`, or `Deserialize` without `try_from`, since both make a value the
 //! checks never saw.
 //!
+//! # Lengths of time
+//!
+//! [`parse_duration`] reads a length from config, such as `30s` or `1h 30m`, and
+//! [`display_duration`] writes one the same way, as a [`duration!`] type's errors do.
+//!
 //! # Lists
 //!
 //! A [`PageRule`] turns a request's limit and offset into an [`OffsetQuery`]; a read returns an
@@ -53,7 +58,7 @@ pub mod unit_of_work;
 mod update;
 
 pub use count::CountErrorKind;
-pub use duration::DurationErrorKind;
+pub use duration::{DurationErrorKind, InvalidDuration, display_duration, parse_duration};
 pub use invalid::{Invalid, Newtype};
 pub use number::NumberErrorKind;
 pub use page::{CountedPage, InvalidPage, OffsetPage, OffsetQuery, PageRule};

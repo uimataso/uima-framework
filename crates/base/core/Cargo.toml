@@ -12,6 +12,7 @@ testing = ["dep:uima-testing"]
 [dependencies]
 # workspace dependencies
 anyhow = { workspace = true }
+jiff = { workspace = true, features = ["std"] }
 
 # crate-local dependencies
 uuid = { version = "1", features = ["v7"] }

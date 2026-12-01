@@ -6,8 +6,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use uima_config::{Env, EnvError};
-use uima_core::{Invalid, Newtype};
-use uima_time::{InvalidDuration, parse_duration};
+use uima_core::{Invalid, InvalidDuration, Newtype, parse_duration};
 
 use crate::MaxConnections;
 
@@ -165,17 +164,17 @@ mod tests {
             (
                 "DB_ACQUIRE_TIMEOUT",
                 "0",
-                "AcquireTimeout must be between 1ns and 2147483.647s, received: 0ns",
+                "AcquireTimeout must be between 1ns and 24d 20h 31m 23s 647ms, received: 0s",
             ),
             (
                 "DB_ACQUIRE_TIMEOUT",
                 "24d 20h 31m 23s 648ms",
-                "AcquireTimeout must be between 1ns and 2147483.647s, received: 2147483.648s",
+                "AcquireTimeout must be between 1ns and 24d 20h 31m 23s 647ms, received: 24d 20h 31m 23s 648ms",
             ),
             (
                 "DB_LOCK_TIMEOUT",
                 "25d",
-                "LockTimeout must be between 0ns and 2147483.647s, received: 2160000s",
+                "LockTimeout must be between 0s and 24d 20h 31m 23s 647ms, received: 25d",
             ),
         ] {
             let error = PostgresConfig::default()

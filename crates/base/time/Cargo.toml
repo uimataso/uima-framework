@@ -14,10 +14,11 @@ tzdb-bundle-always = ["jiff/tzdb-bundle-always"]
 
 [dependencies]
 # local crates
+uima-core = { workspace = true }
 uima-port-macro = { workspace = true }
 
-# crate-local: re-exported, so every app uses this one version
-jiff = "0.2.45"
+# workspace dependencies; re-exported with its default features, so every app uses this one
+jiff = { workspace = true, features = ["default"] }
 
 serde = { workspace = true, optional = true }
 

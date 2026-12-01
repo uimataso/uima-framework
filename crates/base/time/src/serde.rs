@@ -17,10 +17,10 @@
 
 use std::time::Duration;
 
-/// Deserializes a [`Duration`] from a string with [`parse_duration`](crate::parse_duration).
+/// Deserializes a [`Duration`] from a string with [`uima_core::parse_duration`].
 pub fn duration<'de, D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Duration, D::Error> {
     let s = <std::borrow::Cow<'de, str> as ::serde::Deserialize>::deserialize(deserializer)?;
-    crate::parse_duration(&s).map_err(::serde::de::Error::custom)
+    uima_core::parse_duration(&s).map_err(::serde::de::Error::custom)
 }
 
 #[cfg(test)]
