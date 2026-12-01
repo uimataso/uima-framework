@@ -15,7 +15,7 @@ async fn connect_fails_on_a_server_it_cant_reach() {
             database: DatabaseName::new("app").unwrap(),
         };
         let config = PostgresConfig {
-            acquire_timeout: Duration::from_millis(300),
+            acquire_timeout: AcquireTimeout::new(Duration::from_millis(300)).unwrap(),
             ..PostgresConfig::default()
         };
 
@@ -33,43 +33,6 @@ async fn connect_fails_on_a_server_it_cant_reach() {
         );
         check!(chain.contains(&url.replace("s3cr3t", "xxxxx")), "{chain}");
         check!(!chain.contains("s3cr3t"), "{chain}");
-    }
-}
-
-#[tokio::test]
-async fn connect_rejects_a_lock_timeout_postgres_cant_take() {
-    let target = PostgresTarget {
-        url: "postgres://app@127.0.0.1:1".parse().unwrap(),
-        database: DatabaseName::new("app").unwrap(),
-    };
-    let config = PostgresConfig {
-        lock_timeout: Duration::from_secs(30 * 24 * 60 * 60),
-        ..PostgresConfig::default()
-    };
-
-    let error = PostgresClient::connect(&target, &config).await.unwrap_err();
-    let chain = format!("{error:#}");
-    check!(chain.contains("lock_timeout"), "{chain}");
-    check!(chain.contains("2147483647ms"), "{chain}");
-    check!(!chain.contains("failed to connect"), "{chain}");
-}
-
-#[tokio::test]
-async fn connect_rejects_an_acquire_timeout_it_cant_wait() {
-    let target = PostgresTarget {
-        url: "postgres://app@127.0.0.1:1".parse().unwrap(),
-        database: DatabaseName::new("app").unwrap(),
-    };
-    for acquire_timeout in [Duration::ZERO, Duration::MAX] {
-        let config = PostgresConfig {
-            acquire_timeout,
-            ..PostgresConfig::default()
-        };
-
-        let error = PostgresClient::connect(&target, &config).await.unwrap_err();
-        let chain = format!("{error:#}");
-        check!(chain.contains("acquire_timeout"), "{chain}");
-        check!(!chain.contains("failed to connect"), "{chain}");
     }
 }
 
@@ -291,7 +254,7 @@ mod with_a_server {
             (Duration::ZERO, "0"),
         ] {
             let config = PostgresConfig {
-                lock_timeout,
+                lock_timeout: LockTimeout::new(lock_timeout).unwrap(),
                 ..PostgresConfig::default()
             };
             let postgres = case.connect("app", &config).await;
@@ -432,7 +395,7 @@ mod with_a_server {
     async fn gives_up(url: PostgresUrl, database: DatabaseName) -> bool {
         let target = PostgresTarget { url, database };
         let config = PostgresConfig {
-            acquire_timeout: Duration::from_millis(500),
+            acquire_timeout: AcquireTimeout::new(Duration::from_millis(500)).unwrap(),
             ..PostgresConfig::default()
         };
         let connected = tokio::time::timeout(
@@ -509,7 +472,7 @@ mod with_a_server {
 
     async fn the_pool_takes_its_size_and_acquire_timeout(case: &Case<'_>) {
         // Long enough that connecting fits in it on a busy machine.
-        let acquire_timeout = Duration::from_secs(2);
+        let acquire_timeout = AcquireTimeout::from_secs(2);
         let config = PostgresConfig {
             max_connections: MaxConnections::new(1).unwrap(),
             acquire_timeout,
@@ -523,7 +486,7 @@ mod with_a_server {
             .await
             .expect("the acquire gives up before 10s");
         check!(let Err(sqlx::Error::PoolTimedOut) = waited);
-        check!(started.elapsed() >= acquire_timeout);
+        check!(started.elapsed() >= acquire_timeout.get());
     }
 
     async fn every_connection_in_the_pool_carries_the_lock_timeout(case: &Case<'_>) {

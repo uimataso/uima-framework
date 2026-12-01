@@ -64,7 +64,7 @@ mod tests {
 
     use super::*;
     use crate::testing::{TestPostgres, test_migrator};
-    use crate::{MaxConnections, PostgresConfig};
+    use crate::{AcquireTimeout, MaxConnections, PostgresConfig};
 
     const WRITE: &str = "INSERT INTO probes (key) VALUES ($1::uuid)";
     const EXISTS: &str = "SELECT EXISTS (SELECT 1 FROM probes WHERE key = $1::uuid)";
@@ -142,7 +142,7 @@ mod tests {
             max_connections: MaxConnections::new(1).unwrap(),
             // Short, since the case waits it out, but long enough that connecting fits in it on a
             // busy machine.
-            acquire_timeout: std::time::Duration::from_secs(2),
+            acquire_timeout: AcquireTimeout::from_secs(2),
             ..PostgresConfig::default()
         };
         let postgres = server.isolated_with(&config).await;

@@ -1,12 +1,12 @@
 //! [`PostgresConfig`], a pool's size and limits.
 
+use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
 use std::time::Duration;
 
-use anyhow::Context as _;
-
 use uima_config::{Env, EnvError};
+use uima_core::{Invalid, Newtype};
 use uima_time::{InvalidDuration, parse_duration};
 
 use crate::MaxConnections;
@@ -15,25 +15,42 @@ use crate::MaxConnections;
 /// which keeps the pool's deadlines far from overflowing the clock.
 const MAX_TIMEOUT: Duration = Duration::from_millis(2_147_483_647);
 
+uima_core::duration!(
+    /// How long a query waits for a free connection, and each step of connecting waits for the
+    /// server, within [`AcquireTimeout::MIN`]`..=`[`AcquireTimeout::MAX`].
+    ///
+    /// Longer than zero, or every acquire would fail, and at most `i32::MAX` milliseconds, about
+    /// 24 days, as for [`LockTimeout`].
+    pub AcquireTimeout, range = Duration::from_nanos(1)..=MAX_TIMEOUT
+);
+
+uima_core::duration!(
+    /// How long a statement waits for a row or table lock, within
+    /// [`LockTimeout::MIN`]`..=`[`LockTimeout::MAX`].
+    ///
+    /// Postgres takes it in whole milliseconds, rounded up here, at most `i32::MAX`, about 24
+    /// days. Zero waits forever, as in Postgres.
+    pub LockTimeout, range = Duration::ZERO..=MAX_TIMEOUT
+);
+
 /// The pool's size and limits.
 #[derive(Debug, Clone)]
 pub struct PostgresConfig {
     /// How many connections the pool opens at most.
     pub max_connections: MaxConnections,
     /// How long a query waits for a free connection, and each step of connecting waits for the
-    /// server. Longer than zero and at most `i32::MAX` milliseconds, about 24 days.
-    pub acquire_timeout: Duration,
-    /// How long a statement waits for a row or table lock, in whole milliseconds rounded up, at
-    /// most `i32::MAX`, about 24 days, as Postgres takes it. Zero waits forever, as in Postgres.
-    pub lock_timeout: Duration,
+    /// server.
+    pub acquire_timeout: AcquireTimeout,
+    /// How long a statement waits for a row or table lock.
+    pub lock_timeout: LockTimeout,
 }
 
 impl Default for PostgresConfig {
     fn default() -> Self {
         Self {
             max_connections: MaxConnections::new(10).expect("10 is in range"),
-            acquire_timeout: Duration::from_secs(5),
-            lock_timeout: Duration::from_secs(2),
+            acquire_timeout: AcquireTimeout::from_secs(5),
+            lock_timeout: LockTimeout::from_secs(2),
         }
     }
 }
@@ -49,51 +66,23 @@ impl PostgresConfig {
                 .or(self.max_connections)?,
             acquire_timeout: env
                 .var(&format!("{prefix}_ACQUIRE_TIMEOUT"))
-                .parse(parse_acquire_timeout)
+                .parse(parse_timeout)
                 .or(self.acquire_timeout)?,
             lock_timeout: env
                 .var(&format!("{prefix}_LOCK_TIMEOUT"))
-                .parse(parse_lock_timeout)
+                .parse(parse_timeout)
                 .or(self.lock_timeout)?,
         })
     }
-
-    /// Checks each value against its field's doc, for a config built in code.
-    pub(crate) fn validate(&self) -> anyhow::Result<()> {
-        check_acquire_timeout(self.acquire_timeout).context("invalid acquire_timeout")?;
-        check_max(self.lock_timeout).context("invalid lock_timeout")?;
-        Ok(())
-    }
 }
 
-/// Reads an acquire timeout and checks it with [`check_acquire_timeout`].
-fn parse_acquire_timeout(s: &str) -> Result<Duration, InvalidTimeout> {
-    let timeout = parse_duration(s).map_err(InvalidTimeout::Duration)?;
-    check_acquire_timeout(timeout)?;
-    Ok(timeout)
-}
-
-/// Reads a lock timeout and checks it with [`check_max`], since zero waits forever.
-fn parse_lock_timeout(s: &str) -> Result<Duration, InvalidTimeout> {
-    let timeout = parse_duration(s).map_err(InvalidTimeout::Duration)?;
-    check_max(timeout)?;
-    Ok(timeout)
-}
-
-/// Checks an acquire timeout, which must be longer than zero, or every acquire would fail.
-fn check_acquire_timeout(timeout: Duration) -> Result<(), InvalidTimeout> {
-    if timeout.is_zero() {
-        return Err(InvalidTimeout::Zero);
-    }
-    check_max(timeout)
-}
-
-/// Checks that `timeout` is at most [`MAX_TIMEOUT`].
-fn check_max(timeout: Duration) -> Result<(), InvalidTimeout> {
-    if timeout > MAX_TIMEOUT {
-        return Err(InvalidTimeout::TooLong);
-    }
-    Ok(())
+/// Reads a length, then takes it as a timeout of type `T`.
+fn parse_timeout<T>(s: &str) -> Result<T, InvalidTimeout<T>>
+where
+    T: Newtype + TryFrom<Duration, Error = Invalid<T>>,
+{
+    let duration = parse_duration(s).map_err(InvalidTimeout::Duration)?;
+    T::try_from(duration).map_err(InvalidTimeout::OutOfRange)
 }
 
 /// `duration` in milliseconds, rounded up so a short timeout doesn't become zero.
@@ -101,29 +90,23 @@ pub(crate) fn whole_millis(duration: Duration) -> u128 {
     duration.as_nanos().div_ceil(1_000_000)
 }
 
-/// Why a timeout was refused.
+/// Why a timeout of type `T` was refused.
 #[derive(Debug)]
-enum InvalidTimeout {
+enum InvalidTimeout<T: Newtype> {
     Duration(InvalidDuration),
-    Zero,
-    TooLong,
+    OutOfRange(Invalid<T>),
 }
 
-impl fmt::Display for InvalidTimeout {
+impl<T: Newtype> fmt::Display for InvalidTimeout<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Duration(error) => error.fmt(f),
-            Self::Zero => write!(f, "must be longer than zero"),
-            Self::TooLong => write!(
-                f,
-                "is longer than the limit of {}ms",
-                MAX_TIMEOUT.as_millis()
-            ),
+            Self::OutOfRange(error) => error.fmt(f),
         }
     }
 }
 
-impl std::error::Error for InvalidTimeout {}
+impl<T: Newtype + fmt::Debug> Error for InvalidTimeout<T> {}
 
 #[cfg(test)]
 mod tests {
@@ -135,8 +118,8 @@ mod tests {
     fn keeps_its_values_when_unset() {
         let start = PostgresConfig {
             max_connections: MaxConnections::new(3).unwrap(),
-            acquire_timeout: Duration::from_secs(9),
-            lock_timeout: Duration::from_secs(7),
+            acquire_timeout: AcquireTimeout::from_secs(9),
+            lock_timeout: LockTimeout::from_secs(7),
         };
 
         let config = start.clone().with_env(&Env::new(|_| None), "DB").unwrap();
@@ -155,8 +138,17 @@ mod tests {
 
         let config = PostgresConfig::default().with_env(&env, "DB").unwrap();
         check!(config.max_connections.get() == 20);
-        check!(config.acquire_timeout == Duration::from_secs(30));
-        check!(config.lock_timeout == Duration::from_millis(500));
+        check!(config.acquire_timeout.get() == Duration::from_secs(30));
+        check!(config.lock_timeout.get() == Duration::from_millis(500));
+    }
+
+    #[test]
+    fn a_timeout_is_at_most_i32_max_milliseconds_and_only_a_lock_timeout_can_be_zero() {
+        let longest = Duration::from_millis(2_147_483_647);
+        check!(AcquireTimeout::MIN.get() == Duration::from_nanos(1));
+        check!(AcquireTimeout::MAX.get() == longest);
+        check!(LockTimeout::MIN.get() == Duration::ZERO);
+        check!(LockTimeout::MAX.get() == longest);
     }
 
     #[test]
@@ -164,23 +156,34 @@ mod tests {
         let env = Env::from_pairs([("DB_LOCK_TIMEOUT", "0")]);
 
         let config = PostgresConfig::default().with_env(&env, "DB").unwrap();
-        check!(config.lock_timeout == Duration::ZERO);
+        check!(config.lock_timeout.get() == Duration::ZERO);
     }
 
     #[test]
-    fn rejects_a_timeout_past_the_limit() {
-        for name in ["DB_ACQUIRE_TIMEOUT", "DB_LOCK_TIMEOUT"] {
-            for value in ["24d 20h 31m 23s 648ms", "25d"] {
-                let error = PostgresConfig::default()
-                    .with_env(&Env::from_pairs([(name, value)]), "DB")
-                    .unwrap_err();
-                check!(error.name() == name, "{value}");
-                let reason = std::error::Error::source(&error).unwrap().to_string();
-                check!(
-                    reason == "is longer than the limit of 2147483647ms",
-                    "{name} {value}"
-                );
-            }
+    fn rejects_a_timeout_out_of_its_range() {
+        for (name, value, reason) in [
+            (
+                "DB_ACQUIRE_TIMEOUT",
+                "0",
+                "AcquireTimeout must be between 1ns and 2147483.647s, received: 0ns",
+            ),
+            (
+                "DB_ACQUIRE_TIMEOUT",
+                "24d 20h 31m 23s 648ms",
+                "AcquireTimeout must be between 1ns and 2147483.647s, received: 2147483.648s",
+            ),
+            (
+                "DB_LOCK_TIMEOUT",
+                "25d",
+                "LockTimeout must be between 0ns and 2147483.647s, received: 2160000s",
+            ),
+        ] {
+            let error = PostgresConfig::default()
+                .with_env(&Env::from_pairs([(name, value)]), "DB")
+                .unwrap_err();
+            check!(error.name() == name, "{value}");
+            let refused = std::error::Error::source(&error).unwrap().to_string();
+            check!(refused == reason, "{name} {value}");
         }
 
         let env = Env::from_pairs([
@@ -188,29 +191,8 @@ mod tests {
             ("DB_LOCK_TIMEOUT", "24d 20h 31m 23s 647ms"),
         ]);
         let config = PostgresConfig::default().with_env(&env, "DB").unwrap();
-        check!(config.acquire_timeout == Duration::from_millis(2_147_483_647));
-        check!(config.lock_timeout == Duration::from_millis(2_147_483_647));
-    }
-
-    #[test]
-    fn validate_checks_a_config_built_in_code() {
-        check!(PostgresConfig::default().validate().is_ok());
-        for config in [
-            PostgresConfig {
-                acquire_timeout: Duration::ZERO,
-                ..PostgresConfig::default()
-            },
-            PostgresConfig {
-                acquire_timeout: Duration::from_secs(25 * 24 * 60 * 60),
-                ..PostgresConfig::default()
-            },
-            PostgresConfig {
-                lock_timeout: Duration::from_secs(25 * 24 * 60 * 60),
-                ..PostgresConfig::default()
-            },
-        ] {
-            check!(config.validate().is_err(), "{config:?}");
-        }
+        check!(config.acquire_timeout == AcquireTimeout::MAX);
+        check!(config.lock_timeout == LockTimeout::MAX);
     }
 
     #[test]
@@ -219,7 +201,6 @@ mod tests {
             ("DB_MAX_CONNECTIONS", "many"),
             ("DB_MAX_CONNECTIONS", "0"),
             ("DB_ACQUIRE_TIMEOUT", "soon"),
-            ("DB_ACQUIRE_TIMEOUT", "0"),
             ("DB_LOCK_TIMEOUT", "-1s"),
         ] {
             let error = PostgresConfig::default()
@@ -233,7 +214,7 @@ mod tests {
     fn defaults() {
         let config = PostgresConfig::default();
         check!(config.max_connections.get() == 10);
-        check!(config.acquire_timeout == Duration::from_secs(5));
-        check!(config.lock_timeout == Duration::from_secs(2));
+        check!(config.acquire_timeout.get() == Duration::from_secs(5));
+        check!(config.lock_timeout.get() == Duration::from_secs(2));
     }
 }

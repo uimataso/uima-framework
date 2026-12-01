@@ -169,7 +169,7 @@ mod tests {
 
         use super::*;
         use crate::testing::{TestPostgres, test_migrator};
-        use crate::{PostgresClient, PostgresConfig};
+        use crate::{LockTimeout, PostgresClient, PostgresConfig};
 
         #[tokio::test]
         async fn errors_take_their_causes_kind_or_the_contracts_error() {
@@ -264,7 +264,7 @@ mod tests {
 
         async fn a_lock_held_past_the_lock_timeout_is_a_timeout(server: &TestPostgres) {
             let config = PostgresConfig {
-                lock_timeout: Duration::from_millis(200),
+                lock_timeout: LockTimeout::new(Duration::from_millis(200)).unwrap(),
                 ..PostgresConfig::default()
             };
             let postgres = server.isolated_with(&config).await;

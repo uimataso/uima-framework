@@ -48,8 +48,8 @@ pub mod testing;
 mod tests;
 mod transaction;
 
-pub use config::PostgresConfig;
 use config::whole_millis;
+pub use config::{AcquireTimeout, LockTimeout, PostgresConfig};
 pub use database_name::DatabaseName;
 pub use error::PgContext;
 pub use max_connections::{InvalidMaxConnections, MaxConnections};
@@ -64,8 +64,7 @@ pub struct PostgresClient {
 }
 
 impl PostgresClient {
-    /// Connects, creating the database when it doesn't exist. Fails for a config value its
-    /// field's doc doesn't allow.
+    /// Connects, creating the database when it doesn't exist.
     ///
     /// Checking the database, creating it and opening the pool each give up after
     /// `acquire_timeout`, so connecting can take up to three times it.
@@ -74,20 +73,20 @@ impl PostgresClient {
     /// `lock_timeout` and the migration lock with each transaction.
     pub async fn connect(target: &PostgresTarget, config: &PostgresConfig) -> anyhow::Result<Self> {
         let PostgresTarget { url, database } = target;
-        config.validate()?;
         let options = url
             .connect_options(database)
             .with_context(|| format!("invalid postgres url {url}"))?;
+        let acquire_timeout = config.acquire_timeout.get();
 
-        if !database_exists(target, &options, config.acquire_timeout).await? {
-            create_database(target, &options, config.acquire_timeout).await?;
+        if !database_exists(target, &options, acquire_timeout).await? {
+            create_database(target, &options, acquire_timeout).await?;
         }
 
         let pool = PgPoolOptions::new()
             .max_connections(config.max_connections.get())
-            .acquire_timeout(config.acquire_timeout)
+            .acquire_timeout(acquire_timeout)
             .after_connect({
-                let lock_timeout = config.lock_timeout;
+                let lock_timeout = config.lock_timeout.get();
                 move |connection, _| {
                     Box::pin(async move { set_lock_timeout(connection, lock_timeout).await })
                 }

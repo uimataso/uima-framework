@@ -302,6 +302,7 @@ mod tests {
     use uima_testing::{assert, check};
 
     use super::*;
+    use crate::LockTimeout;
 
     async fn names(postgres: &PostgresClient) -> Vec<String> {
         sqlx::query_scalar("SELECT name FROM users ORDER BY id")
@@ -365,7 +366,7 @@ mod tests {
 
     async fn an_isolated_database_connects_with_the_given_config(postgres: &TestPostgres) {
         let config = PostgresConfig {
-            lock_timeout: Duration::from_millis(750),
+            lock_timeout: LockTimeout::new(Duration::from_millis(750)).unwrap(),
             ..PostgresConfig::default()
         };
         let isolated = postgres.isolated_with(&config).await;
