@@ -12,7 +12,7 @@ use uima_time::testing::SimulatedClock;
 use super::*;
 use uima_runtime::TimeoutExt as _;
 
-const EVERY: Duration = Duration::from_secs(10);
+const EVERY: Period = Period::from_secs(10);
 
 /// Longer than any test's runner takes, so one that keeps waiting fails instead of hanging. One
 /// that never waits still hangs, since the paused clock only moves while the runtime is idle.
@@ -105,7 +105,6 @@ async fn play(
         first_run,
     };
     let ended = Runner::new(job, config)
-        .unwrap()
         .run(CancelToken::new())
         .timeout(GIVE_UP)
         .await
@@ -151,7 +150,7 @@ async fn aligned_keeps_its_grid_when_a_run_wakes_late() {
         behavior: Behavior::Aligned { every: EVERY },
         first_run: FirstRun::OnSchedule,
     };
-    let mut run = pin!(Runner::new(job, config).unwrap().run(CancelToken::new()));
+    let mut run = pin!(Runner::new(job, config).run(CancelToken::new()));
     check!(run.as_mut().now_or_never().is_none());
 
     tokio::time::advance(Duration::from_secs(13)).await;
@@ -161,7 +160,7 @@ async fn aligned_keeps_its_grid_when_a_run_wakes_late() {
     check!(secs(&started) == [13, 20, 30]);
 
     let (job, started) = script(&taking(&[8, 0]));
-    let mut run = pin!(Runner::new(job, config).unwrap().run(CancelToken::new()));
+    let mut run = pin!(Runner::new(job, config).run(CancelToken::new()));
     check!(run.as_mut().now_or_never().is_none());
 
     tokio::time::advance(Duration::from_secs(13)).await;
@@ -177,7 +176,7 @@ async fn aligned_keeps_its_grid_when_a_run_wakes_late() {
 #[tokio::test(start_paused = true)]
 async fn a_period_of_a_year_waits_a_year() {
     const YEAR: u64 = 365 * 24 * 60 * 60;
-    let every = Duration::from_secs(YEAR);
+    let every = Period::from_secs(YEAR);
     for behavior in [
         Behavior::AfterStart { every },
         Behavior::AfterEnd { every },
@@ -189,9 +188,8 @@ async fn a_period_of_a_year_waits_a_year() {
             first_run: FirstRun::Immediately,
         };
         let ended = Runner::new(job, config)
-            .unwrap()
             .run(CancelToken::new())
-            .timeout(every * 2)
+            .timeout(every.get() * 2)
             .await;
 
         check!(matches!(ended, Ok(Ok(()))), "{behavior:?}");
@@ -212,26 +210,13 @@ async fn the_first_run_waits_a_period_when_on_schedule() {
 }
 
 #[test]
-fn new_rejects_a_zero_period() {
-    for behavior in [
-        Behavior::AfterStart {
-            every: Duration::ZERO,
-        },
-        Behavior::AfterEnd {
-            every: Duration::ZERO,
-        },
-        Behavior::Aligned {
-            every: Duration::ZERO,
-        },
-    ] {
-        let config = Config {
-            behavior,
-            first_run: FirstRun::Immediately,
-        };
-        let (job, _) = script(&[]);
-        assert!(let Err(error) = Runner::new(job, config), "{behavior:?}");
-        check!(error.to_string() == "script runs every 0 seconds");
-    }
+fn a_period_is_a_nanosecond_to_a_hundred_years() {
+    check!(Period::MIN.get() == Duration::from_nanos(1));
+    check!(Period::MAX.get() == Duration::from_secs(100 * 365 * 24 * 60 * 60));
+    check!(
+        Period::new(Duration::ZERO).unwrap_err().to_string()
+            == "Period must be between 1ns and 3153600000s, received: 0ns"
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -276,7 +261,7 @@ async fn a_failed_or_panicking_run_is_followed_on_schedule() {
         behavior,
         first_run: FirstRun::Immediately,
     };
-    let eager = Runner::new(Eager(runs.clone()), config).unwrap();
+    let eager = Runner::new(Eager(runs.clone()), config);
     let ended = spawn(eager, CancelToken::new()).timeout(GIVE_UP).await;
     check!(matches!(ended, Ok(Ok(Ok(())))), "{ended:?}");
     check!(
@@ -373,11 +358,11 @@ impl Job for Idle {
 async fn cancelling_ends_it_while_it_waits_for_the_next_run() {
     let config = Config {
         behavior: Behavior::AfterStart {
-            every: Duration::from_secs(3600),
+            every: Period::from_secs(3600),
         },
         first_run: FirstRun::Immediately,
     };
-    let idle = Runner::new(Idle, config).unwrap();
+    let idle = Runner::new(Idle, config);
     check!(idle.name() == "idle");
     let cancel = CancelToken::new();
     let launched = Instant::now();
@@ -417,11 +402,8 @@ async fn cancelling_by_the_time_a_run_is_due_skips_it() {
 
     let runs = Arc::new(AtomicUsize::new(0));
     let cancel = CancelToken::new();
-    let task = spawn(
-        Runner::new(Stopper(runs.clone()), config).unwrap(),
-        cancel.clone(),
-    );
-    tokio::time::sleep(EVERY).await;
+    let task = spawn(Runner::new(Stopper(runs.clone()), config), cancel.clone());
+    tokio::time::sleep(EVERY.get()).await;
     cancel.cancel();
     let ended = task.timeout(GIVE_UP).await;
     check!(matches!(ended, Ok(Ok(Ok(())))), "{ended:?}");
@@ -429,7 +411,7 @@ async fn cancelling_by_the_time_a_run_is_due_skips_it() {
 
     let runs = Arc::new(AtomicUsize::new(0));
     let cancel = CancelToken::new();
-    let stopper = Runner::new(Stopper(runs.clone()), config).unwrap();
+    let stopper = Runner::new(Stopper(runs.clone()), config);
     let mut run = pin!(stopper.run(cancel.clone()));
     check!(run.as_mut().now_or_never().is_none());
     tokio::time::advance(Duration::from_secs(9)).await;
@@ -445,7 +427,7 @@ async fn cancelling_by_the_time_a_run_is_due_skips_it() {
 
 #[tokio::test(start_paused = true)]
 async fn any_period_from_a_nanosecond_to_the_longest_runs_until_cancelled() {
-    for every in [Duration::from_nanos(1), Duration::MAX] {
+    for every in [Period::MIN, Period::MAX] {
         for behavior in [
             Behavior::AfterStart { every },
             Behavior::AfterEnd { every },
@@ -457,7 +439,7 @@ async fn any_period_from_a_nanosecond_to_the_longest_runs_until_cancelled() {
                     first_run,
                 };
                 let cancel = CancelToken::new();
-                let task = spawn(Runner::new(Idle, config).unwrap(), cancel.clone());
+                let task = spawn(Runner::new(Idle, config), cancel.clone());
                 tokio::time::sleep(Duration::from_millis(5)).await;
                 cancel.cancel();
                 let ended = task.timeout(GIVE_UP).await;
@@ -576,7 +558,6 @@ async fn metrics_after(outcomes: &[Outcome]) -> (Seen, f64, Vec<f64>) {
 
     let started = clock.now().unix_seconds();
     let _ = Runner::of(Measured::on(wall, clock.clone()), config)
-        .unwrap()
         .run_on(CancelToken::new(), &clock)
         .timeout(GIVE_UP)
         .await
@@ -622,9 +603,7 @@ async fn the_metrics_mark_the_start_each_run_and_each_success() {
         first_run: FirstRun::OnSchedule,
     };
     let run = pin!(
-        Runner::of(Measured::on(wall, clock.clone()), config)
-            .unwrap()
-            .run_on(CancelToken::new(), &clock)
+        Runner::of(Measured::on(wall, clock.clone()), config).run_on(CancelToken::new(), &clock)
     );
     check!(run.now_or_never().is_none());
     check!(

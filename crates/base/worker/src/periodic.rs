@@ -40,16 +40,35 @@ pub struct Config {
     pub first_run: FirstRun,
 }
 
+uima_core::duration!(
+    /// How often a job runs, within [`Period::MIN`]`..=`[`Period::MAX`].
+    ///
+    /// The shortest is a nanosecond. The longest is 100 years, far beyond a process's life, so the
+    /// time of the next run can't overflow.
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// use uima_worker::periodic::Period;
+    ///
+    /// const HOURLY: Period = Period::from_secs(60 * 60);
+    ///
+    /// assert_eq!(HOURLY.get(), Duration::from_secs(3600));
+    /// assert!(Period::new(Duration::ZERO).is_err());
+    /// ```
+    pub Period, range = Duration::from_nanos(1)..=Duration::from_secs(100 * 365 * 24 * 60 * 60)
+);
+
 /// How the next run is scheduled from the last one.
 #[derive(Clone, Copy, Debug)]
 pub enum Behavior {
     /// `every` after the last run started; a run that takes longer is followed right away.
-    AfterStart { every: Duration },
+    AfterStart { every: Period },
     /// `every` after the last run ended.
-    AfterEnd { every: Duration },
+    AfterEnd { every: Period },
     /// On a grid of `every` from when the first run is due, without scheduling drift; a run that
     /// takes longer skips the slots it overran.
-    Aligned { every: Duration },
+    Aligned { every: Period },
 }
 
 /// When the first run happens.
@@ -87,9 +106,7 @@ pub struct Runner<J> {
 
 impl<J: Job> Runner<Measured<J>> {
     /// A runner of `job`, [`Measured`], on `config`.
-    ///
-    /// Fails when `config`'s `every` is zero.
-    pub fn new(job: J, config: Config) -> anyhow::Result<Self> {
+    pub fn new(job: J, config: Config) -> Self {
         Runner::of(Measured::new(job), config)
     }
 
@@ -111,14 +128,8 @@ impl<J: Job> Runner<Measured<J>> {
 
 impl<J: Job> Runner<J> {
     /// A runner of `job` as it is, on `config`.
-    fn of(job: J, config: Config) -> anyhow::Result<Self> {
-        anyhow::ensure!(
-            !config.behavior.every().is_zero(),
-            "{} runs every 0 seconds",
-            job.name()
-        );
-
-        Ok(Self { job, config })
+    fn of(job: J, config: Config) -> Self {
+        Self { job, config }
     }
 }
 
@@ -150,7 +161,7 @@ impl<J: Job> Runner<J> {
         let launched = Instant::now();
         let mut next = match self.config.first_run {
             FirstRun::Immediately => launched,
-            FirstRun::OnSchedule => add_capped(launched, behavior.every()),
+            FirstRun::OnSchedule => launched + behavior.every().get(),
         };
 
         // Checked again after the wait, which may see its time come and the cancel at once.
@@ -203,7 +214,7 @@ impl<J: Job> Runner<J> {
 }
 
 impl Behavior {
-    fn every(self) -> Duration {
+    fn every(self) -> Period {
         match self {
             Self::AfterStart { every } | Self::AfterEnd { every } | Self::Aligned { every } => {
                 every
@@ -218,26 +229,20 @@ impl Behavior {
             started,
             finished,
         } = ran;
+        let every = self.every().get();
         match self {
-            Self::AfterStart { every } => add_capped(started, every),
-            Self::AfterEnd { every } => add_capped(finished, every),
-            Self::Aligned { every } => {
+            Self::AfterStart { .. } => started + every,
+            Self::AfterEnd { .. } => finished + every,
+            Self::Aligned { .. } => {
                 // The first slot at or after `finished`, but always a later one than `scheduled`.
                 let overran = finished.saturating_duration_since(scheduled);
                 let slots = overran.as_nanos().div_ceil(every.as_nanos()).max(1);
                 // At most `overran + every`, so it fits.
                 let ahead = Duration::from_nanos_u128(every.as_nanos() * slots);
-                add_capped(scheduled, ahead)
+                scheduled + ahead
             }
         }
     }
-}
-
-/// `at` plus `duration`, capped so a huge `duration` can't overflow.
-fn add_capped(at: Instant, duration: Duration) -> Instant {
-    // Any cap far beyond a process's life works; 30 years is an arbitrary pick.
-    const FAR: Duration = Duration::from_secs(30 * 365 * 24 * 60 * 60);
-    at + duration.min(FAR)
 }
 
 /// When a run was scheduled for, and when it started and finished.
