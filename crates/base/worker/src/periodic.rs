@@ -87,12 +87,16 @@ pub enum FirstRun {
 ///
 /// An alert on the age of the last success, or of the start until one succeeds, finds a job that
 /// stopped or keeps failing. Taking the latest across instances, over a window longer than a
-/// period plus the threshold, keeps it through restarts, as this alert does.
+/// period plus the threshold, keeps it through restarts; counting only the jobs a runner runs now
+/// drops a job that was removed or renamed, as this alert does.
 ///
 /// ```promql
-/// time() - max by (job_name) (
-///   max_over_time(job_last_success_timestamp_seconds[2d])
-///   or job_started_timestamp_seconds
+/// (
+///   time() - max by (job_name) (
+///     max_over_time(job_last_success_timestamp_seconds[24h])
+///     or job_started_timestamp_seconds
+///   )
+///   and on (job_name) job_started_timestamp_seconds
 /// ) > 3600
 /// ```
 ///
