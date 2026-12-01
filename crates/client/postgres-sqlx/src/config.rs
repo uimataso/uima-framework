@@ -6,6 +6,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use uima_config::{Env, EnvError};
+use uima_core::{Invalid, Newtype};
 use uima_time::{InvalidDuration, parse_duration};
 
 use crate::MaxConnections;
@@ -76,12 +77,12 @@ impl PostgresConfig {
 }
 
 /// Reads a length, then takes it as a timeout of type `T`.
-fn parse_timeout<T>(s: &str) -> Result<T, InvalidTimeout>
+fn parse_timeout<T>(s: &str) -> Result<T, InvalidTimeout<T>>
 where
-    T: TryFrom<Duration, Error: Error + Send + Sync + 'static>,
+    T: Newtype + TryFrom<Duration, Error = Invalid<T>>,
 {
     let duration = parse_duration(s).map_err(InvalidTimeout::Duration)?;
-    T::try_from(duration).map_err(|error| InvalidTimeout::OutOfRange(Box::new(error)))
+    T::try_from(duration).map_err(InvalidTimeout::OutOfRange)
 }
 
 /// `duration` in milliseconds, rounded up so a short timeout doesn't become zero.
@@ -89,14 +90,14 @@ pub(crate) fn whole_millis(duration: Duration) -> u128 {
     duration.as_nanos().div_ceil(1_000_000)
 }
 
-/// Why a timeout was refused.
+/// Why a timeout of type `T` was refused.
 #[derive(Debug)]
-enum InvalidTimeout {
+enum InvalidTimeout<T: Newtype> {
     Duration(InvalidDuration),
-    OutOfRange(Box<dyn Error + Send + Sync>),
+    OutOfRange(Invalid<T>),
 }
 
-impl fmt::Display for InvalidTimeout {
+impl<T: Newtype> fmt::Display for InvalidTimeout<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Duration(error) => error.fmt(f),
@@ -105,7 +106,7 @@ impl fmt::Display for InvalidTimeout {
     }
 }
 
-impl Error for InvalidTimeout {}
+impl<T: Newtype + fmt::Debug> Error for InvalidTimeout<T> {}
 
 #[cfg(test)]
 mod tests {
