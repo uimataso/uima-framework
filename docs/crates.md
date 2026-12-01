@@ -12,7 +12,7 @@ split into three roles by what they talk to.
 | ------ | --------------------------------------------------- | ------------------------------------- |
 | inside | domain types, ports and their contracts             | inside crates                         |
 | client | the connection to one outside system, by a library  | inside and wiring crates, its library |
-| impl   | one port, implemented with one client               | that port's crate, that client        |
+| impl   | one port, implemented with one client               | inside crates, that client            |
 | wiring | the rest of an app's edges: HTTP, config, logs, ... | anything but impl crates              |
 
 Any crate may also depend on the base libraries below, and on another library that its public
