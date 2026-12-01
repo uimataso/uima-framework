@@ -23,10 +23,10 @@
 //! }
 //!
 //! let config = periodic::Config {
-//!     behavior: periodic::Behavior::AfterStart { every: Duration::from_secs(60) },
+//!     behavior: periodic::Behavior::AfterStart { every: periodic::Period::from_secs(60) },
 //!     first_run: periodic::FirstRun::Immediately,
 //! };
-//! let purge = periodic::Runner::new(PurgeExpiredSessions, config)?;
+//! let purge = periodic::Runner::new(PurgeExpiredSessions, config);
 //! let cancel = CancelToken::new();
 //! # cancel.cancel();
 //! purge.run(cancel).await?;

@@ -316,7 +316,7 @@ async fn stopping_while_holding_the_lock_is_no_lost_lock() {
 async fn a_runner_on_one_instance_counts_only_the_runs_it_ran() {
     use uima_runtime::Subsystem as _;
 
-    use crate::periodic::{Behavior, Config, FirstRun, Runner};
+    use crate::periodic::{Behavior, Config, FirstRun, Period, Runner};
 
     let metrics = MetricsCapture::new();
     let _recording = metrics.start();
@@ -324,14 +324,12 @@ async fn a_runner_on_one_instance_counts_only_the_runs_it_ran() {
     let cancel = CancelToken::new();
     let config = Config {
         behavior: Behavior::AfterStart {
-            every: Duration::from_secs(10),
+            every: Period::from_secs(10),
         },
         first_run: FirstRun::Immediately,
     };
     let job = held(Duration::ZERO);
-    let runner = Runner::new(job.clone(), config)
-        .unwrap()
-        .on_one_instance(locks.clone(), KEY, TTL);
+    let runner = Runner::new(job.clone(), config).on_one_instance(locks.clone(), KEY, TTL);
 
     // The holder first, so it takes the lock before the first run.
     let ((), ended, ()) = tokio::join!(

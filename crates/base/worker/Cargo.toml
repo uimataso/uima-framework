@@ -8,6 +8,7 @@ authors.workspace = true
 [dependencies]
 # local crates
 uima-cancel = { workspace = true }
+uima-core = { workspace = true }
 uima-lock = { workspace = true }
 uima-metrics = { workspace = true }
 uima-runtime = { workspace = true }
@@ -21,7 +22,6 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 # local crates
-uima-core = { workspace = true }
 uima-lock = { workspace = true, features = ["testing"] }
 uima-log-tracing-subscriber = { workspace = true, features = ["testing"] }
 uima-metrics = { workspace = true, features = ["testing"] }
