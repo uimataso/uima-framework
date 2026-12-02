@@ -103,11 +103,11 @@ impl HttpClient {
     /// as `refund`.
     ///
     /// The request goes through this client, even one started on another, with the client's
-    /// timeouts unless the request sets its own `timeout`. Each
-    /// is counted in the [`HttpClientMetrics`] and logged in one `DEBUG` event, with its peer,
-    /// operation, method, host, the answer's status, how long it took and how it ended. So is one
-    /// that fails before it is sent, without its method and host when it can't be built, and one
-    /// whose future the caller drops after polling it.
+    /// timeouts unless the request sets its own `timeout`. Each is counted in the
+    /// [`HttpClientMetrics`] and logged in one `DEBUG` event, with its peer, operation, method,
+    /// host, the answer's status, how long it took and how it ended. So is one that fails before
+    /// it is sent, without its method and host when it can't be built, and one whose future the
+    /// caller drops after polling it.
     ///
     /// Fails with [`HttpError::Send`] when no answer comes, and [`HttpError::Status`] when it is
     /// not a 2xx.
