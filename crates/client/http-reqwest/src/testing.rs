@@ -72,6 +72,16 @@ impl TestPeer {
                 }),
             )
             .route(
+                "/limited",
+                get(move || async move {
+                    let (status, headers, body) = json(
+                        StatusCode::TOO_MANY_REQUESTS,
+                        r#"{"error":"slow_down"}"#.into(),
+                    );
+                    (status, [(header::RETRY_AFTER, "3")], headers, body)
+                }),
+            )
+            .route(
                 "/limited-until",
                 get(|| async {
                     let date = "Wed, 21 Oct 2026 07:28:00 GMT";

@@ -39,7 +39,8 @@ impl HttpClient {
     }
 
     /// A client for `peer`, as [`new`](Self::new), sending through `client`, for a peer that
-    /// needs other timeouts or settings, or to share `client`'s connections with other peers.
+    /// needs other timeouts or settings, or to share `client` with other peers. They share its
+    /// connections only when on the same host, as reqwest keeps a pool for each host.
     ///
     /// `client`'s default headers, such as a token, go with every request to whatever host its
     /// URL names, so an adapter builds each URL from its peer's. A `client` not built from
@@ -153,7 +154,8 @@ pub struct HttpClientMetrics {
     /// They end as success (a 2xx answer), client error (any other answer below 500), server
     /// error (500 and above), timeout, unreachable, cancelled (dropped by the caller before it
     /// ended) or failed. A request ends with its answer's headers, so how reading the body goes
-    /// doesn't change it.
+    /// doesn't change it, and one whose 2xx body tells of an error, as some APIs answer, counts as
+    /// a success; its adapter logs that error.
     #[metric(
         name = "http_client_requests_total",
         labels(outcome: Outcome, status: StatusLabel)

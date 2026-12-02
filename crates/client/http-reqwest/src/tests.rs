@@ -59,7 +59,7 @@ async fn send_fails_on_a_non_2xx_with_the_answer_to_read() {
         .send("get", http.get(peer.url("/missing")))
         .await
         .unwrap_err();
-    assert!(let HttpError::Status(answer) = error);
+    assert!(let HttpError::Status(mut answer) = error);
     check!(answer.status() == StatusCode::NOT_FOUND);
     check!(answer.headers()[header::CONTENT_TYPE] == "application/json");
     check!(format!("{answer:?}").contains("404"));
@@ -70,7 +70,7 @@ async fn send_fails_on_a_non_2xx_with_the_answer_to_read() {
         .send("get", http.get(peer.url("/missing")))
         .await
         .unwrap_err();
-    assert!(let HttpError::Status(answer) = error);
+    assert!(let HttpError::Status(mut answer) = error);
     check!(answer.read_text().await.unwrap() == r#"{"error":"no_such_session"}"#);
 
     check!(count(&metrics, "get", "client_error", "404") == Some(2));
@@ -357,19 +357,24 @@ async fn a_status_error_reads_its_body_up_to_its_limit() {
         .send("get", http.get(peer.url("/huge")))
         .await
         .unwrap_err();
-    assert!(let HttpError::Status(answer) = error);
+    assert!(let HttpError::Status(mut answer) = error);
     let error = answer.read_bytes().await.unwrap_err();
     assert!(let HttpError::Body(_) = &error);
     let failure = Failure::from(error);
     check!(failure.kind() == FailureKind::Unavailable);
     let chain = format!("{:#}", anyhow::Error::from(failure));
-    check!(chain == "failed to read the response body: it is over 65536 bytes");
+    let too_large = "failed to read the 502 Bad Gateway answer's body: it is over 65536 bytes";
+    check!(chain == too_large);
+    // A read after a failed one fails the same, not with the rest of the body.
+    let error = answer.read_text().await.unwrap_err();
+    check!(format!("{:#}", anyhow::Error::from(Failure::from(error))) == too_large);
+    check!(Failure::from(answer).kind() == FailureKind::Unavailable);
 
     let error = http
         .send("get", http.get(peer.url("/at-limit")))
         .await
         .unwrap_err();
-    assert!(let HttpError::Status(answer) = error);
+    assert!(let HttpError::Status(mut answer) = error);
     check!(answer.read_bytes().await.unwrap().len() == StatusError::MAX_BODY);
     check!(StatusError::MAX_BODY == 64 * 1024);
 
@@ -377,6 +382,27 @@ async fn a_status_error_reads_its_body_up_to_its_limit() {
     let error = response.read_json::<Vec<u8>>().await.unwrap_err();
     assert!(let HttpError::Body(_) = &error);
     check!(Failure::from(error).kind() == FailureKind::Other);
+}
+
+#[tokio::test]
+async fn a_status_error_read_still_becomes_a_failure_of_its_kind() {
+    let peer = TestPeer::start().await;
+    let http = HttpClient::new("payment").unwrap();
+
+    let error = http
+        .send("get", http.get(peer.url("/limited")))
+        .await
+        .unwrap_err();
+    assert!(let HttpError::Status(mut answer) = error);
+    let reason = answer.read_json::<serde_json::Value>().await.unwrap();
+    // A second read gives the body kept from the first.
+    check!(answer.read_text().await.unwrap() == r#"{"error":"slow_down"}"#);
+    let failure = Failure::from(answer).context(reason["error"].to_string());
+
+    check!(failure.kind() == FailureKind::RateLimited);
+    check!(failure.retry_after() == Some(Duration::from_secs(3)));
+    let chain = format!("{:#}", anyhow::Error::from(failure));
+    check!(chain == r#""slow_down": the other side answered 429 Too Many Requests"#);
 }
 
 #[tokio::test]
@@ -388,7 +414,7 @@ async fn a_body_that_fails_keeps_its_answer_s_kind() {
         .send("get", http.get(peer.url("/busy-huge")))
         .await
         .unwrap_err();
-    assert!(let HttpError::Status(answer) = error);
+    assert!(let HttpError::Status(mut answer) = error);
     let failure = Failure::from(answer.read_bytes().await.unwrap_err());
     check!(failure.kind() == FailureKind::Unavailable);
     check!(failure.retry_after() == Some(Duration::from_secs(7)));
@@ -415,7 +441,7 @@ async fn a_body_that_fails_keeps_its_answer_s_kind() {
     for (head, kind) in cases {
         let url = stalled_peer(head).await;
         let error = slow.send("get", slow.get(url)).await.unwrap_err();
-        assert!(let HttpError::Status(answer) = error);
+        assert!(let HttpError::Status(mut answer) = error);
         let status = answer.status();
         let failure = Failure::from(answer.read_bytes().await.unwrap_err());
         // The answer tells how the request ended, not that its body timed out.
@@ -502,17 +528,19 @@ async fn a_body_stays_out_of_errors() {
         .send("get", http.get(peer.url("/secret/400")))
         .await
         .unwrap_err();
-    assert!(let HttpError::Status(answer) = error);
+    assert!(let HttpError::Status(mut answer) = error);
     check!(!shown(answer.read_json::<Charge>().await.unwrap_err()).contains(SECRET));
 
     let error = http
         .send("get", http.get(peer.url("/secret-not-utf-8")))
         .await
         .unwrap_err();
-    assert!(let HttpError::Status(answer) = error);
+    assert!(let HttpError::Status(mut answer) = error);
     let text = shown(answer.read_text().await.unwrap_err());
     let reason = "it isn't UTF-8: invalid utf-8 sequence of 1 bytes from index 16";
-    check!(text.contains(&format!("failed to read the response body: {reason}")));
+    check!(text.contains(&format!(
+        "failed to read the 400 Bad Request answer's body: {reason}"
+    )));
     // The secret's first bytes as a `Vec<u8>`'s Debug prints them.
     let bytes = format!("{:?}", &SECRET.as_bytes()[..4]);
     check!(!text.contains(bytes.trim_end_matches(']')));

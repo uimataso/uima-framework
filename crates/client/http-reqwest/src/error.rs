@@ -4,6 +4,7 @@
 use std::error::Error;
 use std::fmt;
 use std::str::Utf8Error;
+use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::header::{HeaderMap, RETRY_AFTER};
@@ -40,7 +41,7 @@ pub enum HttpError {
     #[error(transparent)]
     Status(StatusError),
     /// The answer's body couldn't be read or parsed.
-    #[error("failed to read the response body")]
+    #[error("failed to read the {}", .0.whose())]
     Body(#[source] BodyError),
 }
 
@@ -62,7 +63,10 @@ impl HttpError {
 
     pub(crate) fn status(response: Response) -> Self {
         Self::Status(StatusError {
-            response: Box::new(response),
+            answered: Box::new(Answered {
+                response,
+                body: None,
+            }),
         })
     }
 
@@ -102,15 +106,23 @@ impl<E> From<HttpError> for PortError<E> {
     }
 }
 
+impl From<StatusError> for Failure {
+    fn from(error: StatusError) -> Self {
+        HttpError::Status(error).into()
+    }
+}
+
 /// An answer that wasn't a 2xx, with its body left to read.
 ///
-/// Its `read_` methods fail on a body over [`MAX_BODY`](Self::MAX_BODY) bytes, since an error
-/// page can be of any size.
+/// Its `read_` methods read the body on the first call and keep it, or how reading it failed, for
+/// the next, so an adapter reads why the other side refused and still makes the error a
+/// [`Failure`] of its kind. They fail on a body over [`MAX_BODY`](Self::MAX_BODY) bytes, since an
+/// error page can be of any size.
 #[derive(thiserror::Error)]
-#[error("the other side answered {}", .response.status())]
+#[error("the other side answered {}", self.status())]
 pub struct StatusError {
     // Boxed, so an `HttpError` stays small.
-    response: Box<Response>,
+    answered: Box<Answered>,
 }
 
 impl StatusError {
@@ -121,12 +133,12 @@ impl StatusError {
 
     /// The answer's status.
     pub fn status(&self) -> StatusCode {
-        self.response.status()
+        self.answered.response.status()
     }
 
     /// The answer's headers.
     pub fn headers(&self) -> &HeaderMap {
-        self.response.headers()
+        self.answered.response.headers()
     }
 
     /// How long the answer's `Retry-After` asks to wait, when it is a number of seconds up to
@@ -141,7 +153,7 @@ impl StatusError {
     /// The body, parsed as JSON.
     ///
     /// Fails with [`HttpError::Body`] when it can't be read, is over `MAX_BODY` or isn't `T`.
-    pub async fn read_json<T: DeserializeOwned>(self) -> Result<T, HttpError> {
+    pub async fn read_json<T: DeserializeOwned>(&mut self) -> Result<T, HttpError> {
         let answer = self.answer();
         let bytes = self.read_bytes().await?;
         parse_json(&bytes).map_err(|reason| BodyError::of_answer(reason, answer))
@@ -150,7 +162,7 @@ impl StatusError {
     /// The body, as text.
     ///
     /// Fails with [`HttpError::Body`] when it can't be read, is over `MAX_BODY` or isn't UTF-8.
-    pub async fn read_text(self) -> Result<String, HttpError> {
+    pub async fn read_text(&mut self) -> Result<String, HttpError> {
         let answer = self.answer();
         let bytes = self.read_bytes().await?;
         match std::str::from_utf8(&bytes) {
@@ -162,20 +174,15 @@ impl StatusError {
     /// The body.
     ///
     /// Fails with [`HttpError::Body`] when it can't be read or is over `MAX_BODY`.
-    pub async fn read_bytes(mut self) -> Result<Vec<u8>, HttpError> {
+    pub async fn read_bytes(&mut self) -> Result<Vec<u8>, HttpError> {
         let answer = self.answer();
-        let mut body = Vec::new();
-        loop {
-            let chunk = self.response.chunk().await;
-            let chunk = chunk.map_err(|error| BodyError::of_answer(read(error), answer))?;
-            let Some(chunk) = chunk else {
-                return Ok(body);
-            };
-            if body.len() + chunk.len() > Self::MAX_BODY {
-                return Err(BodyError::of_answer(BodyReason::TooLarge, answer));
-            }
-            body.extend_from_slice(&chunk);
-        }
+        let body = match self.answered.body.take() {
+            Some(body) => body,
+            None => read_capped(&mut self.answered.response).await,
+        };
+        let body = self.answered.body.insert(body);
+        body.clone()
+            .map_err(|reason| BodyError::of_answer(reason, answer))
     }
 
     fn answer(&self) -> Answer {
@@ -205,6 +212,14 @@ pub struct BodyError {
 }
 
 impl BodyError {
+    /// Whose body it is, for [`HttpError::Body`]'s message.
+    fn whose(&self) -> String {
+        match &self.answer {
+            Some(answer) => format!("{} answer's body", answer.status),
+            None => "response body".to_owned(),
+        }
+    }
+
     fn of_answer(reason: BodyReason, answer: Answer) -> HttpError {
         HttpError::Body(Self {
             reason,
@@ -266,10 +281,17 @@ impl ResponseExt for Response {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
+/// An answer and its body once read, or how reading it failed.
+struct Answered {
+    response: Response,
+    body: Option<Result<Vec<u8>, BodyReason>>,
+}
+
+#[derive(Debug, Clone, thiserror::Error)]
 enum BodyReason {
+    // In an `Arc`, so a kept failure is given again to each read.
     #[error("failed to read it")]
-    Read(#[source] reqwest::Error),
+    Read(#[source] Arc<reqwest::Error>),
     #[error("it is over {} bytes", StatusError::MAX_BODY)]
     TooLarge,
     #[error("it isn't the expected JSON, {category} at line {line} column {column}")]
@@ -314,6 +336,18 @@ fn parse_json<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, BodyReason> {
     })
 }
 
+/// `response`'s body, up to [`StatusError::MAX_BODY`] bytes.
+async fn read_capped(response: &mut Response) -> Result<Vec<u8>, BodyReason> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(read)? {
+        if body.len() + chunk.len() > StatusError::MAX_BODY {
+            return Err(BodyReason::TooLarge);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 fn read(error: reqwest::Error) -> BodyReason {
-    BodyReason::Read(error.without_url())
+    BodyReason::Read(Arc::new(error.without_url()))
 }

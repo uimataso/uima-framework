@@ -39,6 +39,9 @@
 //! # }
 //! ```
 //!
+//! An [`HttpError`] is also a plain `Error`, so `?` puts it in an `anyhow::Error` too, but its kind
+//! then shows only to a caller that downcasts it; a port returns a `PortResult` to keep it.
+//!
 //! # Secrets
 //!
 //! A request's URL and body can carry secrets, such as a signature in the query, and a response's
