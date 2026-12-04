@@ -11,7 +11,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use uima_testing::assert;
 
-use crate::StatusError;
+use crate::ErrorResponse;
 
 /// A value tests put where a secret would be, such as a query's signature or a body's token, to
 /// check it never shows up in an error or a log.
@@ -27,6 +27,10 @@ impl TestPeer {
     pub(crate) async fn start() -> Self {
         let json =
             |status, body: String| (status, [(header::CONTENT_TYPE, "application/json")], body);
+        let slow = || async {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            StatusCode::OK
+        };
         let app = Router::new()
             .route(
                 "/ok",
@@ -60,7 +64,7 @@ impl TestPeer {
                     (
                         StatusCode::SERVICE_UNAVAILABLE,
                         [(header::RETRY_AFTER, "7")],
-                        vec![b'x'; StatusError::MAX_BODY + 1],
+                        vec![b'x'; ErrorResponse::MAX_BODY + 1],
                     )
                 }),
             )
@@ -127,13 +131,8 @@ impl TestPeer {
                     (StatusCode::BAD_REQUEST, body)
                 }),
             )
-            .route(
-                "/slow",
-                get(|| async {
-                    tokio::time::sleep(Duration::from_secs(5)).await;
-                    StatusCode::OK
-                }),
-            )
+            .route("/slow", get(slow))
+            .route("/slow/{secret}", get(slow))
             .route(
                 "/slower-than-the-timeout",
                 get(|| async {
@@ -149,17 +148,15 @@ impl TestPeer {
                 }),
             )
             .route(
-                "/huge",
-                get(|| async {
-                    (
-                        StatusCode::BAD_GATEWAY,
-                        vec![b'x'; StatusError::MAX_BODY + 1],
-                    )
+                "/huge/{status}",
+                get(|Path(status): Path<u16>| async move {
+                    let status = StatusCode::from_u16(status).unwrap();
+                    (status, vec![b'x'; ErrorResponse::MAX_BODY + 1])
                 }),
             )
             .route(
                 "/at-limit",
-                get(|| async { (StatusCode::BAD_GATEWAY, vec![b'x'; StatusError::MAX_BODY]) }),
+                get(|| async { (StatusCode::BAD_GATEWAY, vec![b'x'; ErrorResponse::MAX_BODY]) }),
             );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -213,13 +210,13 @@ pub(crate) async fn stalled_peer(head: &'static [u8]) -> String {
 
 /// A local port whose listener never accepts and whose queue is full, so a connection to it waits
 /// until it times out.
-pub(crate) struct FullPeer {
+pub(crate) struct TestFullPeer {
     addr: SocketAddr,
     _listener: TcpListener,
     _queued: Vec<TcpStream>,
 }
 
-impl FullPeer {
+impl TestFullPeer {
     /// Starts the peer, filling its queue until a connection to it waits.
     pub(crate) async fn start() -> Self {
         let socket = TcpSocket::new_v4().unwrap();

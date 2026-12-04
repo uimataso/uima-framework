@@ -9,7 +9,7 @@
 //!
 //! ```no_run
 //! # async fn run() -> anyhow::Result<()> {
-//! use uima_client_http_reqwest::{HttpClient, HttpError, ResponseExt as _};
+//! use uima_client_http_reqwest::{HttpClient, HttpError};
 //! use uima_client_http_reqwest::reqwest::{StatusCode, Url};
 //! use uima_core::{PortError, PortResult};
 //!
@@ -21,12 +21,16 @@
 //! struct NotFound;
 //!
 //! async fn get_session(http: &HttpClient, id: &str) -> PortResult<Session, NotFound> {
-//!     // Pushed as one path segment, encoded, so an id like `../refunds` stays in it.
+//!     // An empty id, or `.` or `..`, which `url` drops, would ask for every session; any other id
+//!     // is pushed as one segment, encoded, so an id like `../refunds` stays in it.
+//!     if id.is_empty() || id == "." || id == ".." {
+//!         return Err(PortError::Contract(NotFound));
+//!     }
 //!     let mut url = Url::parse("https://payment.example/sessions").expect("a valid URL");
 //!     url.path_segments_mut().expect("an http URL").push(id);
 //!     match http.send("get_session", http.get(url)).await {
-//!         Ok(response) => Ok(response.read_json().await?),
-//!         Err(HttpError::Status(answer)) if answer.status() == StatusCode::NOT_FOUND => {
+//!         Ok(response) => Ok(response.json().await?),
+//!         Err(HttpError::Response(answer)) if answer.status() == StatusCode::NOT_FOUND => {
 //!             Err(PortError::Contract(NotFound))
 //!         }
 //!         Err(error) => Err(error.into()),
@@ -48,14 +52,12 @@
 //! body a token. So neither the log nor an [`HttpError`]'s message holds them. The log has the
 //! peer, the request's operation, method and host, and the answer's status, and an error's message
 //! its kind and status, never the URL or a body.
-//!
-//! The answer [`HttpClient::send`] gives is reqwest's own `Response`, whose `json`, `text` and
-//! `bytes` fail with errors that hold the URL, so an adapter reads it with [`ResponseExt`].
 
 pub use reqwest;
 
 mod client;
 mod error;
+mod response;
 
 #[cfg(test)]
 mod testing;
@@ -63,4 +65,5 @@ mod testing;
 mod tests;
 
 pub use client::{HttpClient, HttpClientMetrics};
-pub use error::{BodyError, HttpError, ResponseExt, StatusError};
+pub use error::{BodyError, ErrorResponse, HttpError};
+pub use response::HttpResponse;

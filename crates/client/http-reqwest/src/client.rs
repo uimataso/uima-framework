@@ -5,12 +5,12 @@ use std::fmt;
 use std::time::Duration;
 
 use reqwest::redirect::Policy;
-use reqwest::{IntoUrl, Method, Request, RequestBuilder, Response, StatusCode};
+use reqwest::{IntoUrl, Method, Request, RequestBuilder, StatusCode};
 use tokio::time::Instant;
 use tracing::debug;
 use uima_metrics::{Counter, Histogram, LabelValue, SharedString, metrics};
 
-use crate::HttpError;
+use crate::{HttpError, HttpResponse};
 
 /// A client for one other system, its peer, such as a payment provider's API.
 ///
@@ -38,13 +38,35 @@ impl HttpClient {
         Ok(Self::with_client(peer, Self::builder().build()?))
     }
 
-    /// A client for `peer`, as [`new`](Self::new), sending through `client`, for a peer that
-    /// needs other timeouts or settings, or to share `client` with other peers. They share its
-    /// connections only when on the same host, as reqwest keeps a pool for each host.
+    /// A client for `peer`, as [`new`](Self::new), sending through `client`.
+    ///
+    /// ```
+    /// # fn run() -> Result<(), uima_client_http_reqwest::reqwest::Error> {
+    /// use std::time::Duration;
+    ///
+    /// use uima_client_http_reqwest::HttpClient;
+    ///
+    /// // A slower peer, with a longer timeout.
+    /// let client = HttpClient::builder().timeout(Duration::from_secs(30)).build()?;
+    /// let reports = HttpClient::with_client("reports", client);
+    ///
+    /// // Two peers on one host, sharing its connections.
+    /// let client = HttpClient::builder().build()?;
+    /// let payment = HttpClient::with_client("payment", client.clone());
+    /// let refund = HttpClient::with_client("refund", client);
+    /// # Ok(())
+    /// # }
+    /// # run().unwrap();
+    /// ```
+    ///
+    /// It suits a peer that needs other timeouts or settings, or sharing `client` with other
+    /// peers, which share its connections only when on the same host, as reqwest keeps a pool for
+    /// each host.
     ///
     /// `client`'s default headers, such as a token, go with every request to whatever host its
     /// URL names, so an adapter builds each URL from its peer's. A `client` not built from
-    /// [`builder`](Self::builder) follows redirects, as reqwest does by default.
+    /// [`builder`](Self::builder) follows redirects and has no timeout, as reqwest by default, so a
+    /// peer that stops answering holds a request, or the read of its body, for good.
     pub fn with_client(peer: &'static str, client: reqwest::Client) -> Self {
         Self {
             inner: client,
@@ -110,26 +132,29 @@ impl HttpClient {
     /// it is sent, without its method and host when it can't be built, and one whose future the
     /// caller drops after polling it.
     ///
-    /// Fails with [`HttpError::Send`] when no answer comes, and [`HttpError::Status`] when it is
+    /// Fails with [`HttpError::Send`] when no answer comes, and [`HttpError::Response`] when it is
     /// not a 2xx.
     pub async fn send(
         &self,
-        operation: &str,
+        operation: &'static str,
         request: RequestBuilder,
-    ) -> Result<Response, HttpError> {
+    ) -> Result<HttpResponse, HttpError> {
         let mut record = Record::start(self.peer, operation);
         let result = match request.build() {
             Ok(request) => {
                 record.request(&request);
-                self.inner.execute(request).await.map_err(HttpError::send)
+                self.inner
+                    .execute(request)
+                    .await
+                    .map_err(HttpError::from_send_error)
             }
-            Err(error) => Err(HttpError::send(error)),
+            Err(error) => Err(HttpError::from_send_error(error)),
         };
         let result = result.and_then(|response| {
             if response.status().is_success() {
-                Ok(response)
+                Ok(HttpResponse::new(response))
             } else {
-                Err(HttpError::status(response))
+                Err(HttpError::from_response(response))
             }
         });
         record.end(&result);
@@ -151,6 +176,7 @@ impl fmt::Debug for HttpClient {
 #[metrics(labels(peer: &str, operation: &str))]
 pub struct HttpClientMetrics {
     /// Requests sent, by how each ended and the answer's status, or `none` when no answer came.
+    ///
     /// They end as success (a 2xx answer), client error (any other answer below 500), server
     /// error (500 and above), timeout, unreachable, cancelled (dropped by the caller before it
     /// ended) or failed. A request ends with its answer's headers, so how reading the body goes
@@ -184,6 +210,19 @@ enum Outcome {
     Failed,
 }
 
+impl Outcome {
+    /// How a request that failed with `error` ended.
+    fn of(error: &HttpError) -> Self {
+        match error {
+            HttpError::Response(answer) if answer.status().as_u16() >= 500 => Self::ServerError,
+            HttpError::Response(_) => Self::ClientError,
+            HttpError::Send(error) if error.is_timeout() => Self::Timeout,
+            HttpError::Send(error) if error.is_connect() => Self::Unreachable,
+            HttpError::Send(_) | HttpError::Body(_) => Self::Failed,
+        }
+    }
+}
+
 /// An answer's status as a label, `none` when no answer came.
 struct StatusLabel(Option<StatusCode>);
 
@@ -197,17 +236,17 @@ impl LabelValue for StatusLabel {
 }
 
 /// Logs and counts one request when it ends, or as cancelled when dropped before.
-struct Record<'a> {
+struct Record {
     peer: &'static str,
-    operation: &'a str,
+    operation: &'static str,
     method: Option<Method>,
     host: Option<String>,
     started: Instant,
     ended: bool,
 }
 
-impl<'a> Record<'a> {
-    fn start(peer: &'static str, operation: &'a str) -> Self {
+impl Record {
+    fn start(peer: &'static str, operation: &'static str) -> Self {
         Self {
             peer,
             operation,
@@ -224,11 +263,11 @@ impl<'a> Record<'a> {
         self.host = request.url().host_str().map(str::to_owned);
     }
 
-    fn end(mut self, result: &Result<Response, HttpError>) {
+    fn end(mut self, result: &Result<HttpResponse, HttpError>) {
         self.ended = true;
         let (outcome, status) = match result {
             Ok(response) => (Outcome::Success, Some(response.status())),
-            Err(error) => (outcome(error), error_status(error)),
+            Err(error) => (Outcome::of(error), error.status()),
         };
         self.write(outcome, status, result.as_ref().err());
     }
@@ -282,27 +321,10 @@ impl<'a> Record<'a> {
     }
 }
 
-impl Drop for Record<'_> {
+impl Drop for Record {
     fn drop(&mut self) {
         if !self.ended {
             self.write(Outcome::Cancelled, None, None);
         }
-    }
-}
-
-fn outcome(error: &HttpError) -> Outcome {
-    match error {
-        HttpError::Status(answer) if answer.status().as_u16() >= 500 => Outcome::ServerError,
-        HttpError::Status(_) => Outcome::ClientError,
-        HttpError::Send(error) if error.is_timeout() => Outcome::Timeout,
-        HttpError::Send(error) if error.is_connect() => Outcome::Unreachable,
-        HttpError::Send(_) | HttpError::Body(_) => Outcome::Failed,
-    }
-}
-
-fn error_status(error: &HttpError) -> Option<StatusCode> {
-    match error {
-        HttpError::Status(answer) => Some(answer.status()),
-        HttpError::Send(_) | HttpError::Body(_) => None,
     }
 }
