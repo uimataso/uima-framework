@@ -205,9 +205,9 @@ rustc's and Clippy's default lints, plus a few more that the project's `Cargo.to
 
   # A request sent around HttpClient::send has no log or metrics, and its errors hold the URL.
   disallowed-methods = [
-    { path = "reqwest::RequestBuilder::send", reason = "use HttpClient::send" },
-    { path = "reqwest::Client::execute", reason = "use HttpClient::send" },
-    { path = "reqwest::get", reason = "use HttpClient::send" },
+    { path = "reqwest::RequestBuilder::send", reason = "use uima_client_http_reqwest::HttpClient::send" },
+    { path = "reqwest::Client::execute", reason = "use uima_client_http_reqwest::HttpClient::send" },
+    { path = "reqwest::get", reason = "use uima_client_http_reqwest::HttpClient::send" },
   ]
   ```
 

@@ -402,11 +402,6 @@ async fn an_error_response_reads_its_body_up_to_its_limit() {
     assert!(let HttpError::Response(mut answer) = error);
     check!(answer.read_bytes().await.unwrap().len() == ErrorResponse::MAX_BODY);
     check!(ErrorResponse::MAX_BODY == 64 * 1024);
-
-    let response = http.send("get", http.get(peer.url("/ok"))).await.unwrap();
-    let error = response.json::<Vec<u8>>().await.unwrap_err();
-    assert!(let HttpError::Body(_) = &error);
-    check!(Failure::from(error).kind() == FailureKind::Other);
 }
 
 #[tokio::test]
@@ -669,6 +664,11 @@ async fn a_body_error_tells_where_its_parse_failed_once() {
     check!(read("/ok").await == format!("{failed}, {shape}"));
     check!(read("/status/200").await == format!("{failed}, an early end at line 1 column 0"));
 
+    let response = http.send("get", http.get(peer.url("/ok"))).await.unwrap();
+    let error = response.json::<Vec<u8>>().await.unwrap_err();
+    assert!(let HttpError::Body(_) = &error);
+    check!(Failure::from(error).kind() == FailureKind::Other);
+
     let cut = b"HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\n{}";
     let response = http
         .send("get", http.get(raw_peer(cut).await))
@@ -788,7 +788,7 @@ fn ours(logs: &LogCapture) -> Vec<CapturedEvent> {
         .collect()
 }
 
-/// All of `error` that can be shown: its Debug, and its `Failure`'s message chain.
+/// All of `error` that can be shown, its Debug and its `Failure`'s message chain.
 fn shown(error: HttpError) -> String {
     let debug = format!("{error:?}");
     let chain = format!("{:#}", anyhow::Error::from(Failure::from(error)));
