@@ -11,8 +11,8 @@ use crate::body::{BodyError, parse_json};
 
 /// A 2xx answer, from [`HttpClient::send`](crate::HttpClient::send), with its body left to read.
 ///
-/// Its read methods read the whole body, bounded only by the client's timeout, if it has one, and
-/// fail with an [`HttpError::Body`], which doesn't hold the URL or the body, unlike reqwest's
+/// Its read methods read the whole body, bounded only by the request's timeout or its client's,
+/// and fail with an [`HttpError::Body`], which doesn't hold the URL or the body, unlike reqwest's
 /// `Response`. [`into_inner`](Self::into_inner) gives that `Response`, to read the body in chunks.
 pub struct HttpResponse {
     response: Response,

@@ -171,8 +171,8 @@ impl ErrorResponse {
 
     /// How long the answer's `Retry-After` asks to wait.
     ///
-    /// `None` unless it is a number of seconds up to [`MAX_RETRY_AFTER`](Self::MAX_RETRY_AFTER); a
-    /// longer wait no peer means, and a caller adding it to a time could overflow on.
+    /// `None` unless it is a number of seconds up to [`MAX_RETRY_AFTER`](Self::MAX_RETRY_AFTER),
+    /// since no peer means a longer wait, and a caller adding one to a time could overflow.
     pub fn retry_after(&self) -> Option<Duration> {
         let value = self.headers().get(RETRY_AFTER)?.to_str().ok()?;
         let wait = Duration::from_secs(value.trim().parse().ok()?);
