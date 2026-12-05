@@ -8,7 +8,7 @@ use uima_log_tracing_subscriber::testing::{CapturedEvent, LogCapture};
 use uima_metrics::testing::MetricsCapture;
 use uima_testing::{assert, check};
 
-use crate::testing::{SECRET, TestFullPeer, TestPeer, raw_peer, stalled_peer};
+use crate::testing::{SECRET, TestFullPeer, TestPeer, raw_peer, reset_peer, stalled_peer};
 use crate::{BodyError, ErrorResponse, HttpClient, HttpError, HttpResponse};
 
 #[tokio::test]
@@ -243,15 +243,15 @@ async fn a_request_left_unanswered_may_be_sent() {
     let metrics = MetricsCapture::new();
     let _recording = metrics.start();
 
-    let error = http
-        .send("get", http.get(raw_peer(b"").await))
-        .await
-        .unwrap_err();
+    // Closed, then reset, before an answer: a lost connection.
+    for url in [raw_peer(b"").await, reset_peer().await] {
+        let error = http.send("get", http.get(&url)).await.unwrap_err();
 
-    check!(!error.is_not_sent());
-    assert!(let HttpError::Send(_) = &error);
-    check!(Failure::from(error).kind() == FailureKind::Other);
-    check!(count(&metrics, "get", "failed", "none") == Some(1));
+        check!(!error.is_not_sent(), "{error:?}");
+        assert!(let HttpError::Send(_) = &error);
+        check!(Failure::from(error).kind() == FailureKind::Unavailable);
+    }
+    check!(count(&metrics, "get", "failed", "none") == Some(2));
 }
 
 #[tokio::test]
@@ -519,7 +519,7 @@ async fn a_body_that_fails_keeps_its_answer_s_kind() {
         .unwrap();
     let error = response.bytes().await.unwrap_err();
     assert!(let HttpError::Body(_) = &error);
-    check!(Failure::from(error).kind() == FailureKind::Other);
+    check!(Failure::from(error).kind() == FailureKind::Unavailable);
 }
 
 #[tokio::test]

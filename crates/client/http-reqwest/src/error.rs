@@ -2,6 +2,7 @@
 
 use std::error::Error;
 use std::fmt;
+use std::io::{self, ErrorKind};
 use std::str::Utf8Error;
 use std::time::Duration;
 
@@ -21,7 +22,7 @@ use crate::response::parse_json;
 /// | Error                           | [`FailureKind`] |
 /// | ------------------------------- | --------------- |
 /// | timed out                       | `Timeout`       |
-/// | no connection                   | `Unavailable`   |
+/// | no connection, or lost it       | `Unavailable`   |
 /// | answered 502, 503 or 504        | `Unavailable`   |
 /// | answered 409 or 412             | `Conflict`      |
 /// | answered 429                    | `RateLimited`   |
@@ -80,12 +81,13 @@ impl HttpError {
     fn failure_kind(&self) -> FailureKind {
         match self {
             Self::Send(error) if error.is_timeout() => FailureKind::Timeout,
-            Self::Send(error) if error.is_connect() => FailureKind::Unavailable,
+            Self::Send(error) if error.is_connect() || is_lost(error) => FailureKind::Unavailable,
             Self::Send(_) => FailureKind::Other,
             Self::Response(answer) => status_kind(answer.status()),
             Self::Body(error) => match (&error.answer, &error.reason) {
                 (Some(answer), _) => status_kind(answer.status),
                 (None, BodyReason::Read(error)) if error.is_timeout() => FailureKind::Timeout,
+                (None, BodyReason::Read(error)) if is_lost(error) => FailureKind::Unavailable,
                 (None, _) => FailureKind::Other,
             },
         }
@@ -320,6 +322,28 @@ impl BodyReason {
 struct Answer {
     status: StatusCode,
     retry_after: Option<Duration>,
+}
+
+/// Whether `error` lost its connection, closed or reset before the answer or its body ended.
+fn is_lost(error: &reqwest::Error) -> bool {
+    let mut source = error.source();
+    while let Some(error) = source {
+        if let Some(error) = error.downcast_ref::<hyper::Error>()
+            && error.is_incomplete_message()
+        {
+            return true;
+        }
+        if let Some(error) = error.downcast_ref::<io::Error>()
+            && matches!(
+                error.kind(),
+                ErrorKind::ConnectionReset | ErrorKind::UnexpectedEof
+            )
+        {
+            return true;
+        }
+        source = error.source();
+    }
+    false
 }
 
 /// The kind of failure an answer of `status` is.

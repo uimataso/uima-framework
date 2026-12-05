@@ -189,6 +189,24 @@ pub(crate) async fn raw_peer(answer: &'static [u8]) -> String {
     format!("http://{addr}/")
 }
 
+/// A peer on a local port that reads each request and resets the connection, as a peer that
+/// crashes or a load balancer that drops it.
+pub(crate) async fn reset_peer() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            tokio::spawn(async move {
+                let mut request = [0; 4096];
+                let _ = socket.read(&mut request).await;
+                socket.set_zero_linger().unwrap();
+            });
+        }
+    });
+    format!("http://{addr}/")
+}
+
 /// A peer on a local port that reads each request, writes `head`, and then holds the connection
 /// open, for a body that never ends.
 pub(crate) async fn stalled_peer(head: &'static [u8]) -> String {

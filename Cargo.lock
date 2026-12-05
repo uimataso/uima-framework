@@ -3528,6 +3528,7 @@ dependencies = [
  "anyhow",
  "axum",
  "futures-util",
+ "hyper",
  "reqwest",
  "serde",
  "serde_json",
