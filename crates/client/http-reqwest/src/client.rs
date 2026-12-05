@@ -267,57 +267,57 @@ impl Record {
         self.ended = true;
         let (outcome, status) = match result {
             Ok(response) => (Outcome::Success, Some(response.status())),
-            Err(error) => (Outcome::of(error), error.status()),
+            Err(error @ HttpError::Response(answer)) => (Outcome::of(error), Some(answer.status())),
+            Err(error) => (Outcome::of(error), None),
         };
         self.write(outcome, status, result.as_ref().err());
     }
 
     fn write(&self, outcome: Outcome, status: Option<StatusCode>, error: Option<&HttpError>) {
         let elapsed = self.started.elapsed();
-        let cancelled = matches!(outcome, Outcome::Cancelled);
-        let label = outcome.label_value();
-        let metrics = HttpClientMetrics::with(self.peer, self.operation);
-        metrics.duration().record(elapsed);
-        metrics.requests(outcome, StatusLabel(status)).increment(1);
-
         let peer = self.peer;
         let operation = self.operation;
         let method = self.method.as_ref().map(Method::as_str);
         let host = self.host.as_deref();
-        let status = status.map(|status| status.as_u16());
-        let outcome = &*label;
-        match error {
-            None if cancelled => debug!(
+        let label = outcome.label_value();
+        let status_code = status.map(|status| status.as_u16());
+        let outcome_label = &*label;
+        match (&outcome, error) {
+            (Outcome::Cancelled, _) => debug!(
                 peer,
                 operation,
                 method,
                 host,
                 ?elapsed,
-                outcome,
+                outcome = outcome_label,
                 "the request was cancelled"
             ),
-            None => debug!(
+            (_, None) => debug!(
                 peer,
                 operation,
                 method,
                 host,
-                status,
+                status = status_code,
                 ?elapsed,
-                outcome,
+                outcome = outcome_label,
                 "sent the request"
             ),
-            Some(error) => debug!(
+            (_, Some(error)) => debug!(
                 peer,
                 operation,
                 method,
                 host,
-                status,
+                status = status_code,
                 ?elapsed,
-                outcome,
+                outcome = outcome_label,
                 error = error as &(dyn Error + 'static),
                 "the request failed"
             ),
         }
+
+        let metrics = HttpClientMetrics::with(peer, operation);
+        metrics.duration().record(elapsed);
+        metrics.requests(outcome, StatusLabel(status)).increment(1);
     }
 }
 

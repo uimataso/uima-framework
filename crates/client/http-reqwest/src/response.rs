@@ -5,16 +5,15 @@ use std::fmt;
 use reqwest::header::HeaderMap;
 use reqwest::{Response, StatusCode};
 use serde::de::DeserializeOwned;
-use serde_json::error::Category;
 
 use crate::HttpError;
-use crate::error::{BodyError, BodyReason};
+use crate::body::{BodyError, parse_json};
 
 /// A 2xx answer, from [`HttpClient::send`](crate::HttpClient::send), with its body left to read.
 ///
-/// Its read methods read the whole body, bounded only by the timeout, and fail with an
-/// [`HttpError::Body`], which doesn't hold the URL or the body, unlike reqwest's `Response`.
-/// [`into_inner`](Self::into_inner) reads it in chunks.
+/// Its read methods read the whole body, bounded only by the client's timeout, if it has one, and
+/// fail with an [`HttpError::Body`], which doesn't hold the URL or the body, unlike reqwest's
+/// `Response`. [`into_inner`](Self::into_inner) gives that `Response`, to read the body in chunks.
 pub struct HttpResponse {
     response: Response,
 }
@@ -42,20 +41,19 @@ impl HttpResponse {
     ///
     /// Fails with [`HttpError::Body`] when it can't be read.
     pub async fn text(self) -> Result<String, HttpError> {
-        self.response
-            .text()
-            .await
-            .map_err(|error| BodyError::of_2xx(BodyReason::from_read_error(error)))
+        self.response.text().await.map_err(BodyError::of_2xx_read)
     }
 
     /// The body.
     ///
     /// Fails with [`HttpError::Body`] when it can't be read.
     pub async fn bytes(self) -> Result<Vec<u8>, HttpError> {
-        let bytes = self.response.bytes().await;
-        Ok(Vec::from(bytes.map_err(|error| {
-            BodyError::of_2xx(BodyReason::from_read_error(error))
-        })?))
+        let bytes = self
+            .response
+            .bytes()
+            .await
+            .map_err(BodyError::of_2xx_read)?;
+        Ok(Vec::from(bytes))
     }
 
     /// reqwest's `Response`, for what this doesn't do, such as reading the body in chunks.
@@ -68,23 +66,6 @@ impl HttpResponse {
     pub(crate) fn new(response: Response) -> Self {
         Self { response }
     }
-
-    /// The body, up to `max` bytes.
-    pub(crate) async fn read_capped(&mut self, max: usize) -> Result<Vec<u8>, BodyReason> {
-        let mut body = Vec::new();
-        while let Some(chunk) = self
-            .response
-            .chunk()
-            .await
-            .map_err(BodyReason::from_read_error)?
-        {
-            if body.len() + chunk.len() > max {
-                return Err(BodyReason::TooLarge);
-            }
-            body.extend_from_slice(&chunk);
-        }
-        Ok(body)
-    }
 }
 
 /// Only the status, since the URL and headers can carry secrets.
@@ -94,19 +75,4 @@ impl fmt::Debug for HttpResponse {
             .field("status", &self.status())
             .finish_non_exhaustive()
     }
-}
-
-/// `bytes` parsed as JSON, failing with where the parse failed but not serde's message, which
-/// quotes the body.
-pub(crate) fn parse_json<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, BodyReason> {
-    serde_json::from_slice(bytes).map_err(|error| BodyReason::NotJson {
-        category: match error.classify() {
-            Category::Io => "an I/O error",
-            Category::Syntax => "a syntax error",
-            Category::Data => "a value of the wrong type or shape",
-            Category::Eof => "an early end",
-        },
-        line: error.line(),
-        column: error.column(),
-    })
 }

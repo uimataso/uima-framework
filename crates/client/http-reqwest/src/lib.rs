@@ -51,10 +51,11 @@
 //! A request's URL and body can carry secrets, such as a signature in the query, and a response's
 //! body a token. So neither the log nor an [`HttpError`]'s message holds them. The log has the
 //! peer, the request's operation, method and host, and the answer's status, and an error's message
-//! its kind and status, never the URL or a body.
+//! what failed and the status, never the URL or a body.
 
 pub use reqwest;
 
+mod body;
 mod client;
 mod error;
 mod response;
@@ -64,6 +65,7 @@ mod testing;
 #[cfg(test)]
 mod tests;
 
+pub use body::BodyError;
 pub use client::{HttpClient, HttpClientMetrics};
-pub use error::{BodyError, ErrorResponse, HttpError};
+pub use error::{ErrorResponse, HttpError};
 pub use response::HttpResponse;

@@ -3,7 +3,6 @@
 use std::error::Error;
 use std::fmt;
 use std::io::{self, ErrorKind};
-use std::str::Utf8Error;
 use std::time::Duration;
 
 use reqwest::header::{HeaderMap, RETRY_AFTER};
@@ -11,8 +10,7 @@ use reqwest::{Response, StatusCode};
 use serde::de::DeserializeOwned;
 use uima_core::{Failure, FailureKind, PortError};
 
-use crate::HttpResponse;
-use crate::response::parse_json;
+use crate::body::{BodyError, BodyReason, ErrorAnswer, parse_json, read_capped};
 
 /// Why a request didn't give an answer to use.
 ///
@@ -64,18 +62,9 @@ impl HttpError {
 
     pub(crate) fn from_response(response: Response) -> Self {
         Self::Response(ErrorResponse {
-            response: Box::new(HttpResponse::new(response)),
+            response: Box::new(response),
             read: false,
         })
-    }
-
-    /// The answer's status, when one came.
-    pub(crate) fn status(&self) -> Option<StatusCode> {
-        match self {
-            Self::Send(_) => None,
-            Self::Response(answer) => Some(answer.status()),
-            Self::Body(error) => error.answer.map(|answer| answer.status),
-        }
     }
 
     fn failure_kind(&self) -> FailureKind {
@@ -159,7 +148,7 @@ impl<E> From<ErrorResponse> for PortError<E> {
 #[error("the other side answered {}", self.status())]
 pub struct ErrorResponse {
     // Boxed, so an `HttpError` stays small.
-    response: Box<HttpResponse>,
+    response: Box<Response>,
     /// Whether a `read_` method read the body.
     read: bool,
 }
@@ -182,8 +171,8 @@ impl ErrorResponse {
 
     /// How long the answer's `Retry-After` asks to wait.
     ///
-    /// `None` when it is missing, a date, or over [`MAX_RETRY_AFTER`](Self::MAX_RETRY_AFTER), which
-    /// no peer means and a caller adding it to a time could overflow on.
+    /// `None` unless it is a number of seconds up to [`MAX_RETRY_AFTER`](Self::MAX_RETRY_AFTER); a
+    /// longer wait no peer means, and a caller adding it to a time could overflow on.
     pub fn retry_after(&self) -> Option<Duration> {
         let value = self.headers().get(RETRY_AFTER)?.to_str().ok()?;
         let wait = Duration::from_secs(value.trim().parse().ok()?);
@@ -224,14 +213,14 @@ impl ErrorResponse {
             Err(BodyReason::AlreadyRead)
         } else {
             self.read = true;
-            self.response.read_capped(Self::MAX_BODY).await
+            read_capped(&mut self.response, Self::MAX_BODY).await
         };
         body.and_then(parse)
-            .map_err(|reason| BodyError::of_answer(reason, answer))
+            .map_err(|reason| BodyError::of_error_response(reason, answer))
     }
 
-    fn answer(&self) -> Answer {
-        Answer {
+    fn answer(&self) -> ErrorAnswer {
+        ErrorAnswer {
             status: self.status(),
             retry_after: self.retry_after(),
         }
@@ -245,83 +234,6 @@ impl fmt::Debug for ErrorResponse {
             .field("status", &self.status())
             .finish_non_exhaustive()
     }
-}
-
-/// Why an answer's body couldn't be read or parsed, telling where a parse failed but never what
-/// the body holds.
-#[derive(Debug)]
-pub struct BodyError {
-    reason: BodyReason,
-    /// The answer that wasn't a 2xx, when the body was its.
-    answer: Option<Answer>,
-}
-
-impl BodyError {
-    /// Whose body it is, for [`HttpError::Body`]'s message.
-    fn whose(&self) -> String {
-        match &self.answer {
-            Some(answer) => format!("{} answer's body", answer.status),
-            None => "response body".to_owned(),
-        }
-    }
-
-    fn of_answer(reason: BodyReason, answer: Answer) -> HttpError {
-        HttpError::Body(Self {
-            reason,
-            answer: Some(answer),
-        })
-    }
-
-    pub(crate) fn of_2xx(reason: BodyReason) -> HttpError {
-        HttpError::Body(Self {
-            reason,
-            answer: None,
-        })
-    }
-}
-
-/// Only its reason, whose source is its own, so a chain of messages tells the reason once.
-impl fmt::Display for BodyError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.reason.fmt(f)
-    }
-}
-
-impl Error for BodyError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        self.reason.source()
-    }
-}
-
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum BodyReason {
-    #[error("failed to read it")]
-    Read(#[source] reqwest::Error),
-    #[error("it is over {} bytes", ErrorResponse::MAX_BODY)]
-    TooLarge,
-    #[error("it was already read, or its read was cut short")]
-    AlreadyRead,
-    #[error("it isn't the expected JSON, {category} at line {line} column {column}")]
-    NotJson {
-        category: &'static str,
-        line: usize,
-        column: usize,
-    },
-    #[error("it isn't UTF-8")]
-    NotUtf8(#[source] Utf8Error),
-}
-
-impl BodyReason {
-    /// A body that couldn't be read, without the URL its error holds.
-    pub(crate) fn from_read_error(error: reqwest::Error) -> Self {
-        Self::Read(error.without_url())
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Answer {
-    status: StatusCode,
-    retry_after: Option<Duration>,
 }
 
 /// Whether `error` lost its connection, closed or reset before the answer or its body ended.
