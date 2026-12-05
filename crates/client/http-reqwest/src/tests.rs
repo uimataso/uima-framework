@@ -515,6 +515,23 @@ async fn a_body_that_fails_keeps_its_answer_s_kind() {
     let error = response.bytes().await.unwrap_err();
     assert!(let HttpError::Body(_) = &error);
     check!(Failure::from(error).kind() == FailureKind::Unavailable);
+    let response = http
+        .send("get", http.get(raw_peer(cut).await))
+        .await
+        .unwrap();
+    let error = response.text().await.unwrap_err();
+    assert!(let HttpError::Body(_) = &error);
+    check!(Failure::from(error).kind() == FailureKind::Unavailable);
+
+    // A body that breaks HTTP's framing is neither cut short nor late.
+    let garbled = b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\nzz\r\n";
+    let response = http
+        .send("get", http.get(raw_peer(garbled).await))
+        .await
+        .unwrap();
+    let error = response.bytes().await.unwrap_err();
+    assert!(let HttpError::Body(_) = &error);
+    check!(Failure::from(error).kind() == FailureKind::Other);
 }
 
 #[tokio::test]
