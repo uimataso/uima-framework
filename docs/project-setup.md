@@ -184,8 +184,9 @@ rustc's and Clippy's default lints, plus a few more that the project's `Cargo.to
   `testing` feature are linted too.
 - **Silencing a lint**: prefer `#[expect(lint, reason = "...")]` to `#[allow(...)]`. Once the
   lint no longer fires, `expect` warns, so the attribute doesn't outlive its reason.
-- **`clippy.toml`**: every project's has the `disallowed-macros` below, and a project on
-  `uima-http-axum-api` adds the `disallowed-types`:
+- **`clippy.toml`**: every project's has the `disallowed-macros` below, a project on
+  `uima-http-axum-api` adds the `disallowed-types`, and one on `uima-client-http-reqwest` the
+  `disallowed-methods`:
 
   ```toml
   # A test asserts with uima_testing::check!. std's assert! stays allowed: the code and the
@@ -200,6 +201,13 @@ rustc's and Clippy's default lints, plus a few more that the project's `Cargo.to
     { path = "axum::Json", reason = "use uima_http_axum_api::ApiJson" },
     { path = "axum::extract::Query", reason = "use uima_http_axum_api::ApiQuery" },
     { path = "axum::extract::Path", reason = "use uima_http_axum_api::ApiPath" },
+  ]
+
+  # A request sent around HttpClient::send has no log or metrics, and its errors hold the URL.
+  disallowed-methods = [
+    { path = "reqwest::RequestBuilder::send", reason = "use uima_client_http_reqwest::HttpClient::send" },
+    { path = "reqwest::Client::execute", reason = "use uima_client_http_reqwest::HttpClient::send" },
+    { path = "reqwest::get", reason = "use uima_client_http_reqwest::HttpClient::send" },
   ]
   ```
 
