@@ -9,7 +9,7 @@ use reqwest::{Response, StatusCode};
 use serde::de::DeserializeOwned;
 use serde_json::error::Category;
 
-use crate::{ErrorResponse, HttpError};
+use crate::HttpError;
 
 /// Why an answer's body couldn't be read or parsed, telling where a parse failed but never what
 /// the body holds.
@@ -66,8 +66,8 @@ impl Error for BodyError {
 pub(crate) enum BodyReason {
     #[error("failed to read it")]
     Read(#[source] reqwest::Error),
-    #[error("it is over {} bytes", ErrorResponse::MAX_BODY)]
-    TooLarge,
+    #[error("it is over {max} bytes")]
+    TooLarge { max: usize },
     #[error("it was already read, or its read was cut short")]
     AlreadyRead,
     #[error("it isn't the expected JSON, {category} at line {line} column {column}")]
@@ -106,7 +106,7 @@ pub(crate) async fn read_capped(
         .map_err(BodyReason::from_read_error)?
     {
         if body.len() + chunk.len() > max {
-            return Err(BodyReason::TooLarge);
+            return Err(BodyReason::TooLarge { max });
         }
         body.extend_from_slice(&chunk);
     }
