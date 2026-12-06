@@ -39,10 +39,12 @@ impl Jwt {
     pub fn new(secret: JwtSecret, issuer: impl Into<String>, ttl: AccessTtl) -> Self {
         let issuer = issuer.into();
         let key = secret.expose().as_bytes();
+
         let mut validation = Validation::new(Algorithm::HS256);
         validation.set_issuer(&[&issuer]);
         // `verify` checks the expiry itself, against the time it is given.
         validation.validate_exp = false;
+
         Self {
             encoding: EncodingKey::from_secret(key).expect("a JwtSecret is never empty"),
             decoding: DecodingKey::from_secret(key).expect("a JwtSecret is never empty"),
@@ -55,9 +57,9 @@ impl Jwt {
     /// A token for `subject`, such as the user's id, with `payload`'s fields, issued at `now` to
     /// the second.
     ///
-    /// Fails when `subject` is empty, or `payload` isn't a JSON object, fails to serialize, such as
-    /// a map whose keys aren't strings, or has a field named as a registered claim, such as `aud`,
-    /// which `verify` would take as the claim and doesn't check.
+    /// Fails when `subject` is empty, or `payload` doesn't serialize to a JSON object or has a field
+    /// named as a registered claim, such as `aud`, which `verify` would take as the claim and doesn't
+    /// check.
     ///
     /// # Panics
     ///
@@ -71,26 +73,32 @@ impl Jwt {
         if subject.is_empty() {
             return Err(SignError::EmptySubject);
         }
+
         let Value::Object(mut claims) =
             serde_json::to_value(payload).map_err(SignError::Payload)?
         else {
             return Err(SignError::NotAnObject);
         };
+
         if let Some(name) = REGISTERED_CLAIMS
             .iter()
             .find(|name| claims.contains_key(**name))
         {
             return Err(SignError::RegisteredClaim(name));
         }
+
         let issued_at = now.as_second();
         let expires_at = issued_at + self.ttl.as_secs() as i64;
         let expires_at = Timestamp::from_second(expires_at).expect("a token expiring by 9999");
+
         claims.insert("iss".into(), self.issuer.as_str().into());
         claims.insert("sub".into(), subject.into());
         claims.insert("iat".into(), issued_at.into());
         claims.insert("exp".into(), expires_at.as_second().into());
+
         let token = jsonwebtoken::encode(&Header::new(Algorithm::HS256), &claims, &self.encoding)
             .expect("HS256 signs any JSON object");
+
         Ok(SignedJwt {
             token: Secret::new(token),
             expires_at,
@@ -114,11 +122,14 @@ impl Jwt {
         let raw = jsonwebtoken::decode::<RawClaims<P>>(token, &self.decoding, &self.validation)
             .map_err(|_| VerifyError::Invalid)?
             .claims;
+
         let issued_at = Timestamp::from_second(raw.iat).map_err(|_| VerifyError::Invalid)?;
         let expires_at = Timestamp::from_second(raw.exp).map_err(|_| VerifyError::Invalid)?;
+
         if now >= expires_at {
             return Err(VerifyError::Expired);
         }
+
         Ok(Claims {
             subject: raw.sub,
             payload: raw.payload,
@@ -171,34 +182,10 @@ uima_core::duration!(
 uima_core::secret!(
     /// The key a service signs its tokens with, 32 to 1024 visible ASCII characters, such as
     /// `openssl rand -base64 48` gives, with the whitespace around them trimmed.
-    ///
-    /// It mustn't hold the placeholder `change_me` that example env files ship, in any case, so a
-    /// copy of an example fails even when it is long enough.
-    ///
-    /// ```
-    /// use uima_auth::jwt::{JwtSecret, Placeholder};
-    /// use uima_core::SecretErrorKind;
-    ///
-    /// let error = JwtSecret::new("JWT_SECRET=change_me_to_a_long_random_key").unwrap_err();
-    /// assert_eq!(error.kind(), &SecretErrorKind::Rule(Placeholder));
-    /// ```
     pub JwtSecret,
     len = 32..=1024,
     chars = |c| c.is_ascii_graphic(),
-    rule: Placeholder = |s| {
-        if s.to_ascii_lowercase().contains("change_me") { Err(Placeholder) } else { Ok(()) }
-    },
 );
-
-/// A [`JwtSecret`] holding the placeholder `change_me`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Placeholder;
-
-impl fmt::Display for Placeholder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("holds the placeholder `change_me`")
-    }
-}
 
 /// A token [`Jwt::sign`] signed.
 #[derive(Debug)]
@@ -312,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn a_secret_is_long_visible_ascii_and_not_the_placeholder() {
+    fn a_secret_is_long_visible_ascii() {
         check!(JwtSecret::new(SECRET).is_ok());
         check!(JwtSecret::new(&SECRET[..32]).is_ok());
         check!(JwtSecret::new("a".repeat(1024)).is_ok());
@@ -329,14 +316,8 @@ mod tests {
             let error = JwtSecret::new(&secret).unwrap_err();
             check!(error.to_string() == "JwtSecret has a character that isn't allowed");
         }
-        // The length is checked first, so the bare placeholder is too short.
-        let bare = JwtSecret::new("CHANGE_ME").unwrap_err();
-        check!(bare.to_string() == "JwtSecret must have at least 32 characters");
         let padded = JwtSecret::new(format!(" {SECRET}\n")).unwrap();
         check!(padded.expose() == SECRET);
-        let placeholder = JwtSecret::new("my-Change_Me-secret-that-is-long-enough").unwrap_err();
-        let message = "JwtSecret holds the placeholder `change_me`";
-        check!(placeholder.to_string() == message);
     }
 
     #[test]
