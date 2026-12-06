@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uima_core::Secret;
-use uima_time::jiff::Timestamp;
+use uima_time::jiff::{RoundMode, Timestamp, TimestampRound, Unit};
 
 /// The claims a JWT registers, which a payload can't hold.
 const REGISTERED_CLAIMS: [&str; 7] = ["iss", "sub", "aud", "exp", "nbf", "iat", "jti"];
@@ -74,34 +74,32 @@ impl Jwt {
             return Err(SignError::EmptySubject);
         }
 
-        let Value::Object(mut claims) =
-            serde_json::to_value(payload).map_err(SignError::Payload)?
+        let Value::Object(fields) = serde_json::to_value(payload).map_err(SignError::Payload)?
         else {
             return Err(SignError::NotAnObject);
         };
 
         if let Some(name) = REGISTERED_CLAIMS
             .iter()
-            .find(|name| claims.contains_key(**name))
+            .find(|name| fields.contains_key(**name))
         {
             return Err(SignError::RegisteredClaim(name));
         }
 
-        let issued_at = now.as_second();
-        let expires_at = issued_at + self.ttl.as_secs() as i64;
-        let expires_at = Timestamp::from_second(expires_at).expect("a token expiring by 9999");
-
-        claims.insert("iss".into(), self.issuer.as_str().into());
-        claims.insert("sub".into(), subject.into());
-        claims.insert("iat".into(), issued_at.into());
-        claims.insert("exp".into(), expires_at.as_second().into());
+        let claims = RawClaims {
+            iss: self.issuer.clone(),
+            sub: subject.to_owned(),
+            iat: whole_second(now),
+            exp: whole_second(now + self.ttl),
+            payload: fields,
+        };
 
         let token = jsonwebtoken::encode(&Header::new(Algorithm::HS256), &claims, &self.encoding)
             .expect("HS256 signs any JSON object");
 
         Ok(SignedJwt {
             token: Secret::new(token),
-            expires_at,
+            expires_at: claims.exp,
         })
     }
 
@@ -119,22 +117,19 @@ impl Jwt {
         token: &str,
         now: Timestamp,
     ) -> Result<Claims<P>, VerifyError> {
-        let raw = jsonwebtoken::decode::<RawClaims<P>>(token, &self.decoding, &self.validation)
+        let claims = jsonwebtoken::decode::<RawClaims<P>>(token, &self.decoding, &self.validation)
             .map_err(|_| VerifyError::Invalid)?
             .claims;
 
-        let issued_at = Timestamp::from_second(raw.iat).map_err(|_| VerifyError::Invalid)?;
-        let expires_at = Timestamp::from_second(raw.exp).map_err(|_| VerifyError::Invalid)?;
-
-        if now >= expires_at {
+        if now >= claims.exp {
             return Err(VerifyError::Expired);
         }
 
         Ok(Claims {
-            subject: raw.sub,
-            payload: raw.payload,
-            issued_at,
-            expires_at,
+            subject: claims.sub,
+            payload: claims.payload,
+            issued_at: claims.iat,
+            expires_at: claims.exp,
         })
     }
 }
@@ -234,19 +229,27 @@ pub enum VerifyError {
     Expired,
 }
 
-/// The claims as they are in the token.
-#[derive(Deserialize)]
+/// The claims as they are in the token, with its times in whole seconds.
+#[derive(Serialize, Deserialize)]
 struct RawClaims<P> {
-    #[expect(
-        dead_code,
-        reason = "jsonwebtoken checks it, and here it stays out of the payload"
-    )]
     iss: String,
     sub: String,
-    iat: i64,
-    exp: i64,
+    #[serde(with = "uima_time::jiff::fmt::serde::timestamp::second::required")]
+    iat: Timestamp,
+    #[serde(with = "uima_time::jiff::fmt::serde::timestamp::second::required")]
+    exp: Timestamp,
     #[serde(flatten)]
     payload: P,
+}
+
+/// `time` rounded down to a whole second, as a token holds it.
+fn whole_second(time: Timestamp) -> Timestamp {
+    time.round(
+        TimestampRound::new()
+            .smallest(Unit::Second)
+            .mode(RoundMode::Floor),
+    )
+    .expect("a timestamp rounds down to a whole second")
 }
 
 #[cfg(test)]
@@ -398,8 +401,18 @@ mod tests {
         let claims = jwt.verify::<Access>(signed.token.expose(), now()).unwrap();
 
         check!(claims.issued_at == Timestamp::from_second(NOW).unwrap());
-        check!(signed.expires_at == Timestamp::from_second(NOW + 1).unwrap());
+        check!(signed.expires_at == Timestamp::from_second(NOW + 2).unwrap());
         check!(claims.expires_at == signed.expires_at);
+
+        // Rounded down before 1970 too, so a token isn't issued after its `now`.
+        let before_1970 = Timestamp::from_millisecond(-1500).unwrap();
+        let signed = jwt.sign("user-7", &member(), before_1970).unwrap();
+        let claims = jwt
+            .verify::<Access>(signed.token.expose(), before_1970)
+            .unwrap();
+
+        check!(claims.issued_at == Timestamp::from_second(-2).unwrap());
+        check!(signed.expires_at == Timestamp::from_second(0).unwrap());
     }
 
     #[test]

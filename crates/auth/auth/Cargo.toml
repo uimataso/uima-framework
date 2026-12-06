@@ -8,7 +8,7 @@ authors.workspace = true
 [dependencies]
 # local crates
 uima-core = { workspace = true }
-uima-time = { workspace = true }
+uima-time = { workspace = true, features = ["serde"] }
 
 # workspace dependencies
 serde = { workspace = true }
