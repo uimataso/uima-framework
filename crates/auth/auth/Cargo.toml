@@ -1,0 +1,27 @@
+[package]
+name = "uima-auth"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+# local crates
+uima-core = { workspace = true }
+uima-time = { workspace = true }
+
+# workspace dependencies
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# crate-local dependencies
+jsonwebtoken = { version = "12", default-features = false, features = [
+  "rust_crypto",
+] }
+thiserror = "2"
+
+[dev-dependencies]
+uima-testing = { workspace = true }
+
+[lints]
+workspace = true
