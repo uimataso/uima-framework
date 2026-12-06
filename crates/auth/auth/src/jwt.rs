@@ -435,6 +435,10 @@ mod tests {
         // Signed with the key, but not as HS256.
         let hs384 = mint(Algorithm::HS384, &claims());
         let hs512 = mint(Algorithm::HS512, &claims());
+        // Signed with the key, but for an audience, which `sign` never gives.
+        let mut for_audience = claims();
+        for_audience["aud"] = json!("sowah");
+        let for_audience = mint(Algorithm::HS256, &for_audience);
 
         for (verifier, token) in [
             (&other_issuer, token),
@@ -443,6 +447,7 @@ mod tests {
             (&key, unsigned.as_str()),
             (&key, hs384.as_str()),
             (&key, hs512.as_str()),
+            (&key, for_audience.as_str()),
             (&key, "not-a-token"),
             (&key, ""),
         ] {
