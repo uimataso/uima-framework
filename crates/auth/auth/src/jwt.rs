@@ -46,8 +46,8 @@ impl AccessTokenKey {
         validation.validate_exp = false;
 
         Self {
-            encoding: EncodingKey::from_secret(key).expect("a AccessTokenSecret is never empty"),
-            decoding: DecodingKey::from_secret(key).expect("a AccessTokenSecret is never empty"),
+            encoding: EncodingKey::from_secret(key).expect("an AccessTokenSecret is never empty"),
+            decoding: DecodingKey::from_secret(key).expect("an AccessTokenSecret is never empty"),
             validation,
             issuer,
             ttl: ttl.get(),
@@ -58,8 +58,8 @@ impl AccessTokenKey {
     /// the second.
     ///
     /// Fails when `subject` is empty, or `payload` doesn't serialize to a JSON object or has a field
-    /// named as a registered claim, such as `aud`, which `verify` would take as the claim and doesn't
-    /// check.
+    /// named as a registered claim, which `verify` would take as the claim, such as an `nbf` it
+    /// doesn't check or an `aud` it refuses.
     ///
     /// # Panics
     ///
