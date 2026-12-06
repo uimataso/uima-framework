@@ -1,4 +1,4 @@
-//! [`Jwt`], the access tokens a service signs and verifies.
+//! [`AccessTokenKey`], which signs and verifies a service's access tokens.
 
 use std::fmt;
 use std::time::Duration;
@@ -25,7 +25,7 @@ const REGISTERED_CLAIMS: [&str; 7] = ["iss", "sub", "aud", "exp", "nbf", "iat", 
 /// password reset, signs them with another secret, or gives each payload a required field that
 /// tells them apart.
 #[derive(Clone)]
-pub struct Jwt {
+pub struct AccessTokenKey {
     encoding: EncodingKey,
     decoding: DecodingKey,
     validation: Validation,
@@ -33,10 +33,10 @@ pub struct Jwt {
     ttl: Duration,
 }
 
-impl Jwt {
-    /// Tokens signed with `secret`, naming `issuer` as the service that issued them, each lasting
-    /// `ttl`.
-    pub fn new(secret: JwtSecret, issuer: impl Into<String>, ttl: AccessTtl) -> Self {
+impl AccessTokenKey {
+    /// The key for tokens signed with `secret`, naming `issuer` as the service that issued them,
+    /// each lasting `ttl`.
+    pub fn new(secret: AccessTokenSecret, issuer: impl Into<String>, ttl: AccessTtl) -> Self {
         let issuer = issuer.into();
         let key = secret.expose().as_bytes();
 
@@ -46,8 +46,8 @@ impl Jwt {
         validation.validate_exp = false;
 
         Self {
-            encoding: EncodingKey::from_secret(key).expect("a JwtSecret is never empty"),
-            decoding: DecodingKey::from_secret(key).expect("a JwtSecret is never empty"),
+            encoding: EncodingKey::from_secret(key).expect("a AccessTokenSecret is never empty"),
+            decoding: DecodingKey::from_secret(key).expect("a AccessTokenSecret is never empty"),
             validation,
             issuer,
             ttl: ttl.get(),
@@ -69,7 +69,7 @@ impl Jwt {
         subject: &str,
         payload: &P,
         now: Timestamp,
-    ) -> Result<SignedJwt, SignError> {
+    ) -> Result<IssuedToken, SignError> {
         if subject.is_empty() {
             return Err(SignError::EmptySubject);
         }
@@ -97,7 +97,7 @@ impl Jwt {
         let token = jsonwebtoken::encode(&Header::new(Algorithm::HS256), &claims, &self.encoding)
             .expect("HS256 signs any JSON object");
 
-        Ok(SignedJwt {
+        Ok(IssuedToken {
             token: Secret::new(token),
             expires_at: claims.exp,
         })
@@ -135,9 +135,9 @@ impl Jwt {
 }
 
 /// Only the issuer and lifetime, since the keys sign tokens.
-impl fmt::Debug for Jwt {
+impl fmt::Debug for AccessTokenKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Jwt")
+        f.debug_struct("AccessTokenKey")
             .field("issuer", &self.issuer)
             .field("ttl", &self.ttl)
             .finish_non_exhaustive()
@@ -177,21 +177,21 @@ uima_core::duration!(
 uima_core::secret!(
     /// The key a service signs its tokens with, 32 to 1024 visible ASCII characters, such as
     /// `openssl rand -base64 48` gives, with the whitespace around them trimmed.
-    pub JwtSecret,
+    pub AccessTokenSecret,
     len = 32..=1024,
     chars = |c| c.is_ascii_graphic(),
 );
 
-/// A token [`Jwt::sign`] signed.
+/// A token [`AccessTokenKey::sign`] issued.
 #[derive(Debug)]
-pub struct SignedJwt {
+pub struct IssuedToken {
     /// The token, for the user to send back.
     pub token: Secret<String>,
     /// When it expires, to the second.
     pub expires_at: Timestamp,
 }
 
-/// What a token [`Jwt::verify`] verified holds.
+/// What a token [`AccessTokenKey::verify`] verified holds.
 #[derive(Debug)]
 pub struct Claims<P> {
     /// Its `sub`, such as the user's id.
@@ -204,7 +204,7 @@ pub struct Claims<P> {
     pub expires_at: Timestamp,
 }
 
-/// Why [`Jwt::sign`] couldn't sign a payload.
+/// Why [`AccessTokenKey::sign`] couldn't sign a payload.
 #[derive(Debug, thiserror::Error)]
 pub enum SignError {
     #[error("the subject is empty")]
@@ -218,7 +218,7 @@ pub enum SignError {
     RegisteredClaim(&'static str),
 }
 
-/// Why [`Jwt::verify`] refused a token.
+/// Why [`AccessTokenKey::verify`] refused a token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum VerifyError {
     /// This service didn't sign it, it isn't a JWT, or its payload isn't the one expected.
@@ -275,8 +275,8 @@ mod tests {
         role: String,
     }
 
-    fn jwt() -> Jwt {
-        Jwt::new(JwtSecret::new(SECRET).unwrap(), "sowah", TTL)
+    fn key() -> AccessTokenKey {
+        AccessTokenKey::new(AccessTokenSecret::new(SECRET).unwrap(), "sowah", TTL)
     }
 
     fn member() -> Access {
@@ -296,30 +296,30 @@ mod tests {
         jsonwebtoken::encode(&Header::new(algorithm), claims, &key).unwrap()
     }
 
-    /// The claims `jwt().sign("user-7", &member(), now())` gives.
+    /// The claims `key().sign("user-7", &member(), now())` gives.
     fn claims() -> Value {
         json!({ "iss": "sowah", "sub": "user-7", "iat": NOW, "exp": NOW + 3600, "role": "member" })
     }
 
     #[test]
     fn a_secret_is_long_visible_ascii() {
-        check!(JwtSecret::new(SECRET).is_ok());
-        check!(JwtSecret::new(&SECRET[..32]).is_ok());
-        check!(JwtSecret::new("a".repeat(1024)).is_ok());
+        check!(AccessTokenSecret::new(SECRET).is_ok());
+        check!(AccessTokenSecret::new(&SECRET[..32]).is_ok());
+        check!(AccessTokenSecret::new("a".repeat(1024)).is_ok());
 
-        let short = JwtSecret::new(&SECRET[..31]).unwrap_err();
-        check!(short.to_string() == "JwtSecret must have at least 32 characters");
-        let long = JwtSecret::new("a".repeat(1025)).unwrap_err();
-        check!(long.to_string() == "JwtSecret must have at most 1024 characters");
+        let short = AccessTokenSecret::new(&SECRET[..31]).unwrap_err();
+        check!(short.to_string() == "AccessTokenSecret must have at least 32 characters");
+        let long = AccessTokenSecret::new("a".repeat(1025)).unwrap_err();
+        check!(long.to_string() == "AccessTokenSecret must have at most 1024 characters");
         for secret in [
             format!("a b{SECRET}"),
             format!("{SECRET}é"),
             format!("{SECRET}\t-"),
         ] {
-            let error = JwtSecret::new(&secret).unwrap_err();
-            check!(error.to_string() == "JwtSecret has a character that isn't allowed");
+            let error = AccessTokenSecret::new(&secret).unwrap_err();
+            check!(error.to_string() == "AccessTokenSecret has a character that isn't allowed");
         }
-        let padded = JwtSecret::new(format!(" {SECRET}\n")).unwrap();
+        let padded = AccessTokenSecret::new(format!(" {SECRET}\n")).unwrap();
         check!(padded.expose() == SECRET);
     }
 
@@ -335,26 +335,26 @@ mod tests {
 
     #[test]
     fn a_signed_token_verifies_with_its_claims() {
-        let jwt = jwt();
+        let key = key();
 
-        let signed = jwt.sign("user-7", &member(), now()).unwrap();
-        let claims = jwt
-            .verify::<Access>(signed.token.expose(), now() + Duration::from_secs(60))
+        let issued = key.sign("user-7", &member(), now()).unwrap();
+        let claims = key
+            .verify::<Access>(issued.token.expose(), now() + Duration::from_secs(60))
             .unwrap();
 
         check!(claims.subject == "user-7");
         check!(claims.payload == member());
         check!(claims.issued_at == Timestamp::from_second(NOW).unwrap());
         check!(claims.expires_at == claims.issued_at + TTL.get());
-        check!(signed.expires_at == claims.expires_at);
+        check!(issued.expires_at == claims.expires_at);
     }
 
     /// The payload's fields sit beside the registered claims, as in any JWT.
     #[test]
     fn a_token_holds_its_payload_beside_the_registered_claims() {
-        let signed = jwt().sign("user-7", &member(), now()).unwrap();
+        let issued = key().sign("user-7", &member(), now()).unwrap();
 
-        let token = signed.token.expose().as_str();
+        let token = issued.token.expose().as_str();
         let body: Value = jsonwebtoken::dangerous::insecure_decode_claims(token).unwrap();
         check!(body == claims());
     }
@@ -363,31 +363,31 @@ mod tests {
     /// signed again.
     #[test]
     fn a_map_payload_holds_only_the_service_s_fields() {
-        let jwt = jwt();
-        let signed = jwt.sign("user-7", &member(), now()).unwrap();
+        let key = key();
+        let issued = key.sign("user-7", &member(), now()).unwrap();
 
-        let claims = jwt
-            .verify::<Map<String, Value>>(signed.token.expose(), now())
+        let claims = key
+            .verify::<Map<String, Value>>(issued.token.expose(), now())
             .unwrap();
 
         check!(Value::Object(claims.payload.clone()) == json!({ "role": "member" }));
-        check!(jwt.sign("user-7", &claims.payload, now()).is_ok());
+        check!(key.sign("user-7", &claims.payload, now()).is_ok());
     }
 
     #[test]
     fn a_token_expires_after_its_ttl() {
-        let jwt = jwt();
-        let signed = jwt.sign("user-7", &member(), now()).unwrap();
-        let token = signed.token.expose().as_str();
-        let expires_at = signed.expires_at;
+        let key = key();
+        let issued = key.sign("user-7", &member(), now()).unwrap();
+        let token = issued.token.expose().as_str();
+        let expires_at = issued.expires_at;
 
         let last = expires_at - Duration::from_micros(1);
-        check!(jwt.verify::<Access>(token, last).is_ok());
-        let error = jwt.verify::<Access>(token, expires_at).unwrap_err();
+        check!(key.verify::<Access>(token, last).is_ok());
+        let error = key.verify::<Access>(token, expires_at).unwrap_err();
         check!(error == VerifyError::Expired);
         check!(error.to_string() == "the token has expired");
         let later = expires_at + Duration::from_secs(30 * 24 * 60 * 60);
-        assert!(let Err(VerifyError::Expired) = jwt.verify::<Access>(token, later));
+        assert!(let Err(VerifyError::Expired) = key.verify::<Access>(token, later));
     }
 
     /// A ttl that isn't whole seconds still gives a token's times to the second, rounded down.
@@ -395,33 +395,38 @@ mod tests {
     fn a_token_s_times_are_whole_seconds() {
         check!(now().subsec_nanosecond() != 0);
         let ttl = AccessTtl::new(Duration::from_millis(1600)).unwrap();
-        let jwt = Jwt::new(JwtSecret::new(SECRET).unwrap(), "sowah", ttl);
+        let key = AccessTokenKey::new(AccessTokenSecret::new(SECRET).unwrap(), "sowah", ttl);
 
-        let signed = jwt.sign("user-7", &member(), now()).unwrap();
-        let claims = jwt.verify::<Access>(signed.token.expose(), now()).unwrap();
+        let issued = key.sign("user-7", &member(), now()).unwrap();
+        let claims = key.verify::<Access>(issued.token.expose(), now()).unwrap();
 
         check!(claims.issued_at == Timestamp::from_second(NOW).unwrap());
-        check!(signed.expires_at == Timestamp::from_second(NOW + 2).unwrap());
-        check!(claims.expires_at == signed.expires_at);
+        check!(issued.expires_at == Timestamp::from_second(NOW + 2).unwrap());
+        check!(claims.expires_at == issued.expires_at);
 
         // Rounded down before 1970 too, so a token isn't issued after its `now`.
         let before_1970 = Timestamp::from_millisecond(-1500).unwrap();
-        let signed = jwt.sign("user-7", &member(), before_1970).unwrap();
-        let claims = jwt
-            .verify::<Access>(signed.token.expose(), before_1970)
+        let issued = key.sign("user-7", &member(), before_1970).unwrap();
+        let claims = key
+            .verify::<Access>(issued.token.expose(), before_1970)
             .unwrap();
 
         check!(claims.issued_at == Timestamp::from_second(-2).unwrap());
-        check!(signed.expires_at == Timestamp::from_second(0).unwrap());
+        check!(issued.expires_at == Timestamp::from_second(0).unwrap());
     }
 
     #[test]
     fn a_token_from_elsewhere_is_invalid() {
-        let jwt = jwt();
-        let other_issuer = Jwt::new(JwtSecret::new(SECRET).unwrap(), "nova-el", TTL);
-        let other_key = Jwt::new(JwtSecret::new(SECRET.to_uppercase()).unwrap(), "sowah", TTL);
-        let signed = jwt.sign("user-7", &member(), now()).unwrap();
-        let token = signed.token.expose().as_str();
+        let key = key();
+        let other_issuer =
+            AccessTokenKey::new(AccessTokenSecret::new(SECRET).unwrap(), "nova-el", TTL);
+        let other_key = AccessTokenKey::new(
+            AccessTokenSecret::new(SECRET.to_uppercase()).unwrap(),
+            "sowah",
+            TTL,
+        );
+        let issued = key.sign("user-7", &member(), now()).unwrap();
+        let token = issued.token.expose().as_str();
         let (head, _) = token.rsplit_once('.').unwrap();
         let forged = format!("{head}.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
         let (_, rest) = token.split_once('.').unwrap();
@@ -434,19 +439,19 @@ mod tests {
         for (verifier, token) in [
             (&other_issuer, token),
             (&other_key, token),
-            (&jwt, forged.as_str()),
-            (&jwt, unsigned.as_str()),
-            (&jwt, hs384.as_str()),
-            (&jwt, hs512.as_str()),
-            (&jwt, "not-a-token"),
-            (&jwt, ""),
+            (&key, forged.as_str()),
+            (&key, unsigned.as_str()),
+            (&key, hs384.as_str()),
+            (&key, hs512.as_str()),
+            (&key, "not-a-token"),
+            (&key, ""),
         ] {
             let result = verifier.verify::<Access>(token, now());
             check!(let Err(VerifyError::Invalid) = result, "{token}");
         }
         check!(VerifyError::Invalid.to_string() == "the token is invalid");
         // Expired as well as signed elsewhere is still invalid, not expired.
-        let late = signed.expires_at + Duration::from_secs(1);
+        let late = issued.expires_at + Duration::from_secs(1);
         check!(let Err(VerifyError::Invalid) = other_key.verify::<Access>(token, late));
     }
 
@@ -454,27 +459,27 @@ mod tests {
     /// the service's name alone, is invalid.
     #[test]
     fn a_token_without_its_registered_claims_is_invalid() {
-        let jwt = jwt();
+        let key = key();
         check!(
-            jwt.verify::<Access>(&mint(Algorithm::HS256, &claims()), now())
+            key.verify::<Access>(&mint(Algorithm::HS256, &claims()), now())
                 .is_ok()
         );
 
         for name in ["iss", "sub", "iat", "exp"] {
             let mut claims = claims();
             claims.as_object_mut().unwrap().remove(name);
-            let result = jwt.verify::<Access>(&mint(Algorithm::HS256, &claims), now());
+            let result = key.verify::<Access>(&mint(Algorithm::HS256, &claims), now());
             check!(let Err(VerifyError::Invalid) = result, "without {name}");
         }
         for name in ["iat", "exp"] {
             let mut claims = claims();
             claims[name] = json!(i64::MAX);
-            let result = jwt.verify::<Access>(&mint(Algorithm::HS256, &claims), now());
+            let result = key.verify::<Access>(&mint(Algorithm::HS256, &claims), now());
             check!(let Err(VerifyError::Invalid) = result, "{name} out of range");
         }
         let mut claims = claims();
         claims["iss"] = json!(["nova-el", "sowah"]);
-        let result = jwt.verify::<Access>(&mint(Algorithm::HS256, &claims), now());
+        let result = key.verify::<Access>(&mint(Algorithm::HS256, &claims), now());
         check!(let Err(VerifyError::Invalid) = result);
     }
 
@@ -485,10 +490,10 @@ mod tests {
             #[expect(dead_code, reason = "only deserialized")]
             badge: u32,
         }
-        let jwt = jwt();
-        let signed = jwt.sign("user-7", &member(), now()).unwrap();
+        let key = key();
+        let issued = key.sign("user-7", &member(), now()).unwrap();
 
-        let result = jwt.verify::<Staff>(signed.token.expose(), now());
+        let result = key.verify::<Staff>(issued.token.expose(), now());
 
         check!(let Err(VerifyError::Invalid) = result);
     }
@@ -499,32 +504,32 @@ mod tests {
         struct Sneaky {
             exp: u64,
         }
-        let jwt = jwt();
+        let key = key();
 
         for name in ["iss", "sub", "aud", "exp", "nbf", "iat", "jti"] {
             let payload = json!({ name: 1 });
-            let error = jwt.sign("user-7", &payload, now()).unwrap_err();
+            let error = key.sign("user-7", &payload, now()).unwrap_err();
             check!(error.to_string() == format!("the payload has the registered claim `{name}`"));
         }
-        let error = jwt.sign("user-7", &Sneaky { exp: 1 }, now()).unwrap_err();
+        let error = key.sign("user-7", &Sneaky { exp: 1 }, now()).unwrap_err();
         check!(let SignError::RegisteredClaim("exp") = error);
-        let error = jwt.sign("user-7", &7, now()).unwrap_err();
+        let error = key.sign("user-7", &7, now()).unwrap_err();
         check!(error.to_string() == "the payload isn't a JSON object");
         let unserializable = HashMap::from([((1, 2), 3)]);
-        let error = jwt.sign("user-7", &unserializable, now()).unwrap_err();
+        let error = key.sign("user-7", &unserializable, now()).unwrap_err();
         check!(error.to_string() == "failed to serialize the payload");
         check!(std::error::Error::source(&error).is_some());
         check!(let SignError::Payload(_) = error);
-        let error = jwt.sign("", &member(), now()).unwrap_err();
+        let error = key.sign("", &member(), now()).unwrap_err();
         check!(error.to_string() == "the subject is empty");
-        check!(jwt.sign("user-7", &json!({}), now()).is_ok());
+        check!(key.sign("user-7", &json!({}), now()).is_ok());
     }
 
     #[test]
     fn the_key_and_token_stay_out_of_debug() {
-        let signed = jwt().sign("user-7", &member(), now()).unwrap();
+        let issued = key().sign("user-7", &member(), now()).unwrap();
 
-        check!(format!("{:?}", jwt()) == r#"Jwt { issuer: "sowah", ttl: 3600s, .. }"#);
-        check!(!format!("{signed:?}").contains(signed.token.expose().as_str()));
+        check!(format!("{:?}", key()) == r#"AccessTokenKey { issuer: "sowah", ttl: 3600s, .. }"#);
+        check!(!format!("{issued:?}").contains(issued.token.expose().as_str()));
     }
 }
