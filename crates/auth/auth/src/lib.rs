@@ -1,4 +1,5 @@
-//! Signs and verifies the access tokens a service issues to its users.
+//! Authenticates a service's users, with the access tokens it issues them and the passwords they
+//! sign in with.
 //!
 //! # Examples
 //!
@@ -29,5 +30,10 @@
 //! }
 //! # check(SystemClock.now()).unwrap();
 //! ```
+//!
+//! # Features
+//!
+//! - `testing`: adds `password::testing`.
 
 pub mod jwt;
+pub mod password;
