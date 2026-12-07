@@ -7,7 +7,7 @@
 //! user signs in with against it:
 //!
 //! ```
-//! use uima_auth::password::{Password, PasswordHash, PasswordHasher};
+//! use uima_auth::password::{HashedPassword, Password, PasswordHasher, Verified};
 //!
 //! # #[tokio::main(flavor = "current_thread")]
 //! # async fn main() {
@@ -16,10 +16,10 @@
 //! let stored = hash.expose().to_owned();
 //!
 //! // Later, with the hash read back, or `None` when no user has that email.
-//! let hash = PasswordHash::new(stored).unwrap();
+//! let hash = HashedPassword::new(stored).unwrap();
 //! let typed = Password::new("correct horse").unwrap();
-//! assert!(hasher.verify(&typed, Some(&hash)).await);
-//! assert!(!hasher.verify(&typed, None).await);
+//! assert_eq!(hasher.verify(&typed, Some(&hash)).await, Verified::Match);
+//! assert_eq!(hasher.verify(&typed, None).await, Verified::Mismatch);
 //! # }
 //! ```
 
@@ -27,12 +27,11 @@ use std::fmt;
 use std::num::NonZero;
 use std::sync::Arc;
 
-use argon2::password_hash::rand_core::OsRng;
-use argon2::password_hash::{self, SaltString};
+use argon2::password_hash::phc;
 use argon2::{Algorithm, Argon2, Params, PasswordHasher as _, PasswordVerifier as _, Version};
 use tokio::sync::Semaphore;
 
-/// The most memory, in KiB, passes and lanes a [`PasswordHash`] may ask for, so a foreign or
+/// The most memory, in KiB, passes and lanes a [`HashedPassword`] may ask for, so a foreign or
 /// tampered one can't make [`PasswordHasher::verify`] take gigabytes or hours.
 const MAX_M_COST: u32 = 64 * 1024;
 const MAX_T_COST: u32 = 16;
@@ -59,15 +58,14 @@ impl PasswordHasher {
     }
 
     /// The hash of `password`, with a new random salt.
-    pub async fn hash(&self, password: &Password) -> PasswordHash {
+    pub async fn hash(&self, password: &Password) -> HashedPassword {
         let password = password.clone();
 
         self.blocking(move |argon| {
-            let salt = SaltString::generate(&mut OsRng);
-            let hash = argon
-                .hash_password(password.expose().as_bytes(), &salt)
-                .expect("Argon2 hashes a password of up to 1024 characters");
-            PasswordHash(hash.to_string())
+            let hash = argon.hash_password(password.expose().as_bytes()).expect(
+                "the OS gives a salt, and Argon2 hashes a password of up to 1024 characters",
+            );
+            HashedPassword(hash.to_string())
         })
         .await
     }
@@ -76,29 +74,31 @@ impl PasswordHasher {
     /// holds, so a hash from earlier parameters still verifies.
     ///
     /// With no hash, such as for an email no user has, it checks `password` against a hash of its
-    /// own and returns `false`, taking as long as a wrong password against a hash at the hasher's
-    /// parameters, so the time doesn't tell a caller whether the user exists.
-    pub async fn verify(&self, password: &Password, hash: Option<&PasswordHash>) -> bool {
+    /// own and returns [`Verified::Mismatch`], taking as long as a wrong password against a hash at
+    /// the hasher's parameters, so the time doesn't tell a caller whether the user exists.
+    pub async fn verify(&self, password: &Password, hash: Option<&HashedPassword>) -> Verified {
         let password = password.clone();
         let found = hash.is_some();
         let hash = hash.unwrap_or(&self.inner.missing).clone();
 
         let matches = self
             .blocking(move |argon| {
-                let hash =
-                    password_hash::PasswordHash::new(hash.expose()).expect("it parsed in new");
                 argon
-                    .verify_password(password.expose().as_bytes(), &hash)
+                    .verify_password(password.expose().as_bytes(), hash.expose())
                     .is_ok()
             })
             .await;
-        found && matches
+        if found && matches {
+            Verified::Match
+        } else {
+            Verified::Mismatch
+        }
     }
 
     fn with(params: Params, at_once: usize) -> Self {
         // A hash of no password at the hasher's parameters, so checking against it takes as long
         // as checking against a user's.
-        let missing = PasswordHash::new(format!(
+        let missing = HashedPassword::new(format!(
             "$argon2id$v=19$m={},t={},p={}$c2FsdHNhbHRzYWx0${}",
             params.m_cost(),
             params.t_cost(),
@@ -154,6 +154,16 @@ impl fmt::Debug for PasswordHasher {
     }
 }
 
+/// Whether a password is the one a hash was made from.
+#[must_use = "a sign-in must check whether the password matched"]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verified {
+    /// The password is the one the hash was made from.
+    Match,
+    /// It isn't, or there was no hash.
+    Mismatch,
+}
+
 uima_core::secret!(
     /// A password as the user typed it, 1 to 1024 characters of any kind, whitespace included.
     ///
@@ -172,30 +182,28 @@ uima_core::secret!(
     /// It is one [`PasswordHasher::verify`] can check: at most 512 visible ASCII characters, with
     /// its version, a salt of at least 8 bytes, no key id, and at most 64 MiB of memory, 16 passes
     /// and 16 lanes.
-    pub PasswordHash,
+    pub HashedPassword,
     len = 1..=512,
     chars = |c| c.is_ascii_graphic(),
     trim = false,
-    rule: PasswordHashErrorKind = check_phc,
+    rule: HashedPasswordErrorKind = check_phc,
 );
 
-/// What can be wrong with a [`PasswordHash`].
+/// What can be wrong with a [`HashedPassword`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PasswordHashErrorKind {
-    /// Not a PHC string, or one missing its version, salt or hash, with a salt or parameters
-    /// Argon2 doesn't take, or with a key id, which needs a secret the hasher doesn't have.
+pub enum HashedPasswordErrorKind {
+    /// Not an Argon2 PHC string, such as bcrypt's, or one missing its version, salt or hash, with
+    /// a salt or parameters Argon2 doesn't take, or with a key id, which needs a secret the hasher
+    /// doesn't have.
     Malformed,
-    /// A PHC string of another algorithm, such as bcrypt.
-    NotArgon2,
     /// It asks for more memory, passes or lanes than a hash may.
     TooCostly,
 }
 
-impl fmt::Display for PasswordHashErrorKind {
+impl fmt::Display for HashedPasswordErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Malformed => f.write_str("isn't a well-formed Argon2 PHC string"),
-            Self::NotArgon2 => f.write_str("is a hash of another algorithm than Argon2"),
             Self::TooCostly => write!(
                 f,
                 "asks for more than {} MiB of memory, {MAX_T_COST} passes or {MAX_P_COST} lanes",
@@ -215,7 +223,7 @@ pub mod testing {
     /// outside tests.
     ///
     /// ```
-    /// use uima_auth::password::Password;
+    /// use uima_auth::password::{Password, Verified};
     /// use uima_auth::password::testing::fast_hasher;
     ///
     /// # #[tokio::main(flavor = "current_thread")]
@@ -223,7 +231,7 @@ pub mod testing {
     /// let hasher = fast_hasher();
     /// let password = Password::new("correct horse").unwrap();
     /// let hash = hasher.hash(&password).await;
-    /// assert!(hasher.verify(&password, Some(&hash)).await);
+    /// assert_eq!(hasher.verify(&password, Some(&hash)).await, Verified::Match);
     /// # }
     /// ```
     pub fn fast_hasher() -> PasswordHasher {
@@ -235,34 +243,21 @@ pub mod testing {
 struct Inner {
     argon: Argon2<'static>,
     /// A hash at `argon`'s parameters, for `verify` to check against when there is no hash.
-    missing: PasswordHash,
+    missing: HashedPassword,
     /// A permit for each hash that may run at once.
     at_once: Arc<Semaphore>,
 }
 
 /// Whether `phc` is an Argon2 PHC string `verify` can check, within the most a hash may cost.
-fn check_phc(phc: &str) -> Result<(), PasswordHashErrorKind> {
-    use PasswordHashErrorKind::{Malformed, NotArgon2, TooCostly};
+fn check_phc(phc: &str) -> Result<(), HashedPasswordErrorKind> {
+    use HashedPasswordErrorKind::{Malformed, TooCostly};
 
-    match phc
-        .strip_prefix('$')
-        .and_then(|rest| rest.split('$').next())
-    {
-        None | Some("") => return Err(Malformed),
-        Some(algorithm) if Algorithm::new(algorithm).is_err() => return Err(NotArgon2),
-        Some(_) => {}
-    }
-
-    let parsed = password_hash::PasswordHash::new(phc).map_err(|_| Malformed)?;
+    // Parsing also takes only a salt of 8 to 48 bytes, as Argon2 does.
+    let parsed = phc::PasswordHash::new(phc).map_err(|_| Malformed)?;
+    Algorithm::new(parsed.algorithm).map_err(|_| Malformed)?;
     let version = parsed.version.ok_or(Malformed)?;
     Version::try_from(version).map_err(|_| Malformed)?;
-    let (Some(salt), Some(_)) = (parsed.salt, parsed.hash) else {
-        return Err(Malformed);
-    };
-    // A PHC salt is at most 64 base64 characters, 48 bytes.
-    let mut salt_bytes = [0; 64];
-    let salt = salt.decode_b64(&mut salt_bytes).map_err(|_| Malformed)?;
-    if salt.len() < argon2::MIN_SALT_LEN {
+    if parsed.salt.is_none() || parsed.hash.is_none() {
         return Err(Malformed);
     }
 
@@ -296,8 +291,8 @@ mod tests {
         Password::new(text).unwrap()
     }
 
-    fn kind(phc: &str) -> SecretErrorKind<PasswordHashErrorKind> {
-        *PasswordHash::new(phc).unwrap_err().kind()
+    fn kind(phc: &str) -> SecretErrorKind<HashedPasswordErrorKind> {
+        *HashedPassword::new(phc).unwrap_err().kind()
     }
 
     #[test]
@@ -318,7 +313,7 @@ mod tests {
         let hasher = fast_hasher();
         let hash = hasher.hash(&password("correct horse")).await;
 
-        check!(hasher.verify(&password("correct horse"), Some(&hash)).await);
+        check!(hasher.verify(&password("correct horse"), Some(&hash)).await == Verified::Match);
         for wrong in [
             "correct hors",
             "Correct horse",
@@ -326,10 +321,8 @@ mod tests {
             " correct horse",
             "x",
         ] {
-            check!(
-                !hasher.verify(&password(wrong), Some(&hash)).await,
-                "{wrong:?}"
-            );
+            let verified = hasher.verify(&password(wrong), Some(&hash)).await;
+            check!(verified == Verified::Mismatch, "{wrong:?}");
         }
     }
 
@@ -340,11 +333,10 @@ mod tests {
         let second = hasher.hash(&password("correct horse")).await;
 
         check!(first.expose() != second.expose());
-        check!(
-            hasher
-                .verify(&password("correct horse"), Some(&second))
-                .await
-        );
+        let verified = hasher
+            .verify(&password("correct horse"), Some(&second))
+            .await;
+        check!(verified == Verified::Match);
     }
 
     #[tokio::test]
@@ -356,7 +348,7 @@ mod tests {
         check!(params.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
         // 32 bytes, in unpadded base64.
         check!(output.len() == 43);
-        check!(hasher.verify(&password("correct horse"), Some(&hash)).await);
+        check!(hasher.verify(&password("correct horse"), Some(&hash)).await == Verified::Match);
         check!(format!("{hasher:?}") == "PasswordHasher { m: 19456, t: 2, p: 1 }");
         check!(format!("{:?}", PasswordHasher::default()) == format!("{hasher:?}"));
         let cpus = std::thread::available_parallelism().unwrap().get();
@@ -375,34 +367,30 @@ mod tests {
 
         let hasher = fast_hasher();
         for phc in [NOVA_EL, argon2i, argon2d] {
-            let hash = PasswordHash::new(phc).unwrap();
-            check!(
-                hasher.verify(&password("correct horse"), Some(&hash)).await,
-                "{phc}"
-            );
-            check!(
-                !hasher.verify(&password("wrong horse"), Some(&hash)).await,
-                "{phc}"
-            );
+            let hash = HashedPassword::new(phc).unwrap();
+            let right = hasher.verify(&password("correct horse"), Some(&hash)).await;
+            check!(right == Verified::Match, "{phc}");
+            let wrong = hasher.verify(&password("wrong horse"), Some(&hash)).await;
+            check!(wrong == Verified::Mismatch, "{phc}");
         }
     }
 
     /// `new` takes only a hash `verify` can check, at a cost a hash may have.
     #[test]
-    fn a_password_hash_is_an_argon2_phc_string() {
-        check!(PasswordHash::new(NOVA_EL).unwrap().expose() == NOVA_EL);
-        check!(PasswordHash::new(NOVA_EL).unwrap().into_string() == NOVA_EL);
+    fn a_hashed_password_is_an_argon2_phc_string() {
+        check!(HashedPassword::new(NOVA_EL).unwrap().expose() == NOVA_EL);
+        check!(HashedPassword::new(NOVA_EL).unwrap().into_string() == NOVA_EL);
         let output = "$sDq4SJydHwxWnLTlXqq5ZzNDfmXrJUlaeTohxQaFrio";
         let at = |params: &str| format!("$argon2id$v=19${params}$c2FsdHNhbHRzYWx0{output}");
-        check!(PasswordHash::new(at("m=65536,t=16,p=16")).is_ok());
+        check!(HashedPassword::new(at("m=65536,t=16,p=16")).is_ok());
         // An 8-byte salt, and the longest salt and output, 48 and 64 bytes.
-        check!(PasswordHash::new(NOVA_EL.replace("c2FsdHNhbHRzYWx0", "c2FsdHNhbHQ")).is_ok());
+        check!(HashedPassword::new(NOVA_EL.replace("c2FsdHNhbHRzYWx0", "c2FsdHNhbHQ")).is_ok());
         let longest = format!(
             "$argon2id$v=19$m=19456,t=2,p=1${}${}",
             "A".repeat(64),
             "A".repeat(86)
         );
-        check!(PasswordHash::new(longest).is_ok());
+        check!(HashedPassword::new(longest).is_ok());
 
         for malformed in [
             "x".to_owned(),
@@ -421,39 +409,31 @@ mod tests {
             // A salt under 8 bytes, or not in base64.
             NOVA_EL.replace("c2FsdHNhbHRzYWx0", "c2FsdHNhbA"),
             NOVA_EL.replace("c2FsdHNhbHRzYWx0", "abc.defghijk"),
+            // Another algorithm's, even with Argon2's parameters.
+            NOVA_EL.replace("argon2id", "balloon"),
+            "$2b$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW".to_owned(),
+            "$pbkdf2-sha256$i=600000$c2FsdHNhbHRzYWx0$bDDYxVnvtFFAVqXDgw12f8Rel0ZUPVvJPNFyrKDCzMI"
+                .to_owned(),
         ] {
             let kind = kind(&malformed);
             check!(
-                kind == SecretErrorKind::Rule(PasswordHashErrorKind::Malformed),
+                kind == SecretErrorKind::Rule(HashedPasswordErrorKind::Malformed),
                 "{malformed:?}"
             );
         }
-        let other = PasswordHash::new("$x").unwrap_err();
-        check!(other.to_string() == "PasswordHash is a hash of another algorithm than Argon2");
         check!(kind(&format!(" {NOVA_EL}")) == SecretErrorKind::Char);
-        let malformed = PasswordHash::new("$").unwrap_err();
-        check!(malformed.to_string() == "PasswordHash isn't a well-formed Argon2 PHC string");
-
-        for other in [
-            "$2b$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW",
-            "$pbkdf2-sha256$i=600000$c2FsdHNhbHRzYWx0$bDDYxVnvtFFAVqXDgw12f8Rel0ZUPVvJPNFyrKDCzMI",
-        ] {
-            let kind = kind(other);
-            check!(
-                kind == SecretErrorKind::Rule(PasswordHashErrorKind::NotArgon2),
-                "{other:?}"
-            );
-        }
+        let malformed = HashedPassword::new("$").unwrap_err();
+        check!(malformed.to_string() == "HashedPassword isn't a well-formed Argon2 PHC string");
 
         for costly in ["m=65537,t=16,p=1", "m=65536,t=17,p=1", "m=65536,t=1,p=17"] {
             let kind = kind(&at(costly));
             check!(
-                kind == SecretErrorKind::Rule(PasswordHashErrorKind::TooCostly),
+                kind == SecretErrorKind::Rule(HashedPasswordErrorKind::TooCostly),
                 "{costly}"
             );
         }
-        let costly = PasswordHash::new(at("m=4294967295,t=1,p=1")).unwrap_err();
-        let message = "PasswordHash asks for more than 64 MiB of memory, 16 passes or 16 lanes";
+        let costly = HashedPassword::new(at("m=4294967295,t=1,p=1")).unwrap_err();
+        let message = "HashedPassword asks for more than 64 MiB of memory, 16 passes or 16 lanes";
         check!(costly.to_string() == message);
     }
 
@@ -463,10 +443,11 @@ mod tests {
         let hash = hasher.hash(&password("correct horse")).await;
 
         for typed in ["correct horse", "x"] {
-            check!(!hasher.verify(&password(typed), None).await);
+            check!(hasher.verify(&password(typed), None).await == Verified::Mismatch);
         }
         // The hash it checks against when there is none is at its own parameters.
-        let params = |hash: &PasswordHash| hash.expose().rsplitn(3, '$').nth(2).unwrap().to_owned();
+        let params =
+            |hash: &HashedPassword| hash.expose().rsplitn(3, '$').nth(2).unwrap().to_owned();
         check!(params(&hasher.inner.missing) == params(&hash));
     }
 
@@ -482,10 +463,10 @@ mod tests {
         let mut without = Duration::MAX;
         for _ in 0..5 {
             let start = Instant::now();
-            check!(!hasher.verify(&wrong, Some(&hash)).await);
+            check!(hasher.verify(&wrong, Some(&hash)).await == Verified::Mismatch);
             with_hash = with_hash.min(start.elapsed());
             let start = Instant::now();
-            check!(!hasher.verify(&wrong, None).await);
+            check!(hasher.verify(&wrong, None).await == Verified::Mismatch);
             without = without.min(start.elapsed());
         }
 
@@ -536,7 +517,7 @@ mod tests {
 
         drop(only_turn);
         let hash = hasher.hash(&typed).await;
-        check!(hasher.verify(&typed, Some(&hash)).await);
+        check!(hasher.verify(&typed, Some(&hash)).await == Verified::Match);
     }
 
     /// A hash keeps its turn until Argon2 finishes, even when its caller gives up on it, since the
@@ -554,7 +535,7 @@ mod tests {
         let waiting = tokio::time::timeout(Duration::from_millis(200), cheap_verify);
         assert!(let Err(_) = waiting.await);
 
-        check!(hasher.verify(&typed, Some(&cheap)).await);
+        check!(hasher.verify(&typed, Some(&cheap)).await == Verified::Match);
     }
 
     #[tokio::test]
@@ -563,8 +544,8 @@ mod tests {
         let hash = hasher.hash(&password("correct horse")).await;
 
         check!(format!("{:?}", password("correct horse")) == "Password(***)");
-        check!(format!("{hash:?}") == "PasswordHash(***)");
-        let error = PasswordHash::new("$argon2id$v=19$correct-horse").unwrap_err();
+        check!(format!("{hash:?}") == "HashedPassword(***)");
+        let error = HashedPassword::new("$argon2id$v=19$correct-horse").unwrap_err();
         assert!(!format!("{error:?}").contains("correct-horse"));
         assert!(!error.to_string().contains("correct-horse"));
         check!(format!("{hasher:?}") == "PasswordHasher { m: 8, t: 1, p: 1 }");
