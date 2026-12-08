@@ -360,7 +360,7 @@ mod tests {
     use uima_auth::refresh::{RefreshToken, contract};
     use uima_client_postgres_sqlx::testing::TestPostgres;
     use uima_core::UnitOfWork as _;
-    use uima_testing::check;
+    use uima_testing::{assert, check};
 
     use super::*;
 
@@ -371,13 +371,74 @@ mod tests {
         let postgres = TestPostgres::start_with_migrators(&[&app, migrator()]).await;
         contract::run_all(async || PostgresRefreshTokenStore::new(postgres.isolated().await)).await;
 
-        revoke_subject_and_purge_at_once_on_a_big_table_both_delete(&postgres).await;
+        // The purge would lock the families by when they end, and the revoke by where they lie.
+        revoke_subject_and_purge_at_once_on_a_big_table_both_delete(&postgres, [1, 3, 2, 4]).await;
+        // When they end is the order of their uids, so only the revoke would lock in another.
+        revoke_subject_and_purge_at_once_on_a_big_table_both_delete(&postgres, [3, 5, 1, 2]).await;
         an_add_waits_for_a_rotation_of_its_family_and_is_stale(&postgres).await;
+        a_rotation_waits_for_an_add_to_its_family_and_forgets_its_token(&postgres).await;
+        a_row_the_store_didn_t_write_fails_as_other(&postgres).await;
     }
 
-    async fn an_add_waits_for_a_rotation_of_its_family_and_is_stale(postgres: &TestPostgres) {
+    async fn a_rotation_waits_for_an_add_to_its_family_and_forgets_its_token(
+        postgres: &TestPostgres,
+    ) {
         let postgres = postgres.isolated().await;
         let store = PostgresRefreshTokenStore::new(postgres.clone());
+        let (uid, now) = created(&store).await;
+        let again = token(FamilyUid::from(Uuid::from_u128(3)));
+        // An add holding the family, whose token comes after the rotation started to wait.
+        let mut adding = postgres.pool().begin().await.unwrap();
+        sqlx::query("SELECT FROM uima_refresh_families WHERE uid = $1 FOR SHARE")
+            .bind(Uuid::from(uid))
+            .execute(&mut *adding)
+            .await
+            .unwrap();
+        let rotate = tokio::spawn({
+            let store = store.clone();
+            async move {
+                store
+                    .rotate(&Rotation {
+                        keep_from: 1,
+                        ..rotation(uid, now)
+                    })
+                    .await
+            }
+        });
+        waiting(&postgres, 1).await;
+        sqlx::query("INSERT INTO uima_refresh_tokens VALUES ($1, $2, 0)")
+            .bind(again.as_bytes().as_slice())
+            .bind(Uuid::from(uid))
+            .execute(&mut *adding)
+            .await
+            .unwrap();
+        adding.commit().await.unwrap();
+
+        check!(rotate.await.unwrap().unwrap() == Written::Done);
+        check!(store.find(&again).await.unwrap() == None);
+    }
+
+    async fn a_row_the_store_didn_t_write_fails_as_other(postgres: &TestPostgres) {
+        let postgres = postgres.isolated().await;
+        let store = PostgresRefreshTokenStore::new(postgres.clone());
+        let (uid, _) = created(&store).await;
+        for wrong in [
+            "UPDATE uima_refresh_families SET subject = ''",
+            "UPDATE uima_refresh_families SET subject = 'user-7', generation = 4294967296",
+            "UPDATE uima_refresh_families SET generation = 0;
+             UPDATE uima_refresh_tokens SET generation = -1",
+        ] {
+            sqlx::raw_sql(wrong).execute(postgres.pool()).await.unwrap();
+
+            let found = store.find(&token(uid)).await;
+
+            assert!(let Err(error) = found, "{wrong}");
+            check!(Failure::from(error).kind() == FailureKind::Other, "{wrong}");
+        }
+    }
+
+    /// A family kept in `store` at generation 0, and the time it was created at.
+    async fn created(store: &PostgresRefreshTokenStore) -> (FamilyUid, Timestamp) {
         let now = Timestamp::from_second(1_798_761_600).unwrap();
         let uid = FamilyUid::from(Uuid::from_u128(1));
         let family = NewFamily {
@@ -388,14 +449,26 @@ mod tests {
             expires_at: now + Duration::from_secs(60),
         };
         store.create(&family, &token(uid)).await.unwrap();
-        let rotation = Rotation {
+        (uid, now)
+    }
+
+    /// A move of the family `uid` from generation 0 at `now`.
+    fn rotation(uid: FamilyUid, now: Timestamp) -> Rotation {
+        Rotation {
             family: uid,
             from: 0,
             token: token(FamilyUid::from(Uuid::from_u128(2))),
             at: now,
             idle_expires_at: now + Duration::from_secs(60),
             keep_from: 0,
-        };
+        }
+    }
+
+    async fn an_add_waits_for_a_rotation_of_its_family_and_is_stale(postgres: &TestPostgres) {
+        let postgres = postgres.isolated().await;
+        let store = PostgresRefreshTokenStore::new(postgres.clone());
+        let (uid, now) = created(&store).await;
+        let rotation = rotation(uid, now);
         let rotating = postgres.begin().await.unwrap();
         assert!(
             query::lock_at(&mut *rotating.conn().await.unwrap(), uid, 0)
@@ -421,15 +494,17 @@ mod tests {
     /// On a table big enough that a purge goes by when each sign-in ends, while a subject's
     /// revoke goes by where its rows lie, the two meet on families of the subject, which each
     /// would lock in another order.
-    async fn revoke_subject_and_purge_at_once_on_a_big_table_both_delete(postgres: &TestPostgres) {
+    async fn revoke_subject_and_purge_at_once_on_a_big_table_both_delete(
+        postgres: &TestPostgres,
+        uids: [u128; 4],
+    ) {
         let postgres = postgres.isolated().await;
         let store = PostgresRefreshTokenStore::new(postgres.clone());
         let now = Timestamp::from_second(1_798_761_600).unwrap();
         let ago = |hours: u64| now - Duration::from_secs(hours * 60 * 60);
         let later = now + Duration::from_secs(60 * 60);
         // Kept in this order; the purge finds them by when they end: oldest, held, then old.
-        let [old, live, oldest, held] =
-            [1, 3, 2, 4].map(|uid| FamilyUid::from(Uuid::from_u128(uid)));
+        let [old, live, oldest, held] = uids.map(|uid| FamilyUid::from(Uuid::from_u128(uid)));
         for (uid, subject, idle_expires_at) in [
             (old, "user-7", ago(1)),
             (live, "user-7", later),
