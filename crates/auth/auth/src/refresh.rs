@@ -85,7 +85,9 @@ const ATTEMPTS: usize = 2;
 /// Issues, rotates and revokes a service's refresh tokens, keeping each sign-in in `S`, with the
 /// user it is for as a `T`, such as the user's id.
 ///
-/// Times come from the caller, never the system clock.
+/// Times come from the caller, never the system clock. A store holds the sign-ins of one kind of
+/// subject, as the text of a `T` tells nothing of its kind, so a service with users and admins
+/// keeps each in a store of its own.
 pub struct RefreshTokenIssuer<S, T> {
     store: S,
     idle: Duration,
@@ -135,6 +137,9 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
     }
 
     /// Trades `token` at `now` for the next token of its sign-in, and gives who signed in.
+    ///
+    /// Who signed in may have been disabled since; the service checks they still may sign in, or
+    /// revokes their sign-ins with [`revoke_subject`](Self::revoke_subject) when it disables them.
     ///
     /// Fails with [`Invalid`](RefreshError::Invalid) for a token unknown, revoked or expired,
     /// and with [`Reused`](RefreshError::Reused) for one spent before, other than the one spent
