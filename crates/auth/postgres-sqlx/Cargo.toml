@@ -25,9 +25,10 @@ sqlx = { workspace = true, features = [
 indoc = "2"
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
 uima-auth = { workspace = true, features = ["testing"] }
 uima-client-postgres-sqlx = { workspace = true, features = ["testing"] }
+uima-testing = { workspace = true }
 
 [lints]
 workspace = true

@@ -3950,6 +3950,7 @@ dependencies = [
  "uima-auth",
  "uima-client-postgres-sqlx",
  "uima-core",
+ "uima-testing",
  "uima-time",
 ]
 

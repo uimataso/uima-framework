@@ -26,7 +26,7 @@ use uima_auth::refresh::{
     Family, FamilyUid, Found, NewFamily, RefreshTokenStore, Rotation, Subject, TokenHash, Written,
 };
 use uima_client_postgres_sqlx::{PgContext as _, PostgresClient};
-use uima_core::{Failure, FailureKind, HasUnitOfWork as _, PortResult, UnitOfWork as _, Uuid};
+use uima_core::{Failure, FailureKind, HasUnitOfWork as _, PortResult, Uuid};
 use uima_time::jiff::Timestamp;
 
 /// The migrations that make the `uima_refresh_families` and `uima_refresh_tokens` tables,
@@ -72,7 +72,7 @@ impl RefreshTokenStore for PostgresRefreshTokenStore {
     async fn rotate(&self, rotation: &Rotation) -> PortResult<Written> {
         // Locks the family first, so the rotation's statement, which forgets tokens, starts after
         // an add to the family commits and sees its token.
-        let tx = self.postgres.begin().await?;
+        let tx = self.postgres.uow("rotate a sign-in").await?;
         if !query::lock_at(&mut *tx.conn().await?, rotation.family, rotation.from).await? {
             tx.rollback().await?;
             return Ok(Written::Stale);
@@ -107,6 +107,7 @@ impl RefreshTokenStore for PostgresRefreshTokenStore {
 mod query {
     use indoc::indoc;
     use sqlx::PgExecutor;
+    use sqlx::postgres::types::PgInterval;
 
     use super::*;
 
@@ -122,9 +123,9 @@ mod query {
                 (uid, subject, generation, rotated_at, idle_expires_at, expires_at)
               VALUES (
                 $1, $2, 0,
-                timestamptz 'epoch' + $3 * interval '1 microsecond',
-                timestamptz 'epoch' + $4 * interval '1 microsecond',
-                timestamptz 'epoch' + $5 * interval '1 microsecond'
+                timestamptz 'epoch' + $3,
+                timestamptz 'epoch' + $4,
+                timestamptz 'epoch' + $5
               )
               RETURNING uid
             )
@@ -133,9 +134,9 @@ mod query {
         "})
         .bind(Uuid::from(family.uid))
         .bind(family.subject.as_str())
-        .bind(micros(family.created_at))
-        .bind(micros(family.idle_expires_at))
-        .bind(micros(family.expires_at))
+        .bind(since_epoch(family.created_at))
+        .bind(since_epoch(family.idle_expires_at))
+        .bind(since_epoch(family.expires_at))
         .bind(token.as_bytes().as_slice())
         .execute(e)
         .await
@@ -208,8 +209,8 @@ mod query {
             WITH moved AS (
               UPDATE uima_refresh_families
               SET generation = generation + 1,
-                rotated_at = timestamptz 'epoch' + $2 * interval '1 microsecond',
-                idle_expires_at = timestamptz 'epoch' + $3 * interval '1 microsecond'
+                rotated_at = timestamptz 'epoch' + $2,
+                idle_expires_at = timestamptz 'epoch' + $3
               WHERE uid = $1
               RETURNING uid, generation
             ),
@@ -222,8 +223,8 @@ mod query {
             SELECT $5, uid, generation FROM moved
         "})
         .bind(Uuid::from(rotation.family))
-        .bind(micros(rotation.at))
-        .bind(micros(rotation.idle_expires_at))
+        .bind(since_epoch(rotation.at))
+        .bind(since_epoch(rotation.idle_expires_at))
         .bind(i64::from(rotation.keep_from))
         .bind(rotation.token.as_bytes().as_slice())
         .execute(e)
@@ -269,23 +270,41 @@ mod query {
     }
 
     /// Deletes each family of `subject` with its tokens, giving how many.
+    ///
+    /// Locks them in the order of their uids, as [`purge`] does, so the two don't deadlock on
+    /// the families both delete.
     pub async fn revoke_subject<'c>(e: impl PgExecutor<'c>, subject: &Subject) -> PortResult<u64> {
-        let deleted = sqlx::query("DELETE FROM uima_refresh_families WHERE subject = $1")
-            .bind(subject.as_str())
-            .execute(e)
-            .await
-            .pg_context("failed to revoke a subject's sign-ins")?;
+        let deleted = sqlx::query(indoc! {"
+            DELETE FROM uima_refresh_families
+            WHERE uid IN (
+              SELECT uid FROM uima_refresh_families
+              WHERE subject = $1
+              ORDER BY uid
+              FOR UPDATE
+            )
+        "})
+        .bind(subject.as_str())
+        .execute(e)
+        .await
+        .pg_context("failed to revoke a subject's sign-ins")?;
         Ok(deleted.rows_affected())
     }
 
     /// Deletes each family that ended at or before `now` with its tokens, giving how many.
+    ///
+    /// Locks them in the order of their uids, as [`revoke_subject`] does.
     pub async fn purge<'c>(e: impl PgExecutor<'c>, now: Timestamp) -> PortResult<u64> {
         let deleted = sqlx::query(indoc! {"
             DELETE FROM uima_refresh_families
-            WHERE LEAST(idle_expires_at, expires_at)
-              <= timestamptz 'epoch' + $1 * interval '1 microsecond'
+            WHERE uid IN (
+              SELECT uid FROM uima_refresh_families
+              WHERE LEAST(idle_expires_at, expires_at)
+                <= timestamptz 'epoch' + $1
+              ORDER BY uid
+              FOR UPDATE
+            )
         "})
-        .bind(micros(now))
+        .bind(since_epoch(now))
         .execute(e)
         .await
         .pg_context("failed to purge the sign-ins that ended")?;
@@ -301,9 +320,16 @@ mod query {
         }
     }
 
-    /// `at` in microseconds since the Unix epoch, as a `timestamptz` keeps it.
-    fn micros(at: Timestamp) -> i64 {
-        at.as_microsecond()
+    /// The time from the Unix epoch to `at`, in the whole microseconds a `timestamptz` keeps.
+    ///
+    /// An interval, since Postgres multiplies one by a number only as a float, which counts
+    /// microseconds one by one only up to 2^53, in the year 2255.
+    fn since_epoch(at: Timestamp) -> PgInterval {
+        PgInterval {
+            months: 0,
+            days: 0,
+            microseconds: at.as_microsecond(),
+        }
     }
 
     /// The time `micros` microseconds after the Unix epoch.
@@ -329,8 +355,12 @@ mod query {
 
 #[cfg(test)]
 mod tests {
-    use uima_auth::refresh::contract;
+    use std::time::Duration;
+
+    use uima_auth::refresh::{RefreshToken, contract};
     use uima_client_postgres_sqlx::testing::TestPostgres;
+    use uima_core::UnitOfWork as _;
+    use uima_testing::check;
 
     use super::*;
 
@@ -340,5 +370,141 @@ mod tests {
         let app = sqlx::migrate!("./testdata/app-migrations");
         let postgres = TestPostgres::start_with_migrators(&[&app, migrator()]).await;
         contract::run_all(async || PostgresRefreshTokenStore::new(postgres.isolated().await)).await;
+
+        revoke_subject_and_purge_at_once_on_a_big_table_both_delete(&postgres).await;
+        an_add_waits_for_a_rotation_of_its_family_and_is_stale(&postgres).await;
+    }
+
+    async fn an_add_waits_for_a_rotation_of_its_family_and_is_stale(postgres: &TestPostgres) {
+        let postgres = postgres.isolated().await;
+        let store = PostgresRefreshTokenStore::new(postgres.clone());
+        let now = Timestamp::from_second(1_798_761_600).unwrap();
+        let uid = FamilyUid::from(Uuid::from_u128(1));
+        let family = NewFamily {
+            uid,
+            subject: Subject::new("user-7").unwrap(),
+            created_at: now,
+            idle_expires_at: now + Duration::from_secs(60),
+            expires_at: now + Duration::from_secs(60),
+        };
+        store.create(&family, &token(uid)).await.unwrap();
+        let rotation = Rotation {
+            family: uid,
+            from: 0,
+            token: token(FamilyUid::from(Uuid::from_u128(2))),
+            at: now,
+            idle_expires_at: now + Duration::from_secs(60),
+            keep_from: 0,
+        };
+        let rotating = postgres.begin().await.unwrap();
+        assert!(
+            query::lock_at(&mut *rotating.conn().await.unwrap(), uid, 0)
+                .await
+                .unwrap()
+        );
+        query::rotate(&mut *rotating.conn().await.unwrap(), &rotation)
+            .await
+            .unwrap();
+        let again = token(FamilyUid::from(Uuid::from_u128(3)));
+
+        let add = tokio::spawn({
+            let store = store.clone();
+            async move { store.add(uid, 0, &again).await }
+        });
+        waiting(&postgres, 1).await;
+        rotating.commit().await.unwrap();
+
+        check!(add.await.unwrap().unwrap() == Written::Stale);
+        check!(store.find(&again).await.unwrap() == None);
+    }
+
+    /// On a table big enough that a purge goes by when each sign-in ends, while a subject's
+    /// revoke goes by where its rows lie, the two meet on families of the subject, which each
+    /// would lock in another order.
+    async fn revoke_subject_and_purge_at_once_on_a_big_table_both_delete(postgres: &TestPostgres) {
+        let postgres = postgres.isolated().await;
+        let store = PostgresRefreshTokenStore::new(postgres.clone());
+        let now = Timestamp::from_second(1_798_761_600).unwrap();
+        let ago = |hours: u64| now - Duration::from_secs(hours * 60 * 60);
+        let later = now + Duration::from_secs(60 * 60);
+        // Kept in this order; the purge finds them by when they end: oldest, held, then old.
+        let [old, live, oldest, held] =
+            [1, 3, 2, 4].map(|uid| FamilyUid::from(Uuid::from_u128(uid)));
+        for (uid, subject, idle_expires_at) in [
+            (old, "user-7", ago(1)),
+            (live, "user-7", later),
+            (oldest, "user-7", ago(3)),
+            (held, "user-8", ago(2)),
+        ] {
+            let family = NewFamily {
+                uid,
+                subject: Subject::new(subject).unwrap(),
+                created_at: ago(10),
+                idle_expires_at,
+                expires_at: later,
+            };
+            store.create(&family, &token(uid)).await.unwrap();
+        }
+        sqlx::raw_sql(indoc::indoc! {"
+            INSERT INTO uima_refresh_families
+            SELECT gen_random_uuid(), 'user-' || i % 2000, 0, '2100-01-01', '2100-01-01',
+              '2100-01-01'
+            FROM generate_series(1, 5000) AS i;
+            ANALYZE uima_refresh_families;
+        "})
+        .execute(postgres.pool())
+        .await
+        .unwrap();
+
+        let mut holding = postgres.pool().begin().await.unwrap();
+        sqlx::query("DELETE FROM uima_refresh_families WHERE uid = $1")
+            .bind(Uuid::from(held))
+            .execute(&mut *holding)
+            .await
+            .unwrap();
+        let purge = tokio::spawn({
+            let store = store.clone();
+            async move { store.purge(now).await }
+        });
+        waiting(&postgres, 1).await;
+        let revoke = tokio::spawn({
+            let store = store.clone();
+            async move { store.revoke_subject(&Subject::new("user-7").unwrap()).await }
+        });
+        waiting(&postgres, 2).await;
+        holding.commit().await.unwrap();
+
+        let purged = purge.await.unwrap();
+        let revoked = revoke.await.unwrap();
+
+        check!(purged.is_ok(), "{purged:?}");
+        check!(revoked.is_ok(), "{revoked:?}");
+        for uid in [old, live, oldest] {
+            check!(store.find(&token(uid)).await.unwrap() == None, "{uid}");
+        }
+    }
+
+    /// The token of the family `uid`.
+    fn token(uid: FamilyUid) -> TokenHash {
+        let token = format!("{:064x}", Uuid::from(uid).as_u128());
+        TokenHash::of(&RefreshToken::new(token).unwrap())
+    }
+
+    /// Waits until `count` statements wait on a lock in `postgres`'s database.
+    async fn waiting(postgres: &PostgresClient, count: i64) {
+        for _ in 0..1000 {
+            let waiting: i64 = sqlx::query_scalar(indoc::indoc! {"
+                SELECT count(*) FROM pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock'
+            "})
+            .fetch_one(postgres.pool())
+            .await
+            .unwrap();
+            if waiting == count {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("{count} statements never waited on a lock");
     }
 }
