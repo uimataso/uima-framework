@@ -235,7 +235,10 @@ pub async fn revoke_subject_revokes_only_its_families_not_revoked_yet(
     store.revoke(revoked_before.uid, at(1)).await?;
     let (_, second) = created(store, "user-7").await?;
     let (_, third) = created(store, "user-7").await?;
-    let (_, other) = created(store, "user-70").await?;
+    let mut others = Vec::new();
+    for other in ["user-70", "User-7", "user-7 ", "user-7\u{3000}", " user-7"] {
+        others.push(created(store, other).await?.1);
+    }
 
     check!(store.revoke_subject("user-7", at(2)).await? == 2);
 
@@ -246,7 +249,9 @@ pub async fn revoke_subject_revokes_only_its_families_not_revoked_yet(
     check!(revoked_at(&first).await? == Some(at(1)));
     check!(revoked_at(&second).await? == Some(at(2)));
     check!(revoked_at(&third).await? == Some(at(2)));
-    check!(revoked_at(&other).await? == None);
+    for other in &others {
+        check!(revoked_at(other).await? == None);
+    }
     Ok(())
 }
 

@@ -1,4 +1,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use tokio::sync::oneshot;
 
 use uima_cancel::CancelToken;
 use uima_core::PortResult;
@@ -243,6 +246,23 @@ async fn revoke_signs_out_only_the_token_s_sign_in() {
 }
 
 #[tokio::test]
+async fn revoke_takes_an_expired_or_a_spent_token_without_counting_a_reuse() {
+    let metrics = MetricsCapture::new();
+    let _recording = metrics.start();
+    let issuer = issuer();
+    let user = UserUid::generate();
+    let expired = issuer.issue(&user, at(0)).await.unwrap();
+    let spent = issuer.issue(&user, at(0)).await.unwrap();
+    let newest = issuer.refresh(&spent.token, at(1)).await.unwrap();
+
+    issuer.revoke(&expired.token, at(3600)).await.unwrap();
+    issuer.revoke(&spent.token, at(100)).await.unwrap();
+
+    assert!(let Err(RefreshError::Invalid) = issuer.refresh(&newest.token, at(101)).await);
+    check!(metrics.counter("auth_refresh_token_reuses_total", &[]) == None);
+}
+
+#[tokio::test]
 async fn revoke_subject_signs_out_every_sign_in_of_the_subject_only() {
     let issuer = issuer();
     let user = UserUid::generate();
@@ -273,6 +293,39 @@ async fn a_subject_kept_that_doesn_t_parse_fails_leaving_the_token_unspent() {
     check!(failure.kind() == FailureKind::Other);
     let found = store.find(&TokenHash::of(&issued.token)).await.unwrap();
     check!(found.map(|found| found.family.generation) == Some(0));
+}
+
+/// A subject that displays as `user:7` but doesn't parse from it.
+#[derive(Debug)]
+struct OneWay;
+
+impl fmt::Display for OneWay {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("user:7")
+    }
+}
+
+impl FromStr for OneWay {
+    type Err = ();
+
+    fn from_str(_: &str) -> Result<Self, ()> {
+        Err(())
+    }
+}
+
+#[tokio::test]
+async fn issue_refuses_a_subject_that_doesn_t_parse_back() {
+    let store = MemoryRefreshTokenStore::default();
+    let issuer = RefreshTokenIssuer::<_, OneWay>::new(store.clone(), IDLE, MAX);
+
+    let issued = issuer.issue(&OneWay, at(0)).await;
+
+    assert!(let Err(failure) = issued);
+    check!(failure.kind() == FailureKind::Other);
+    check!(
+        store.revoke_subject("user:7", at(1)).await.unwrap() == 0,
+        "no sign-in kept"
+    );
 }
 
 /// A store whose family always moves on between a find and a write.
@@ -330,6 +383,117 @@ async fn a_refresh_that_keeps_losing_to_others_fails_as_a_conflict() {
     assert!(let Err(RefreshError::Failed(failure)) = refreshed);
     check!(failure.kind() == FailureKind::Conflict);
     check!(issuer.store.writes.load(Ordering::SeqCst) == ATTEMPTS);
+}
+
+/// A store that pauses the next write named in `paused`, telling when it is reached and waiting
+/// to be let go.
+#[derive(Clone, Default)]
+struct Paused {
+    store: MemoryRefreshTokenStore,
+    paused: Arc<Mutex<Vec<Pause>>>,
+}
+
+/// A paused write: its name, the sender telling it is reached and the receiver letting it go.
+type Pause = (&'static str, oneshot::Sender<()>, oneshot::Receiver<()>);
+
+impl Paused {
+    /// Pauses the next `write`, giving a receiver told when it is reached and a sender that lets
+    /// it go.
+    fn pause(&self, write: &'static str) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (reached, told) = oneshot::channel();
+        let (go, wait) = oneshot::channel();
+        self.paused.lock().unwrap().push((write, reached, wait));
+        (told, go)
+    }
+
+    async fn reach(&self, write: &'static str) {
+        let paused = {
+            let mut paused = self.paused.lock().unwrap();
+            let at = paused.iter().position(|(name, _, _)| *name == write);
+            at.map(|at| paused.remove(at))
+        };
+        if let Some((_, reached, wait)) = paused {
+            reached.send(()).unwrap();
+            wait.await.unwrap();
+        }
+    }
+}
+
+impl RefreshTokenStore for Paused {
+    async fn create(&self, family: &NewFamily, token: &TokenHash) -> PortResult<()> {
+        self.store.create(family, token).await
+    }
+
+    async fn find(&self, token: &TokenHash) -> PortResult<Option<Found>> {
+        self.store.find(token).await
+    }
+
+    async fn rotate(&self, rotation: &Rotation) -> PortResult<Written> {
+        self.reach("rotate").await;
+        self.store.rotate(rotation).await
+    }
+
+    async fn add(
+        &self,
+        family: FamilyUid,
+        generation: u32,
+        token: &TokenHash,
+    ) -> PortResult<Written> {
+        self.reach("add").await;
+        self.store.add(family, generation, token).await
+    }
+
+    async fn revoke(&self, family: FamilyUid, at: Timestamp) -> PortResult<()> {
+        self.store.revoke(family, at).await
+    }
+
+    async fn revoke_subject(&self, subject: &str, at: Timestamp) -> PortResult<u64> {
+        self.store.revoke_subject(subject, at).await
+    }
+
+    async fn purge(&self, now: Timestamp) -> PortResult<u64> {
+        self.store.purge(now).await
+    }
+}
+
+#[tokio::test]
+async fn a_refresh_that_loses_its_writes_while_the_sign_in_moves_on_is_no_reuse() {
+    let metrics = MetricsCapture::new();
+    let _recording = metrics.start();
+    let store = Paused::default();
+    let issuer = Arc::new(RefreshTokenIssuer::<_, UserUid>::new(
+        store.clone(),
+        IDLE,
+        MAX,
+    ));
+    let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+    let token = RefreshToken::new(issued.token.expose()).unwrap();
+
+    // The token is the newest when this refresh finds it, but its rotate waits.
+    let (at_rotate, go) = store.pause("rotate");
+    let late = tokio::spawn({
+        let issuer = issuer.clone();
+        async move { issuer.refresh(&token, at(1)).await }
+    });
+    at_rotate.await.unwrap();
+    // Another refresh of the same token rotates first, so the late one adds instead, which waits.
+    let first = issuer.refresh(&issued.token, at(1)).await.unwrap();
+    let (at_add, go_add) = store.pause("add");
+    go.send(()).unwrap();
+    at_add.await.unwrap();
+    // The client goes on with the first refresh's token before the late one's add.
+    let next = issuer.refresh(&first.token, at(2)).await.unwrap();
+    go_add.send(()).unwrap();
+
+    let late = late.await.unwrap();
+
+    assert!(let Err(RefreshError::Failed(failure)) = late);
+    check!(failure.kind() == FailureKind::Conflict);
+    check!(
+        issuer.refresh(&next.token, at(3)).await.is_ok(),
+        "the sign-in goes on"
+    );
+    check!(metrics.counter("auth_refresh_token_reuses_total", &[]) == None);
 }
 
 #[tokio::test]

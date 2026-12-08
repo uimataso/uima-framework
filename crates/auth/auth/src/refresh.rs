@@ -67,7 +67,8 @@ pub use store::{Family, Found, NewFamily, RefreshTokenStore, Rotation, Written};
 /// refreshes at once, instead of revoking its family.
 pub const GRACE: Duration = Duration::from_secs(10);
 
-/// How many times a refresh finds its token again when another refresh of the family wrote first.
+/// How many times a refresh finds its token and writes, while other refreshes of the family write
+/// first, before it fails as a conflict.
 const ATTEMPTS: usize = 3;
 
 /// Issues, rotates and revokes a service's refresh tokens, keeping each sign-in in `S`, with the
@@ -95,14 +96,19 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
 
     /// The first token of a new sign-in of `subject`, at `now`.
     ///
+    /// Fails when `subject` displays as text that doesn't parse back as a `T`, as every refresh
+    /// of the sign-in would.
+    ///
     /// # Panics
     ///
     /// When `now` is so near the end of time that the sign-in's expiry is past it.
     pub async fn issue(&self, subject: &T, now: Timestamp) -> Result<IssuedToken, Failure> {
+        let subject = subject.to_string();
+        parse_subject::<T>(&subject)?;
         let token = RefreshToken::generate();
         let family = NewFamily {
             uid: FamilyUid::generate(),
-            subject: subject.to_string(),
+            subject,
             created_at: now,
             idle_expires_at: now + self.idle,
             expires_at: now + self.max,
@@ -130,11 +136,14 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
         now: Timestamp,
     ) -> Result<Refreshed<T>, RefreshError> {
         let hash = TokenHash::of(token);
+        // A token found newest or within the grace, whose writes others won, was no reuse.
+        let mut lost = false;
         for _ in 0..ATTEMPTS {
             let found = self.store.find(&hash).await?.ok_or(RefreshError::Invalid)?;
             let subject = parse_subject(&found.family.subject)?;
             let next = match judge(&found, now) {
                 Judged::Invalid => return Err(RefreshError::Invalid),
+                Judged::Reused if lost => break,
                 Judged::Reused => return Err(self.revoke_reused(&found.family, now).await?),
                 Judged::Rotate => self.rotate(&found, now).await?,
                 Judged::Again => self.again(&found).await?,
@@ -147,17 +156,20 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
                     expires_at,
                 });
             }
+            lost = true;
         }
         Err(Failure::new(
             FailureKind::Conflict,
-            anyhow!("the sign-in kept changing under {ATTEMPTS} refreshes"),
+            anyhow!("the sign-in moved on under the refresh"),
         )
         .into())
     }
 
     /// Revokes the sign-in of `token` at `now`, as signing out does.
     ///
-    /// A token unknown, or one whose sign-in is revoked or expired already, is not an error.
+    /// A token unknown, or one whose sign-in is revoked or expired already, is not an error. A
+    /// spent token revokes its sign-in too, without counting as a reuse, since a client that lost
+    /// its newer token signs out with the one it has.
     pub async fn revoke(&self, token: &RefreshToken, now: Timestamp) -> Result<(), Failure> {
         if let Some(found) = self.store.find(&TokenHash::of(token)).await? {
             self.store.revoke(found.family.uid, now).await?;
@@ -166,6 +178,10 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
     }
 
     /// Revokes every sign-in of `subject` at `now`, such as when their password changes.
+    ///
+    /// A sign-in issued after it isn't revoked, even one whose password was checked before the
+    /// change, so the service checks the password again as it issues, or keeps signing in and
+    /// changing the password from running at once.
     ///
     /// Gives how many it revoked.
     pub async fn revoke_subject(&self, subject: &T, now: Timestamp) -> Result<u64, Failure> {
@@ -239,54 +255,6 @@ impl<S, T> fmt::Debug for RefreshTokenIssuer<S, T> {
     }
 }
 
-/// What a refresh does with the token traded in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Judged {
-    /// Unknown to the family's state: revoked or expired.
-    Invalid,
-    /// Spent before, past the grace: revoke the family.
-    Reused,
-    /// The newest: move the family to the next generation.
-    Rotate,
-    /// Spent just now: give another token of the newest generation.
-    Again,
-}
-
-/// What a refresh at `now` does with the token `found`.
-fn judge(found: &Found, now: Timestamp) -> Judged {
-    let family = &found.family;
-    if family.revoked_at.is_some() || now >= family.idle_expires_at || now >= family.expires_at {
-        return Judged::Invalid;
-    }
-    if found.generation == family.generation {
-        return Judged::Rotate;
-    }
-    if found.generation.checked_add(1) == Some(family.generation) && now < family.rotated_at + GRACE
-    {
-        return Judged::Again;
-    }
-    Judged::Reused
-}
-
-/// `next` and when its sign-in expires, once written.
-fn written_then(
-    written: Written,
-    next: RefreshToken,
-    expires_at: Timestamp,
-) -> Option<(RefreshToken, Timestamp)> {
-    (written == Written::Done).then_some((next, expires_at))
-}
-
-/// The subject kept for a family, which was a `T` when kept.
-fn parse_subject<T: FromStr>(subject: &str) -> Result<T, Failure> {
-    subject.parse().map_err(|_| {
-        Failure::new(
-            FailureKind::Other,
-            anyhow!("the subject of a sign-in doesn't parse as the one refresh tokens are for"),
-        )
-    })
-}
-
 /// The metrics of refresh tokens.
 #[metrics]
 pub struct RefreshMetrics {
@@ -299,6 +267,8 @@ pub struct RefreshMetrics {
 #[derive(Debug)]
 pub struct IssuedToken {
     pub token: RefreshToken,
+    /// The sign-in, as the warning of a reuse names it, so a service that logs it here can tell
+    /// whose sign-in a reuse revoked.
     pub family: FamilyUid,
     /// When the sign-in expires unless refreshed before.
     pub expires_at: Timestamp,
@@ -309,6 +279,7 @@ pub struct IssuedToken {
 pub struct Refreshed<T> {
     /// Who signed in.
     pub subject: T,
+    /// The sign-in, as [`IssuedToken::family`].
     pub family: FamilyUid,
     pub token: RefreshToken,
     /// When the sign-in expires unless refreshed before.
@@ -379,3 +350,51 @@ uima_core::duration!(
     /// [`RefreshMaxTtl::MIN`]`..=`[`RefreshMaxTtl::MAX`]: a minute to a year.
     pub RefreshMaxTtl, range = Duration::from_secs(60)..=Duration::from_secs(365 * 24 * 60 * 60)
 );
+
+/// What a refresh does with the token traded in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Judged {
+    /// The family is revoked or expired.
+    Invalid,
+    /// Spent before, past the grace: revoke the family.
+    Reused,
+    /// The newest: move the family to the next generation.
+    Rotate,
+    /// Spent just now: give another token of the newest generation.
+    Again,
+}
+
+/// What a refresh at `now` does with the token `found`.
+fn judge(found: &Found, now: Timestamp) -> Judged {
+    let family = &found.family;
+    if family.revoked_at.is_some() || now >= family.idle_expires_at || now >= family.expires_at {
+        return Judged::Invalid;
+    }
+    if found.generation == family.generation {
+        return Judged::Rotate;
+    }
+    if found.generation.checked_add(1) == Some(family.generation) && now < family.rotated_at + GRACE
+    {
+        return Judged::Again;
+    }
+    Judged::Reused
+}
+
+/// `next` and when its sign-in expires, once written.
+fn written_then(
+    written: Written,
+    next: RefreshToken,
+    expires_at: Timestamp,
+) -> Option<(RefreshToken, Timestamp)> {
+    (written == Written::Done).then_some((next, expires_at))
+}
+
+/// The subject kept for a family, which was a `T` when kept.
+fn parse_subject<T: FromStr>(subject: &str) -> Result<T, Failure> {
+    subject.parse().map_err(|_| {
+        Failure::new(
+            FailureKind::Other,
+            anyhow!("a sign-in's subject doesn't parse back from its text"),
+        )
+    })
+}

@@ -1,5 +1,5 @@
-//! Authenticates a service's users, with the access tokens it issues them and the passwords they
-//! sign in with.
+//! Authenticates a service's users, with the access tokens it issues them, the refresh tokens they
+//! trade for new ones, and the passwords they sign in with.
 //!
 //! # Examples
 //!
