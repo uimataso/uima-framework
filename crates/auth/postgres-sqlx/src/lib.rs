@@ -51,7 +51,8 @@ pub fn migrator() -> &'static Migrator {
 /// A [`RefreshTokenStore`] on the `uima_refresh_families` and `uima_refresh_tokens` tables, which
 /// [`migrator`] makes.
 ///
-/// Each write is whole or not at all, and a family's row lock orders the writes to it.
+/// Each write is whole or not at all, but a purge, which deletes 1,000 sign-ins at a
+/// time; one that fails keeps the batches it deleted. A family's row lock orders the writes to it.
 #[derive(Debug, Clone)]
 pub struct PostgresRefreshTokenStore {
     postgres: PostgresClient,
