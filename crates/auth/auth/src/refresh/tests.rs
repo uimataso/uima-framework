@@ -130,6 +130,26 @@ async fn a_token_spent_before_the_newest_is_a_reuse_even_within_the_grace() {
 }
 
 #[tokio::test]
+async fn a_token_10_generations_behind_is_forgotten_so_invalid_without_a_revoke() {
+    let metrics = MetricsCapture::new();
+    let _recording = metrics.start();
+    let issuer = issuer();
+    let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+    let mut tokens = vec![issued.token];
+    for secs in 1..=10 {
+        let newest = tokens.last().unwrap();
+        let refreshed = issuer.refresh(newest, at(secs * 60)).await.unwrap();
+        tokens.push(refreshed.token);
+    }
+
+    assert!(let Err(RefreshError::Invalid) = issuer.refresh(&tokens[0], at(700)).await);
+
+    check!(metrics.counter("auth_refresh_token_reuses_total", &[]) == None);
+    assert!(let Err(RefreshError::Reused) = issuer.refresh(&tokens[1], at(701)).await);
+    check!(metrics.counter("auth_refresh_token_reuses_total", &[]) == Some(1));
+}
+
+#[tokio::test]
 async fn the_token_spent_just_before_the_newest_refreshes_again_within_the_grace() {
     let issuer = issuer();
     let user = UserUid::generate();
@@ -480,6 +500,7 @@ impl Racing {
             token: TokenHash::of(&RefreshToken::generate()),
             at: at(1),
             idle_expires_at: at(1) + IDLE.get(),
+            keep_from: 0,
         };
         self.store.rotate(&rival).await?;
         Ok(Written::Stale)

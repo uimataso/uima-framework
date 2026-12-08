@@ -82,6 +82,9 @@ impl RefreshTokenStore for MemoryRefreshTokenStore {
         family.rotated_at = rotation.at;
         family.idle_expires_at = rotation.idle_expires_at;
         let generation = family.generation;
+        kept.tokens.retain(|_, &mut (family, generation)| {
+            family != rotation.family || generation >= rotation.keep_from
+        });
         kept.tokens
             .insert(rotation.token, (rotation.family, generation));
         Ok(Written::Done)
