@@ -704,6 +704,7 @@ async fn the_purge_job_deletes_the_sign_ins_that_ended_by_its_clock() {
 
     let events = logs.events();
     check!(events.len() == 1);
+    check!(events[0].level == tracing::Level::DEBUG);
     check!(events[0].fields["purged"] == "1");
     assert!(
         let Err(RefreshError::Invalid) = issuer.refresh(&ended.token, at(3700)).await,
@@ -825,6 +826,14 @@ async fn the_contract_fails_a_broken_store() {
 #[tokio::test]
 async fn the_memory_store_passes_the_contract() {
     contract::run_all(async || MemoryRefreshTokenStore::default()).await;
+}
+
+#[test]
+fn an_issuer_shows_its_ttls() {
+    let shown = format!("{:?}", issuer());
+
+    check!(shown.contains(&format!("idle: {:?}", IDLE.get())));
+    check!(shown.contains(&format!("max: {:?}", MAX.get())));
 }
 
 #[test]
