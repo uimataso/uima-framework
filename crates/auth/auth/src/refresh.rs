@@ -76,10 +76,8 @@ pub use store::{Family, Found, NewFamily, RefreshTokenStore, Rotation, Written};
 pub const GRACE: Duration = Duration::from_secs(10);
 
 /// How many times a refresh finds its token and writes before it fails as a conflict.
-///
-/// Another refresh that writes first moves the family on, so a second try finds the token within
-/// the grace and adds to the new generation; a third would only find the token two generations
-/// behind.
+// Another refresh that writes first moves the family on, so a second try finds the token within
+// the grace; a third would only find it two generations behind.
 const ATTEMPTS: usize = 2;
 
 /// Issues, rotates and revokes a service's refresh tokens, keeping each sign-in in `S`, with the
@@ -140,15 +138,7 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
     ///
     /// Who signed in may have been disabled since; the service checks they still may sign in, or
     /// revokes their sign-ins with [`revoke_subject`](Self::revoke_subject) when it disables them.
-    ///
-    /// Fails with [`Invalid`](RefreshError::Invalid) for a token unknown, revoked or expired.
-    /// Fails with [`Reused`](RefreshError::Reused), revoking its sign-in, for a token spent
-    /// before, other than the one spent just before the newest within the [`GRACE`]. Fails with a
-    /// [`Conflict`](FailureKind::Conflict) when other refreshes of the sign-in keep writing first,
-    /// and with [`Other`](FailureKind::Other) when the subject kept for it doesn't parse as a `T`.
-    ///
-    /// After a conflict the sign-in has moved on without `token`, so trading it again is a reuse;
-    /// the service answers the conflict as an error instead of retrying with it.
+    /// Fails with a [`RefreshError`].
     ///
     /// # Panics
     ///
@@ -282,7 +272,7 @@ impl<S, T> fmt::Debug for RefreshTokenIssuer<S, T> {
 /// The metrics of refresh tokens.
 #[metrics]
 pub struct RefreshMetrics {
-    /// Spent refresh tokens traded again, other than within the grace, each revoking its sign-in.
+    /// Spent refresh tokens traded again, each revoking its sign-in.
     #[metric(name = "auth_refresh_token_reuses_total")]
     reuses: Counter,
 }
@@ -313,13 +303,19 @@ pub struct Refreshed<T> {
 /// Why [`RefreshTokenIssuer::refresh`] gave no token.
 #[derive(Debug, thiserror::Error)]
 pub enum RefreshError {
-    /// Unknown, revoked or expired.
+    /// The token is unknown, revoked or expired.
     #[error("the refresh token is unknown, revoked or expired")]
     Invalid,
-    /// Spent before, other than just before the newest within the [`GRACE`]; its sign-in is now
-    /// revoked.
+    /// The token was spent before, and isn't the one spent just before the newest within the
+    /// [`GRACE`]; its sign-in is now revoked.
     #[error("the refresh token was spent before, so its sign-in is revoked")]
     Reused,
+    /// The store failed, with [`Conflict`](FailureKind::Conflict) when other refreshes of the
+    /// sign-in kept writing first, and [`Other`](FailureKind::Other) when the subject kept for it
+    /// doesn't parse as a `T`.
+    ///
+    /// After a conflict the sign-in has moved on without the token, so trading it again is a
+    /// reuse; the service answers the conflict as an error instead of retrying with it.
     #[error(transparent)]
     Failed(#[from] Failure),
 }
@@ -381,12 +377,11 @@ uima_core::duration!(
 enum Judged {
     /// The family expired.
     Invalid,
-    /// Spent before, other than just before the newest within the grace, so revoke the family.
+    /// Spent before, so revoke the family.
     Reused,
     /// The newest, so move the family to the next generation.
     Rotate,
-    /// Spent just before the newest, within the grace, so give another token of the newest
-    /// generation.
+    /// Spent just before the newest within the grace, so add a token to the newest generation.
     Again,
 }
 
