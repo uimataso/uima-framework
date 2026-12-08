@@ -69,6 +69,8 @@ async fn a_token_is_64_hex_characters_kept_out_of_logs() {
     check!(!format!("{issued:?}").contains(token));
     check!(RefreshToken::new(token.to_uppercase()).is_err());
     check!(RefreshToken::new(&token[1..]).is_err());
+    check!(RefreshToken::new(format!(" {token}")).is_err());
+    check!(RefreshToken::new(format!("{token}\n")).is_err());
 }
 
 #[tokio::test]
@@ -328,10 +330,26 @@ async fn issue_refuses_a_subject_that_doesn_t_parse_back() {
     );
 }
 
-/// A store whose family always moves on between a find and a write.
+/// A store whose family moves on between a find and each of the first `stale` writes.
 struct Racing {
     store: MemoryRefreshTokenStore,
+    stale: usize,
     writes: AtomicUsize,
+}
+
+impl Racing {
+    fn new(stale: usize) -> Self {
+        Self {
+            store: MemoryRefreshTokenStore::default(),
+            stale,
+            writes: AtomicUsize::new(0),
+        }
+    }
+
+    /// Whether this write is one of the first `stale`.
+    fn loses(&self) -> bool {
+        self.writes.fetch_add(1, Ordering::SeqCst) < self.stale
+    }
 }
 
 impl RefreshTokenStore for Racing {
@@ -343,14 +361,23 @@ impl RefreshTokenStore for Racing {
         self.store.find(token).await
     }
 
-    async fn rotate(&self, _rotation: &Rotation) -> PortResult<Written> {
-        self.writes.fetch_add(1, Ordering::SeqCst);
-        Ok(Written::Stale)
+    async fn rotate(&self, rotation: &Rotation) -> PortResult<Written> {
+        if self.loses() {
+            return Ok(Written::Stale);
+        }
+        self.store.rotate(rotation).await
     }
 
-    async fn add(&self, _: FamilyUid, _: u32, _: &TokenHash) -> PortResult<Written> {
-        self.writes.fetch_add(1, Ordering::SeqCst);
-        Ok(Written::Stale)
+    async fn add(
+        &self,
+        family: FamilyUid,
+        generation: u32,
+        token: &TokenHash,
+    ) -> PortResult<Written> {
+        if self.loses() {
+            return Ok(Written::Stale);
+        }
+        self.store.add(family, generation, token).await
     }
 
     async fn revoke(&self, family: FamilyUid, at: Timestamp) -> PortResult<()> {
@@ -368,21 +395,25 @@ impl RefreshTokenStore for Racing {
 
 #[tokio::test]
 async fn a_refresh_that_keeps_losing_to_others_fails_as_a_conflict() {
-    let issuer = RefreshTokenIssuer::<_, UserUid>::new(
-        Racing {
-            store: MemoryRefreshTokenStore::default(),
-            writes: AtomicUsize::new(0),
-        },
-        IDLE,
-        MAX,
-    );
+    let issuer = RefreshTokenIssuer::<_, UserUid>::new(Racing::new(3), IDLE, MAX);
     let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
 
     let refreshed = issuer.refresh(&issued.token, at(1)).await;
 
     assert!(let Err(RefreshError::Failed(failure)) = refreshed);
     check!(failure.kind() == FailureKind::Conflict);
-    check!(issuer.store.writes.load(Ordering::SeqCst) == ATTEMPTS);
+    check!(issuer.store.writes.load(Ordering::SeqCst) == 3);
+}
+
+#[tokio::test]
+async fn a_refresh_tries_3_times_while_others_write_first() {
+    let issuer = RefreshTokenIssuer::<_, UserUid>::new(Racing::new(2), IDLE, MAX);
+    let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+
+    let refreshed = issuer.refresh(&issued.token, at(1)).await;
+
+    check!(refreshed.is_ok(), "{refreshed:?}");
+    check!(issuer.store.writes.load(Ordering::SeqCst) == 3);
 }
 
 /// A store that pauses the next write named in `paused`, telling when it is reached and waiting
@@ -503,8 +534,13 @@ async fn the_purge_job_deletes_the_sign_ins_that_ended_by_its_clock() {
     let ended = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
     let live = issuer.issue(&UserUid::generate(), at(1)).await.unwrap();
     let mut job = PurgeJob::on(store.clone(), SimulatedClock::new_at(at(3600)));
+    let logs = LogCapture::start();
 
     job.run_once(&CancelToken::new()).await.unwrap();
+
+    let events = logs.events();
+    check!(events.len() == 1);
+    check!(events[0].fields["purged"] == "1");
 
     check!(job.name() == "purge-refresh-tokens");
     check!(store.find(&TokenHash::of(&ended.token)).await.unwrap() == None);
@@ -515,6 +551,104 @@ async fn the_purge_job_deletes_the_sign_ins_that_ended_by_its_clock() {
             .unwrap()
             .is_some()
     );
+}
+
+/// A use case generic over the store, spawning each call as a request handler does, so each
+/// future is `Send` for any store.
+#[expect(dead_code, reason = "it only has to compile")]
+fn spawns_each_call<S: RefreshTokenStore + Clone>(
+    issuer: Arc<RefreshTokenIssuer<S, UserUid>>,
+    store: S,
+    token: RefreshToken,
+    user: UserUid,
+) {
+    tokio::spawn(async move {
+        let _ = issuer.issue(&user, at(0)).await;
+        let _ = issuer.refresh(&token, at(0)).await;
+        let _ = issuer.revoke(&token, at(0)).await;
+        let _ = issuer.revoke_subject(&user, at(0)).await;
+        let _ = PurgeJob::new(store).run_once(&CancelToken::new()).await;
+    });
+}
+
+/// One way a [`Broken`] store gets sign-ins wrong.
+#[cfg(feature = "testing")]
+#[derive(Debug, Clone, Copy)]
+enum Break {
+    RotateForgets,
+    WholeSeconds,
+}
+
+/// A memory store broken as `breaks` says, which the contract fails.
+#[cfg(feature = "testing")]
+struct Broken {
+    store: MemoryRefreshTokenStore,
+    breaks: Break,
+}
+
+#[cfg(feature = "testing")]
+impl RefreshTokenStore for Broken {
+    async fn create(&self, family: &NewFamily, token: &TokenHash) -> PortResult<()> {
+        let mut family = family.clone();
+        if let Break::WholeSeconds = self.breaks {
+            family.created_at = whole_seconds(family.created_at);
+            family.idle_expires_at = whole_seconds(family.idle_expires_at);
+            family.expires_at = whole_seconds(family.expires_at);
+        }
+        self.store.create(&family, token).await
+    }
+
+    async fn find(&self, token: &TokenHash) -> PortResult<Option<Found>> {
+        self.store.find(token).await
+    }
+
+    async fn rotate(&self, rotation: &Rotation) -> PortResult<Written> {
+        if let Break::RotateForgets = self.breaks {
+            return Ok(Written::Done);
+        }
+        self.store.rotate(rotation).await
+    }
+
+    async fn add(
+        &self,
+        family: FamilyUid,
+        generation: u32,
+        token: &TokenHash,
+    ) -> PortResult<Written> {
+        self.store.add(family, generation, token).await
+    }
+
+    async fn revoke(&self, family: FamilyUid, at: Timestamp) -> PortResult<()> {
+        self.store.revoke(family, at).await
+    }
+
+    async fn revoke_subject(&self, subject: &str, at: Timestamp) -> PortResult<u64> {
+        self.store.revoke_subject(subject, at).await
+    }
+
+    async fn purge(&self, now: Timestamp) -> PortResult<u64> {
+        self.store.purge(now).await
+    }
+}
+
+/// `at` cut to whole seconds.
+#[cfg(feature = "testing")]
+fn whole_seconds(at: Timestamp) -> Timestamp {
+    Timestamp::from_second(at.as_second()).unwrap()
+}
+
+#[cfg(feature = "testing")]
+#[tokio::test]
+async fn the_contract_fails_a_broken_store() {
+    for breaks in [Break::RotateForgets, Break::WholeSeconds] {
+        let ran = tokio::spawn(contract::run_all(async move || Broken {
+            store: MemoryRefreshTokenStore::default(),
+            breaks,
+        }))
+        .await;
+
+        check!(ran.is_err_and(|error| error.is_panic()), "{breaks:?}");
+    }
 }
 
 #[cfg(feature = "testing")]

@@ -260,9 +260,10 @@ pub async fn purge_deletes_each_family_that_ended_with_its_tokens(
 ) -> anyhow::Result<()> {
     let now = at(100);
     let tick = Duration::from_micros(1);
+    // A family rotated once to `idle_expires_at`, from a far one.
     let ending = async |idle_expires_at, expires_at, revoked_at: Option<Timestamp>| {
         let family = NewFamily {
-            idle_expires_at,
+            idle_expires_at: at(1000),
             expires_at,
             ..new_family("user-7")
         };
@@ -280,20 +281,33 @@ pub async fn purge_deletes_each_family_that_ended_with_its_tokens(
         }
         anyhow::Ok([first, rotation.token])
     };
+    // A family never rotated, idle until `idle_expires_at`.
+    let unrotated = async |idle_expires_at| {
+        let family = NewFamily {
+            idle_expires_at,
+            expires_at: at(1000),
+            ..new_family("user-7")
+        };
+        let first = token();
+        store.create(&family, &first).await?;
+        anyhow::Ok([first, first])
+    };
     let far = at(1000);
     let ended = [
         ending(now, far, None).await?,
         ending(far, now, None).await?,
         ending(far, far, Some(now)).await?,
         ending(at(50), at(60), Some(at(40))).await?,
+        unrotated(now).await?,
     ];
     let live = [
         ending(now + tick, far, None).await?,
         ending(far, now + tick, None).await?,
         ending(far, far, Some(now + tick)).await?,
+        unrotated(now + tick).await?,
     ];
 
-    check!(store.purge(now).await? == 4);
+    check!(store.purge(now).await? == 5);
 
     for token in ended.iter().flatten() {
         check!(store.find(token).await? == None);
