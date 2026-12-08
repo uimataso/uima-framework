@@ -378,7 +378,11 @@ async fn issue_refuses_a_subject_that_doesn_t_parse_back() {
     assert!(let Err(failure) = issued);
     check!(failure.kind() == FailureKind::Other);
     check!(
-        store.revoke_subject("user:7").await.unwrap() == 0,
+        store
+            .revoke_subject(&Subject::new("user:7").unwrap())
+            .await
+            .unwrap()
+            == 0,
         "no sign-in kept"
     );
 }
@@ -411,7 +415,11 @@ async fn issue_refuses_a_subject_whose_text_parses_back_to_another() {
     assert!(let Err(failure) = issued);
     check!(failure.kind() == FailureKind::Other);
     check!(
-        store.revoke_subject("User:7").await.unwrap() == 0,
+        store
+            .revoke_subject(&Subject::new("User:7").unwrap())
+            .await
+            .unwrap()
+            == 0,
         "no sign-in kept"
     );
     check!(
@@ -421,6 +429,24 @@ async fn issue_refuses_a_subject_whose_text_parses_back_to_another() {
             .is_ok(),
         "one that parses back to itself is issued"
     );
+}
+
+#[tokio::test]
+async fn issue_refuses_a_subject_empty_over_255_characters_or_with_a_nul() {
+    let store = MemoryRefreshTokenStore::default();
+    let issuer = RefreshTokenIssuer::<_, String>::new(store.clone(), IDLE, MAX);
+
+    for refused in [String::new(), "é".repeat(256), "user\0-7".to_owned()] {
+        let issued = issuer.issue(&refused, at(0)).await;
+
+        assert!(let Err(failure) = issued, "{refused:?}");
+        check!(failure.kind() == FailureKind::Other);
+        check!(
+            issuer.revoke_subject(&refused).await.unwrap() == 0,
+            "no sign-in kept"
+        );
+    }
+    check!(issuer.issue(&"é".repeat(255), at(0)).await.is_ok());
 }
 
 /// A store where another refresh rotates the family first, between a find and each of the first
@@ -492,7 +518,7 @@ impl RefreshTokenStore for Racing {
         self.store.revoke(family).await
     }
 
-    async fn revoke_subject(&self, subject: &str) -> PortResult<u64> {
+    async fn revoke_subject(&self, subject: &Subject) -> PortResult<u64> {
         self.store.revoke_subject(subject).await
     }
 
@@ -595,7 +621,7 @@ impl RefreshTokenStore for Paused {
         self.store.revoke(family).await
     }
 
-    async fn revoke_subject(&self, subject: &str) -> PortResult<u64> {
+    async fn revoke_subject(&self, subject: &Subject) -> PortResult<u64> {
         self.store.revoke_subject(subject).await
     }
 
@@ -799,7 +825,7 @@ impl RefreshTokenStore for Broken {
         self.store.revoke(family).await
     }
 
-    async fn revoke_subject(&self, subject: &str) -> PortResult<u64> {
+    async fn revoke_subject(&self, subject: &Subject) -> PortResult<u64> {
         self.store.revoke_subject(subject).await
     }
 

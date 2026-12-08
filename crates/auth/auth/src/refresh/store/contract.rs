@@ -237,7 +237,7 @@ pub async fn revoke_subject_deletes_only_its_families(
         others.push(created(store, other).await?.1);
     }
 
-    check!(store.revoke_subject("user-7").await? == 2);
+    check!(store.revoke_subject(&subject("user-7")).await? == 2);
 
     for token in [first, second, rotated.token, third] {
         check!(store.find(&token).await? == None);
@@ -245,7 +245,7 @@ pub async fn revoke_subject_deletes_only_its_families(
     for other in &others {
         check!(store.find(other).await?.is_some());
     }
-    check!(store.revoke_subject("user-7").await? == 0);
+    check!(store.revoke_subject(&subject("user-7")).await? == 0);
     Ok(())
 }
 
@@ -342,7 +342,7 @@ async fn created(
 fn new_family(subject: &str) -> NewFamily {
     NewFamily {
         uid: FamilyUid::generate(),
-        subject: subject.to_owned(),
+        subject: self::subject(subject),
         created_at: at(0),
         idle_expires_at: at(10),
         expires_at: at(30),
@@ -370,6 +370,11 @@ fn rotation(family: &NewFamily, from: u32) -> Rotation {
         at: at(5),
         idle_expires_at: at(15),
     }
+}
+
+/// `text` as a subject.
+fn subject(text: &str) -> Subject {
+    Subject::new(text).expect("a contract's subject is a subject")
 }
 
 /// A new token's hash.
