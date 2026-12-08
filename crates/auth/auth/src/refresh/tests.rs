@@ -71,6 +71,8 @@ async fn a_token_is_64_hex_characters_kept_out_of_logs() {
     check!(RefreshToken::new(&token[1..]).is_err());
     check!(RefreshToken::new(format!(" {token}")).is_err());
     check!(RefreshToken::new(format!("{token}\n")).is_err());
+    check!(RefreshToken::new("a".repeat(65)).is_err());
+    check!(RefreshToken::new(format!("{}g", &token[1..])).is_err());
 }
 
 #[tokio::test]

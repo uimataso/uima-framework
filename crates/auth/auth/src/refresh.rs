@@ -147,6 +147,9 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
     /// [`Conflict`](FailureKind::Conflict) when other refreshes of the sign-in keep writing first,
     /// and with [`Other`](FailureKind::Other) when the subject kept for it doesn't parse as a `T`.
     ///
+    /// After a conflict the sign-in has moved on without `token`, so trading it again is a reuse;
+    /// the service answers the conflict as an error instead of retrying with it.
+    ///
     /// # Panics
     ///
     /// When `now` is so near the end of time that the sign-in's expiry is past it.
