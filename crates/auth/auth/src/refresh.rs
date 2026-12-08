@@ -94,14 +94,18 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
     }
 
     /// The first token of a new sign-in of `subject`, at `now`.
+    ///
+    /// # Panics
+    ///
+    /// When `now` is so near the end of time that the sign-in's expiry is past it.
     pub async fn issue(&self, subject: &T, now: Timestamp) -> Result<IssuedToken, Failure> {
         let token = RefreshToken::generate();
         let family = NewFamily {
             uid: FamilyUid::generate(),
             subject: subject.to_string(),
             created_at: now,
-            idle_expires_at: after(now, self.idle),
-            expires_at: after(now, self.max),
+            idle_expires_at: now + self.idle,
+            expires_at: now + self.max,
         };
         self.store.create(&family, &TokenHash::of(&token)).await?;
         Ok(IssuedToken {
@@ -116,6 +120,10 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
     /// Fails with [`Invalid`](RefreshError::Invalid) for a token unknown, revoked or expired,
     /// and with [`Reused`](RefreshError::Reused) for one spent before, past the [`GRACE`], which
     /// revokes its sign-in.
+    ///
+    /// # Panics
+    ///
+    /// When `now` is so near the end of time that the sign-in's expiry is past it.
     pub async fn refresh(
         &self,
         token: &RefreshToken,
@@ -174,7 +182,7 @@ impl<S: RefreshTokenStore, T> RefreshTokenIssuer<S, T> {
         now: Timestamp,
     ) -> Result<Option<(RefreshToken, Timestamp)>, Failure> {
         let next = RefreshToken::generate();
-        let idle_expires_at = after(now, self.idle);
+        let idle_expires_at = now + self.idle;
         let rotation = Rotation {
             family: found.family.uid,
             from: found.generation,
@@ -253,8 +261,7 @@ fn judge(found: &Found, now: Timestamp) -> Judged {
     if found.generation == family.generation {
         return Judged::Rotate;
     }
-    if found.generation.checked_add(1) == Some(family.generation)
-        && now < after(family.rotated_at, GRACE)
+    if found.generation.checked_add(1) == Some(family.generation) && now < family.rotated_at + GRACE
     {
         return Judged::Again;
     }
@@ -268,12 +275,6 @@ fn written_then(
     expires_at: Timestamp,
 ) -> Option<(RefreshToken, Timestamp)> {
     (written == Written::Done).then_some((next, expires_at))
-}
-
-/// `now` plus `ttl`, which a ttl's range keeps within a timestamp's.
-fn after(now: Timestamp, ttl: Duration) -> Timestamp {
-    now.checked_add(ttl)
-        .expect("a refresh ttl of a year at most from a time before 9000 stays in range")
 }
 
 /// The subject kept for a family, which was a `T` when kept.
