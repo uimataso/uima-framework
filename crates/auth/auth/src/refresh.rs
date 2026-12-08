@@ -52,6 +52,7 @@ use std::time::Duration;
 
 use anyhow::anyhow;
 use sha2::{Digest as _, Sha256};
+use tracing::warn;
 use uima_core::{Failure, FailureKind};
 use uima_metrics::{Counter, metrics};
 use uima_time::jiff::Timestamp;
@@ -252,7 +253,7 @@ impl<S: RefreshTokenStore, T> RefreshTokenIssuer<S, T> {
     async fn revoke_reused(&self, family: &Family) -> Result<RefreshError, Failure> {
         self.store.revoke(family.uid).await?;
         RefreshMetrics::reuses().increment(1);
-        tracing::warn!(
+        warn!(
             family = %family.uid,
             "a spent refresh token was traded again, so its sign-in is revoked"
         );
@@ -351,12 +352,17 @@ impl RefreshToken {
 
 /// The SHA-256 of a [`RefreshToken`], which the store keeps in its place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct TokenHash(pub [u8; 32]);
+pub struct TokenHash([u8; 32]);
 
 impl TokenHash {
     /// The hash of `token`.
     pub fn of(token: &RefreshToken) -> Self {
         Self(Sha256::digest(token.expose().as_bytes()).into())
+    }
+
+    /// The hash's bytes, as a store keeps them.
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
     }
 }
 
@@ -371,6 +377,24 @@ uima_core::duration!(
     /// [`RefreshMaxTtl::MIN`]`..=`[`RefreshMaxTtl::MAX`], a minute to a year.
     pub RefreshMaxTtl, range = Duration::from_secs(60)..=Duration::from_secs(365 * 24 * 60 * 60)
 );
+
+/// The subject kept for a family, which was a `T` when kept.
+fn parse_subject<T: FromStr>(subject: &str) -> Result<T, Failure> {
+    subject.parse().map_err(|_| subject_unparsed())
+}
+
+/// The failure of a subject whose text doesn't parse back to it.
+fn subject_unparsed() -> Failure {
+    Failure::new(
+        FailureKind::Other,
+        anyhow!("a sign-in's subject doesn't parse back from its text"),
+    )
+}
+
+/// When a sign-in expires, at the earlier of its idle and its max expiry.
+fn ends_at(idle_expires_at: Timestamp, expires_at: Timestamp) -> Timestamp {
+    idle_expires_at.min(expires_at)
+}
 
 /// What a refresh does with the token traded in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -401,11 +425,6 @@ fn judge(found: &Found, now: Timestamp) -> Judged {
     Judged::Reused
 }
 
-/// When a sign-in expires, at the earlier of its idle and its max expiry.
-fn ends_at(idle_expires_at: Timestamp, expires_at: Timestamp) -> Timestamp {
-    idle_expires_at.min(expires_at)
-}
-
 /// `next` and when its sign-in expires, once written.
 fn written_then(
     written: Written,
@@ -413,17 +432,4 @@ fn written_then(
     expires_at: Timestamp,
 ) -> Option<(RefreshToken, Timestamp)> {
     (written == Written::Done).then_some((next, expires_at))
-}
-
-/// The subject kept for a family, which was a `T` when kept.
-fn parse_subject<T: FromStr>(subject: &str) -> Result<T, Failure> {
-    subject.parse().map_err(|_| subject_unparsed())
-}
-
-/// The failure of a subject whose text doesn't parse back to it.
-fn subject_unparsed() -> Failure {
-    Failure::new(
-        FailureKind::Other,
-        anyhow!("a sign-in's subject doesn't parse back from its text"),
-    )
 }

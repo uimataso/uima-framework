@@ -541,7 +541,7 @@ struct Paused {
     paused: Arc<Mutex<Vec<Pause>>>,
 }
 
-/// A paused write: its name, the sender telling it is reached and the receiver letting it go.
+/// A paused write, with its name, the sender telling it is reached and the receiver letting it go.
 type Pause = (&'static str, oneshot::Sender<()>, oneshot::Receiver<()>);
 
 impl Paused {

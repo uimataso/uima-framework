@@ -1,5 +1,6 @@
 //! [`PurgeJob`], which deletes the sign-ins that ended.
 
+use tracing::debug;
 use uima_cancel::CancelToken;
 use uima_core::Failure;
 use uima_time::{Clock, SystemClock};
@@ -43,7 +44,7 @@ impl<S: RefreshTokenStore, C: Clock> Job for PurgeJob<S, C> {
             .purge(self.clock.now())
             .await
             .map_err(Failure::from)?;
-        tracing::debug!(purged, "purged the sign-ins that ended");
+        debug!(purged, "purged the sign-ins that ended");
         Ok(())
     }
 }

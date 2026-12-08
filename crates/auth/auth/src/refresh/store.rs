@@ -87,7 +87,7 @@ pub struct Family {
     pub expires_at: Timestamp,
 }
 
-/// What [`RefreshTokenStore::find`] found: the token's family and the generation it was issued at.
+/// What [`RefreshTokenStore::find`] found, the token's family and the generation it was issued at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     pub family: Family,
