@@ -123,47 +123,20 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
     ) -> Result<Refreshed<T>, RefreshError> {
         let hash = TokenHash::of(token);
         for _ in 0..ATTEMPTS {
-            let Some(found) = self.store.find(&hash).await? else {
-                return Err(RefreshError::Invalid);
-            };
-            let family = &found.family;
-            let next = RefreshToken::generate();
-            let (written, expires_at) = match judge(&found, now) {
+            let found = self.store.find(&hash).await?.ok_or(RefreshError::Invalid)?;
+            let subject = parse_subject(&found.family.subject)?;
+            let next = match judge(&found, now) {
                 Judged::Invalid => return Err(RefreshError::Invalid),
-                Judged::Reused => {
-                    self.store.revoke(family.uid, now).await?;
-                    RefreshMetrics::reuses().increment(1);
-                    tracing::warn!(
-                        family = %family.uid,
-                        "a spent refresh token was traded again, so its sign-in is revoked"
-                    );
-                    return Err(RefreshError::Reused);
-                }
-                Judged::Rotate => {
-                    let idle_expires_at = after(now, self.idle);
-                    let rotation = Rotation {
-                        family: family.uid,
-                        from: found.generation,
-                        token: TokenHash::of(&next),
-                        at: now,
-                        idle_expires_at,
-                    };
-                    (self.store.rotate(&rotation).await?, idle_expires_at)
-                }
-                Judged::Again => {
-                    let written = self
-                        .store
-                        .add(family.uid, family.generation, &TokenHash::of(&next))
-                        .await?;
-                    (written, family.idle_expires_at)
-                }
+                Judged::Reused => return Err(self.revoke_reused(&found.family, now).await?),
+                Judged::Rotate => self.rotate(&found, now).await?,
+                Judged::Again => self.again(&found).await?,
             };
-            if written == Written::Done {
+            if let Some((token, expires_at)) = next {
                 return Ok(Refreshed {
-                    subject: parse_subject(&family.subject)?,
-                    family: family.uid,
-                    token: next,
-                    expires_at: expires_at.min(family.expires_at),
+                    subject,
+                    family: found.family.uid,
+                    token,
+                    expires_at,
                 });
             }
         }
@@ -189,6 +162,63 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
     /// Gives how many it revoked.
     pub async fn revoke_subject(&self, subject: &T, now: Timestamp) -> Result<u64, Failure> {
         Ok(self.store.revoke_subject(&subject.to_string(), now).await?)
+    }
+}
+
+impl<S: RefreshTokenStore, T> RefreshTokenIssuer<S, T> {
+    /// Moves the token's family to the next generation, giving its first token and when the
+    /// sign-in expires, or `None` when the family moved on first.
+    async fn rotate(
+        &self,
+        found: &Found,
+        now: Timestamp,
+    ) -> Result<Option<(RefreshToken, Timestamp)>, Failure> {
+        let next = RefreshToken::generate();
+        let idle_expires_at = after(now, self.idle);
+        let rotation = Rotation {
+            family: found.family.uid,
+            from: found.generation,
+            token: TokenHash::of(&next),
+            at: now,
+            idle_expires_at,
+        };
+        let written = self.store.rotate(&rotation).await?;
+        Ok(written_then(
+            written,
+            next,
+            idle_expires_at.min(found.family.expires_at),
+        ))
+    }
+
+    /// Another token of the family's newest generation, and when the sign-in expires, or `None`
+    /// when the family moved on first.
+    async fn again(&self, found: &Found) -> Result<Option<(RefreshToken, Timestamp)>, Failure> {
+        let family = &found.family;
+        let next = RefreshToken::generate();
+        let written = self
+            .store
+            .add(family.uid, family.generation, &TokenHash::of(&next))
+            .await?;
+        Ok(written_then(
+            written,
+            next,
+            family.idle_expires_at.min(family.expires_at),
+        ))
+    }
+
+    /// Revokes the family of a token traded again, and gives the error to answer with.
+    async fn revoke_reused(
+        &self,
+        family: &Family,
+        now: Timestamp,
+    ) -> Result<RefreshError, Failure> {
+        self.store.revoke(family.uid, now).await?;
+        RefreshMetrics::reuses().increment(1);
+        tracing::warn!(
+            family = %family.uid,
+            "a spent refresh token was traded again, so its sign-in is revoked"
+        );
+        Ok(RefreshError::Reused)
     }
 }
 
@@ -229,6 +259,15 @@ fn judge(found: &Found, now: Timestamp) -> Judged {
         return Judged::Again;
     }
     Judged::Reused
+}
+
+/// `next` and when its sign-in expires, once written.
+fn written_then(
+    written: Written,
+    next: RefreshToken,
+    expires_at: Timestamp,
+) -> Option<(RefreshToken, Timestamp)> {
+    (written == Written::Done).then_some((next, expires_at))
 }
 
 /// `now` plus `ttl`, which a ttl's range keeps within a timestamp's.

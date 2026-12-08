@@ -258,19 +258,21 @@ async fn revoke_subject_signs_out_every_sign_in_of_the_subject_only() {
 }
 
 #[tokio::test]
-async fn a_subject_kept_that_doesn_t_parse_fails() {
+async fn a_subject_kept_that_doesn_t_parse_fails_leaving_the_token_unspent() {
     let store = MemoryRefreshTokenStore::default();
     let issued = RefreshTokenIssuer::<_, String>::new(store.clone(), IDLE, MAX)
         .issue(&"not-a-uid".to_owned(), at(0))
         .await
         .unwrap();
 
-    let refreshed = RefreshTokenIssuer::<_, UserUid>::new(store, IDLE, MAX)
+    let refreshed = RefreshTokenIssuer::<_, UserUid>::new(store.clone(), IDLE, MAX)
         .refresh(&issued.token, at(1))
         .await;
 
     assert!(let Err(RefreshError::Failed(failure)) = refreshed);
     check!(failure.kind() == FailureKind::Other);
+    let found = store.find(&TokenHash::of(&issued.token)).await.unwrap();
+    check!(found.map(|found| found.family.generation) == Some(0));
 }
 
 /// A store whose family always moves on between a find and a write.
