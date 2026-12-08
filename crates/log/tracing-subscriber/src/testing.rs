@@ -2,12 +2,12 @@
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
-use tracing::subscriber::DefaultGuard;
-use tracing::{Level, Subscriber};
+use tracing::subscriber::{DefaultGuard, NoSubscriber};
+use tracing::{Dispatch, Level, Subscriber};
 use tracing_subscriber::layer::{Context, SubscriberExt as _};
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::{Layer, Registry};
@@ -39,6 +39,12 @@ pub struct LogCapture {
 impl LogCapture {
     /// Starts recording this thread's events, at every level and from every target.
     pub fn start() -> Self {
+        // With one subscriber in the process, tracing asks only the thread that first logs at a
+        // callsite, so a thread without a capture would turn the callsite off for this capture
+        // until the next subscriber is made. A second subscriber, kept for the run, makes it ask
+        // every subscriber.
+        static KEPT: OnceLock<Dispatch> = OnceLock::new();
+        KEPT.get_or_init(|| Dispatch::new(NoSubscriber::default()));
         let events = Arc::new(Mutex::new(Vec::new()));
         let recorder = Recorder(Arc::clone(&events));
         let guard = tracing::subscriber::set_default(Registry::default().with(recorder));
@@ -404,6 +410,19 @@ mod tests {
             .unwrap();
 
         check!(logs.events().is_empty());
+    }
+
+    #[test]
+    fn records_an_event_another_thread_logged_first() {
+        fn retrying() {
+            tracing::warn!("retrying later");
+        }
+        let logs = LogCapture::start();
+        std::thread::spawn(retrying).join().unwrap();
+
+        retrying();
+
+        check!(logs.has_message(Level::WARN, "retrying"));
     }
 
     #[tokio::test]
