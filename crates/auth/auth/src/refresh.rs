@@ -2,10 +2,10 @@
 //! tokens, and rotates them as RFC 9700 asks of a mobile app's or a browser's.
 //!
 //! Each sign-in is a family of the tokens rotated from its first, the grant of RFC 9700 and the
-//! token family of Auth0. A refresh gives the next token
-//! and spends the one traded in. A spent token traded again means two parties hold the family's
-//! tokens, so the whole family is revoked, signing out both the user and whoever stole it; only
-//! the token traded in just before the newest is taken again, for [`GRACE`] after it was traded,
+//! token family of Auth0. A refresh gives the next token and spends the one traded in. A spent
+//! token traded again means two parties hold the family's tokens, so the whole family is revoked,
+//! signing out both the user and whoever stole it; only the token traded in just before the
+//! newest is taken again, for [`GRACE`] after it was traded,
 //! as a client sends two refreshes at once.
 //!
 //! A sign-in expires once it goes [`RefreshIdleTtl`] without a refresh, and [`RefreshMaxTtl`]
@@ -141,11 +141,11 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
     /// Who signed in may have been disabled since; the service checks they still may sign in, or
     /// revokes their sign-ins with [`revoke_subject`](Self::revoke_subject) when it disables them.
     ///
-    /// Fails with [`Invalid`](RefreshError::Invalid) for a token unknown, revoked or expired,
-    /// and with [`Reused`](RefreshError::Reused) for one spent before, other than the one spent
-    /// just before the newest within the [`GRACE`], which revokes its sign-in. Fails with a [`Conflict`](FailureKind::Conflict) when other refreshes
-    /// of the sign-in keep writing first, and with [`Other`](FailureKind::Other) when the subject
-    /// kept for it doesn't parse as a `T`.
+    /// Fails with [`Invalid`](RefreshError::Invalid) for a token unknown, revoked or expired.
+    /// Fails with [`Reused`](RefreshError::Reused), revoking its sign-in, for a token spent
+    /// before, other than the one spent just before the newest within the [`GRACE`]. Fails with a
+    /// [`Conflict`](FailureKind::Conflict) when other refreshes of the sign-in keep writing first,
+    /// and with [`Other`](FailureKind::Other) when the subject kept for it doesn't parse as a `T`.
     ///
     /// # Panics
     ///
@@ -160,13 +160,18 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
         let mut lost = false;
         for _ in 0..ATTEMPTS {
             let found = self.store.find(&hash).await?.ok_or(RefreshError::Invalid)?;
-            let subject = parse_subject(&found.family.subject)?;
-            let next = match judge(&found, now) {
+            let (subject, next) = match judge(&found, now) {
                 Judged::Invalid => return Err(RefreshError::Invalid),
                 Judged::Reused if lost => break,
                 Judged::Reused => return Err(self.revoke_reused(&found.family).await?),
-                Judged::Rotate => self.rotate(&found, now).await?,
-                Judged::Again => self.again(&found).await?,
+                Judged::Rotate => (
+                    parse_subject(&found.family.subject)?,
+                    self.rotate(&found, now).await?,
+                ),
+                Judged::Again => (
+                    parse_subject(&found.family.subject)?,
+                    self.again(&found).await?,
+                ),
             };
             if let Some((token, expires_at)) = next {
                 return Ok(Refreshed {

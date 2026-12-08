@@ -245,17 +245,17 @@ async fn revoke_signs_out_only_the_token_s_sign_in() {
 }
 
 #[tokio::test]
-async fn revoke_takes_an_expired_or_a_spent_token_without_counting_a_reuse() {
+async fn revoke_takes_a_spent_token_without_counting_a_reuse() {
     let metrics = MetricsCapture::new();
     let _recording = metrics.start();
     let issuer = issuer();
-    let user = UserUid::generate();
-    let expired = issuer.issue(&user, at(0)).await.unwrap();
-    let spent = issuer.issue(&user, at(0)).await.unwrap();
+    let spent = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
     let newest = issuer.refresh(&spent.token, at(1)).await.unwrap();
+    let expired = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+    assert!(let Err(RefreshError::Invalid) = issuer.refresh(&expired.token, at(3600)).await);
 
-    issuer.revoke(&expired.token).await.unwrap();
     issuer.revoke(&spent.token).await.unwrap();
+    issuer.revoke(&expired.token).await.unwrap();
 
     assert!(let Err(RefreshError::Invalid) = issuer.refresh(&newest.token, at(101)).await);
     check!(metrics.counter("auth_refresh_token_reuses_total", &[]) == None);
@@ -327,6 +327,25 @@ async fn a_subject_kept_that_doesn_t_parse_fails_leaving_the_token_unspent() {
     check!(failure.kind() == FailureKind::Other);
     let found = store.find(&TokenHash::of(&issued.token)).await.unwrap();
     check!(found.map(|found| found.family.generation) == Some(0));
+}
+
+#[tokio::test]
+async fn a_token_of_a_subject_kept_that_doesn_t_parse_is_still_judged() {
+    let metrics = MetricsCapture::new();
+    let _recording = metrics.start();
+    let store = MemoryRefreshTokenStore::default();
+    let strings = RefreshTokenIssuer::<_, String>::new(store.clone(), IDLE, MAX);
+    let spent = strings.issue(&"not-a-uid".to_owned(), at(0)).await.unwrap();
+    strings.refresh(&spent.token, at(1)).await.unwrap();
+    let expired = strings.issue(&"not-a-uid".to_owned(), at(0)).await.unwrap();
+    let uids = RefreshTokenIssuer::<_, UserUid>::new(store, IDLE, MAX);
+
+    let reused = uids.refresh(&spent.token, at(100)).await;
+    let late = uids.refresh(&expired.token, at(3600)).await;
+
+    assert!(let Err(RefreshError::Reused) = reused);
+    check!(metrics.counter("auth_refresh_token_reuses_total", &[]) == Some(1));
+    assert!(let Err(RefreshError::Invalid) = late);
 }
 
 /// A subject that displays as `user:7` but doesn't parse from it.
@@ -500,6 +519,7 @@ async fn a_refresh_whose_rotation_another_wins_gives_a_token_of_the_new_generati
 #[tokio::test]
 async fn a_refresh_that_loses_both_writes_fails_as_a_conflict() {
     let metrics = MetricsCapture::new();
+    let _recording = metrics.start();
     let issuer = RefreshTokenIssuer::<_, UserUid>::new(Racing::new(2), IDLE, MAX);
     let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
 
@@ -590,6 +610,43 @@ async fn soon<F: Future>(future: F) -> F::Output {
 }
 
 #[tokio::test]
+async fn a_refresh_that_loses_its_rotation_while_the_sign_in_moves_on_twice_is_no_reuse() {
+    let metrics = MetricsCapture::new();
+    let _recording = metrics.start();
+    let store = Paused::default();
+    let issuer = Arc::new(RefreshTokenIssuer::<_, UserUid>::new(
+        store.clone(),
+        IDLE,
+        MAX,
+    ));
+    let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+    let token = RefreshToken::new(issued.token.expose()).unwrap();
+
+    // The token is the newest when this refresh finds it, but its rotate waits.
+    let (at_rotate, go) = store.pause("rotate");
+    let late = tokio::spawn({
+        let issuer = issuer.clone();
+        async move { issuer.refresh(&token, at(1)).await }
+    });
+    soon(at_rotate).await.unwrap();
+    // Another refresh of the same token rotates first, and the client goes on with its token, so
+    // the late one finds its token two generations behind.
+    let first = soon(issuer.refresh(&issued.token, at(1))).await.unwrap();
+    let next = soon(issuer.refresh(&first.token, at(2))).await.unwrap();
+    go.send(()).unwrap();
+
+    let late = soon(late).await.unwrap();
+
+    assert!(let Err(RefreshError::Failed(failure)) = late);
+    check!(failure.kind() == FailureKind::Conflict);
+    check!(
+        issuer.refresh(&next.token, at(3)).await.is_ok(),
+        "the sign-in goes on"
+    );
+    check!(metrics.counter("auth_refresh_token_reuses_total", &[]) == None);
+}
+
+#[tokio::test]
 async fn a_refresh_that_loses_its_writes_while_the_sign_in_moves_on_is_no_reuse() {
     let metrics = MetricsCapture::new();
     let _recording = metrics.start();
@@ -633,9 +690,12 @@ async fn a_refresh_that_loses_its_writes_while_the_sign_in_moves_on_is_no_reuse(
 async fn the_purge_job_deletes_the_sign_ins_that_ended_by_its_clock() {
     let store = MemoryRefreshTokenStore::default();
     let issuer = RefreshTokenIssuer::<_, UserUid>::new(store.clone(), IDLE, MAX);
+    let metrics = MetricsCapture::new();
+    let _recording = metrics.start();
     let ended = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
-    let live = issuer.issue(&UserUid::generate(), at(1)).await.unwrap();
-    let mut job = PurgeJob::on(store.clone(), SimulatedClock::new_at(at(3600)));
+    issuer.refresh(&ended.token, at(1)).await.unwrap();
+    let live = issuer.issue(&UserUid::generate(), at(2)).await.unwrap();
+    let mut job = PurgeJob::on(store.clone(), SimulatedClock::new_at(at(3601)));
     let logs = LogCapture::start();
 
     job.run_once(&CancelToken::new()).await.unwrap();
@@ -643,6 +703,12 @@ async fn the_purge_job_deletes_the_sign_ins_that_ended_by_its_clock() {
     let events = logs.events();
     check!(events.len() == 1);
     check!(events[0].fields["purged"] == "1");
+    assert!(
+        let Err(RefreshError::Invalid) = issuer.refresh(&ended.token, at(3700)).await,
+        "a spent token of a purged sign-in is only invalid"
+    );
+    check!(metrics.counter("auth_refresh_token_reuses_total", &[]) == None);
+    check!(logs.events().len() == 1, "nothing warned");
 
     check!(job.name() == "purge-refresh-tokens");
     check!(store.find(&TokenHash::of(&ended.token)).await.unwrap() == None);
