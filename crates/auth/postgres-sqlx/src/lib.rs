@@ -29,6 +29,10 @@ use uima_client_postgres_sqlx::{PgContext as _, PostgresClient};
 use uima_core::{Failure, FailureKind, HasUnitOfWork as _, PortResult, Uuid};
 use uima_time::jiff::Timestamp;
 
+/// How many sign-ins a purge deletes in each statement, so it holds no more of their rows at once
+/// than it deletes in one.
+const PURGE_BATCH: u64 = 1000;
+
 /// The migrations that make the `uima_refresh_families` and `uima_refresh_tokens` tables,
 /// recorded in `_uima_auth_migrations` apart from the app's own, so the app runs them with
 /// [`PostgresClient::migrate`] beside its own.
@@ -100,7 +104,14 @@ impl RefreshTokenStore for PostgresRefreshTokenStore {
     }
 
     async fn purge(&self, now: Timestamp) -> PortResult<u64> {
-        query::purge(self.postgres.pool(), now).await
+        let mut purged = 0;
+        loop {
+            let batch = query::purge(self.postgres.pool(), now, PURGE_BATCH).await?;
+            purged += batch;
+            if batch < PURGE_BATCH {
+                return Ok(purged);
+            }
+        }
     }
 }
 
@@ -290,10 +301,11 @@ mod query {
         Ok(deleted.rows_affected())
     }
 
-    /// Deletes each family that ended at or before `now` with its tokens, giving how many.
+    /// Deletes up to `limit` of the families that ended at or before `now`, with their tokens,
+    /// giving how many.
     ///
     /// Locks them in the order of their uids, as [`revoke_subject`] does.
-    pub async fn purge<'c>(e: impl PgExecutor<'c>, now: Timestamp) -> PortResult<u64> {
+    pub async fn purge<'c>(e: impl PgExecutor<'c>, now: Timestamp, limit: u64) -> PortResult<u64> {
         let deleted = sqlx::query(indoc! {"
             DELETE FROM uima_refresh_families
             WHERE uid IN (
@@ -301,10 +313,12 @@ mod query {
               WHERE LEAST(idle_expires_at, expires_at)
                 <= timestamptz 'epoch' + $1
               ORDER BY uid
+              LIMIT $2
               FOR UPDATE
             )
         "})
         .bind(since_epoch(now))
+        .bind(i64::try_from(limit).expect("a purge's batch fits in i64"))
         .execute(e)
         .await
         .pg_context("failed to purge the sign-ins that ended")?;
@@ -371,6 +385,9 @@ mod tests {
         let postgres = TestPostgres::start_with_migrators(&[&app, migrator()]).await;
         contract::run_all(async || PostgresRefreshTokenStore::new(postgres.isolated().await)).await;
 
+        // The store's own cases, on the server the contract ran on: how its locks order writes
+        // at once, and what it gives for a row it didn't write.
+
         // The purge would lock the families by when they end, and the revoke by where they lie.
         revoke_subject_and_purge_at_once_on_a_big_table_both_delete(&postgres, [1, 3, 2, 4]).await;
         // When they end is the order of their uids, so only the revoke would lock in another.
@@ -378,6 +395,36 @@ mod tests {
         an_add_waits_for_a_rotation_of_its_family_and_is_stale(&postgres).await;
         a_rotation_waits_for_an_add_to_its_family_and_forgets_its_token(&postgres).await;
         a_row_the_store_didn_t_write_fails_as_other(&postgres).await;
+        purge_deletes_in_batches_every_sign_in_that_ended(&postgres).await;
+    }
+
+    async fn purge_deletes_in_batches_every_sign_in_that_ended(postgres: &TestPostgres) {
+        let postgres = postgres.isolated().await;
+        let store = PostgresRefreshTokenStore::new(postgres.clone());
+        let ended = 2 * PURGE_BATCH + 1;
+        sqlx::query(indoc::indoc! {"
+            INSERT INTO uima_refresh_families
+            SELECT gen_random_uuid(), 'user-' || i, 0, '2000-01-01', '2000-01-01', '2000-01-01'
+            FROM generate_series(1, $1) AS i
+        "})
+        .bind(i64::try_from(ended).unwrap())
+        .execute(postgres.pool())
+        .await
+        .unwrap();
+
+        check!(
+            store
+                .purge(Timestamp::from_second(1_798_761_600).unwrap())
+                .await
+                .unwrap()
+                == ended
+        );
+
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM uima_refresh_families")
+            .fetch_one(postgres.pool())
+            .await
+            .unwrap();
+        check!(left == 0);
     }
 
     async fn a_rotation_waits_for_an_add_to_its_family_and_forgets_its_token(
