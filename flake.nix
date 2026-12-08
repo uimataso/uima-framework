@@ -46,6 +46,8 @@
           root = ./.;
           # `sqlx::migrate!` reads these at compile time.
           extraSrc = [
+            ./crates/auth/postgres-sqlx/migrations
+            ./crates/auth/postgres-sqlx/testdata
             ./crates/lock/postgres-sqlx/migrations
             ./crates/lock/postgres-sqlx/testdata
           ];

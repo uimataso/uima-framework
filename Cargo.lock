@@ -3940,6 +3940,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "uima-auth-postgres-sqlx"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "indoc",
+ "sqlx",
+ "tokio",
+ "uima-auth",
+ "uima-client-postgres-sqlx",
+ "uima-core",
+ "uima-time",
+]
+
+[[package]]
 name = "uima-cancel"
 version = "0.0.0"
 dependencies = [
