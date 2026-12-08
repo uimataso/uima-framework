@@ -7,10 +7,14 @@ use uima_testing::{check, run_case};
 use super::*;
 use crate::refresh::RefreshToken;
 
+/// How many times a case of writes at once runs, each a new chance for them to interleave.
+const AT_ONCE: usize = 20;
+
 /// Runs every case, each on its own store from `isolated`.
 pub async fn run_all<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) {
     run_case(&isolated, create_keeps_a_family_at_generation_0).await;
     run_case(&isolated, find_of_an_unknown_token_is_none).await;
+    run_case(&isolated, times_far_ahead_are_kept_to_the_microsecond).await;
     run_case(&isolated, rotate_moves_the_family_to_the_next_generation).await;
     run_case(&isolated, rotate_from_another_generation_is_stale).await;
     run_case(&isolated, rotate_of_a_revoked_or_gone_family_is_stale).await;
@@ -63,6 +67,30 @@ pub async fn find_of_an_unknown_token_is_none(
     created(store, "user-7").await?;
 
     check!(store.find(&token()).await? == None);
+    Ok(())
+}
+
+pub async fn times_far_ahead_are_kept_to_the_microsecond(
+    store: &impl RefreshTokenStore,
+) -> anyhow::Result<()> {
+    let last = Timestamp::from_second(Timestamp::MAX.as_second())? - Duration::from_micros(1);
+    let family = NewFamily {
+        // Past 2^53 microseconds, which a 64-bit float no longer counts one by one.
+        idle_expires_at: Timestamp::from_microsecond((1 << 53) + 1)?,
+        expires_at: last,
+        ..new_family("user-7")
+    };
+    let token = token();
+    store.create(&family, &token).await?;
+
+    let found = store.find(&token).await?;
+    check!(
+        found
+            == Some(Found {
+                family: kept(&family),
+                generation: 0
+            })
+    );
     Ok(())
 }
 
@@ -395,9 +423,6 @@ pub async fn subjects_are_kept_as_given(store: &impl RefreshTokenStore) -> anyho
     }
     Ok(())
 }
-
-/// How many times a case of writes at once runs, each a new chance for them to interleave.
-const AT_ONCE: usize = 20;
 
 pub async fn rotate_and_revoke_at_once_leave_no_token(
     store: &impl RefreshTokenStore,
