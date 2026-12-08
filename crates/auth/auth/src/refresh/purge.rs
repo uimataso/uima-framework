@@ -7,10 +7,10 @@ use uima_worker::Job;
 
 use super::RefreshTokenStore;
 
-/// A [`Job`] that deletes from `S` each sign-in revoked or expired by the time from `C`, with its
-/// tokens, for a runner such as [`periodic::Runner`](uima_worker::periodic::Runner) to run.
+/// A [`Job`] that deletes from `S` each sign-in expired by the time from `C`, with its tokens, for
+/// a runner such as [`periodic::Runner`](uima_worker::periodic::Runner) to run.
 ///
-/// A token of a deleted sign-in is as invalid as one of a revoked sign-in, but trading it in no
+/// A token of a deleted sign-in is as invalid as one of an expired sign-in, but trading it in no
 /// longer revokes anything or counts as a reuse.
 #[derive(Debug)]
 pub struct PurgeJob<S, C = SystemClock> {

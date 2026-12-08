@@ -236,12 +236,9 @@ async fn revoke_signs_out_only_the_token_s_sign_in() {
     let other = issuer.issue(&user, at(0)).await.unwrap();
     let rotated = issuer.refresh(&signed_out.token, at(1)).await.unwrap();
 
-    issuer.revoke(&signed_out.token, at(2)).await.unwrap();
-    issuer.revoke(&signed_out.token, at(3)).await.unwrap();
-    issuer
-        .revoke(&RefreshToken::generate(), at(3))
-        .await
-        .unwrap();
+    issuer.revoke(&signed_out.token).await.unwrap();
+    issuer.revoke(&signed_out.token).await.unwrap();
+    issuer.revoke(&RefreshToken::generate()).await.unwrap();
 
     assert!(let Err(RefreshError::Invalid) = issuer.refresh(&rotated.token, at(4)).await);
     check!(issuer.refresh(&other.token, at(4)).await.is_ok());
@@ -257,8 +254,8 @@ async fn revoke_takes_an_expired_or_a_spent_token_without_counting_a_reuse() {
     let spent = issuer.issue(&user, at(0)).await.unwrap();
     let newest = issuer.refresh(&spent.token, at(1)).await.unwrap();
 
-    issuer.revoke(&expired.token, at(3600)).await.unwrap();
-    issuer.revoke(&spent.token, at(100)).await.unwrap();
+    issuer.revoke(&expired.token).await.unwrap();
+    issuer.revoke(&spent.token).await.unwrap();
 
     assert!(let Err(RefreshError::Invalid) = issuer.refresh(&newest.token, at(101)).await);
     check!(metrics.counter("auth_refresh_token_reuses_total", &[]) == None);
@@ -272,11 +269,46 @@ async fn revoke_subject_signs_out_every_sign_in_of_the_subject_only() {
     let second = issuer.issue(&user, at(0)).await.unwrap();
     let other = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
 
-    check!(issuer.revoke_subject(&user, at(1)).await.unwrap() == 2);
+    check!(issuer.revoke_subject(&user).await.unwrap() == 2);
+    let after = issuer.issue(&user, at(1)).await.unwrap();
 
     assert!(let Err(RefreshError::Invalid) = issuer.refresh(&first.token, at(2)).await);
     assert!(let Err(RefreshError::Invalid) = issuer.refresh(&second.token, at(2)).await);
     check!(issuer.refresh(&other.token, at(2)).await.is_ok());
+    check!(
+        issuer.refresh(&after.token, at(2)).await.is_ok(),
+        "a sign-in issued after it stays"
+    );
+}
+
+#[tokio::test]
+#[should_panic(expected = "overflowed")]
+async fn issue_panics_when_the_sign_in_would_expire_past_the_end_of_time() {
+    let _ = issuer()
+        .issue(
+            &UserUid::generate(),
+            Timestamp::MAX - Duration::from_secs(10),
+        )
+        .await;
+}
+
+#[tokio::test]
+#[should_panic(expected = "overflowed")]
+async fn refresh_panics_when_the_sign_in_would_expire_past_the_end_of_time() {
+    let ttl = Duration::from_secs(60);
+    let issuer = RefreshTokenIssuer::<_, UserUid>::new(
+        MemoryRefreshTokenStore::default(),
+        RefreshIdleTtl::new(ttl).unwrap(),
+        RefreshMaxTtl::new(ttl).unwrap(),
+    );
+    let issued = issuer
+        .issue(&UserUid::generate(), Timestamp::MAX - ttl)
+        .await
+        .unwrap();
+
+    let _ = issuer
+        .refresh(&issued.token, Timestamp::MAX - Duration::from_secs(1))
+        .await;
 }
 
 #[tokio::test]
@@ -325,12 +357,13 @@ async fn issue_refuses_a_subject_that_doesn_t_parse_back() {
     assert!(let Err(failure) = issued);
     check!(failure.kind() == FailureKind::Other);
     check!(
-        store.revoke_subject("user:7", at(1)).await.unwrap() == 0,
+        store.revoke_subject("user:7").await.unwrap() == 0,
         "no sign-in kept"
     );
 }
 
-/// A store whose family moves on between a find and each of the first `stale` writes.
+/// A store where another refresh rotates the family first, between a find and each of the first
+/// `stale` writes.
 struct Racing {
     store: MemoryRefreshTokenStore,
     stale: usize,
@@ -350,6 +383,20 @@ impl Racing {
     fn loses(&self) -> bool {
         self.writes.fetch_add(1, Ordering::SeqCst) < self.stale
     }
+
+    /// Rotates `family` from `generation` as another refresh at [`at`]`(1)` does, so the write
+    /// that lost is stale.
+    async fn rotated_first(&self, family: FamilyUid, generation: u32) -> PortResult<Written> {
+        let rival = Rotation {
+            family,
+            from: generation,
+            token: TokenHash::of(&RefreshToken::generate()),
+            at: at(1),
+            idle_expires_at: at(1) + IDLE.get(),
+        };
+        self.store.rotate(&rival).await?;
+        Ok(Written::Stale)
+    }
 }
 
 impl RefreshTokenStore for Racing {
@@ -363,7 +410,7 @@ impl RefreshTokenStore for Racing {
 
     async fn rotate(&self, rotation: &Rotation) -> PortResult<Written> {
         if self.loses() {
-            return Ok(Written::Stale);
+            return self.rotated_first(rotation.family, rotation.from).await;
         }
         self.store.rotate(rotation).await
     }
@@ -375,17 +422,17 @@ impl RefreshTokenStore for Racing {
         token: &TokenHash,
     ) -> PortResult<Written> {
         if self.loses() {
-            return Ok(Written::Stale);
+            return self.rotated_first(family, generation).await;
         }
         self.store.add(family, generation, token).await
     }
 
-    async fn revoke(&self, family: FamilyUid, at: Timestamp) -> PortResult<()> {
-        self.store.revoke(family, at).await
+    async fn revoke(&self, family: FamilyUid) -> PortResult<()> {
+        self.store.revoke(family).await
     }
 
-    async fn revoke_subject(&self, subject: &str, at: Timestamp) -> PortResult<u64> {
-        self.store.revoke_subject(subject, at).await
+    async fn revoke_subject(&self, subject: &str) -> PortResult<u64> {
+        self.store.revoke_subject(subject).await
     }
 
     async fn purge(&self, now: Timestamp) -> PortResult<u64> {
@@ -394,26 +441,34 @@ impl RefreshTokenStore for Racing {
 }
 
 #[tokio::test]
-async fn a_refresh_that_keeps_losing_to_others_fails_as_a_conflict() {
-    let issuer = RefreshTokenIssuer::<_, UserUid>::new(Racing::new(3), IDLE, MAX);
+async fn a_refresh_whose_rotation_another_wins_gives_a_token_of_the_new_generation() {
+    let issuer = RefreshTokenIssuer::<_, UserUid>::new(Racing::new(1), IDLE, MAX);
+    let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+
+    let refreshed = issuer.refresh(&issued.token, at(1)).await.unwrap();
+
+    check!(issuer.store.writes.load(Ordering::SeqCst) == 2);
+    let found = issuer
+        .store
+        .store
+        .find(&TokenHash::of(&refreshed.token))
+        .await
+        .unwrap();
+    check!(found.map(|found| found.generation) == Some(1));
+}
+
+#[tokio::test]
+async fn a_refresh_that_loses_both_writes_fails_as_a_conflict() {
+    let metrics = MetricsCapture::new();
+    let issuer = RefreshTokenIssuer::<_, UserUid>::new(Racing::new(2), IDLE, MAX);
     let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
 
     let refreshed = issuer.refresh(&issued.token, at(1)).await;
 
     assert!(let Err(RefreshError::Failed(failure)) = refreshed);
     check!(failure.kind() == FailureKind::Conflict);
-    check!(issuer.store.writes.load(Ordering::SeqCst) == 3);
-}
-
-#[tokio::test]
-async fn a_refresh_tries_3_times_while_others_write_first() {
-    let issuer = RefreshTokenIssuer::<_, UserUid>::new(Racing::new(2), IDLE, MAX);
-    let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
-
-    let refreshed = issuer.refresh(&issued.token, at(1)).await;
-
-    check!(refreshed.is_ok(), "{refreshed:?}");
-    check!(issuer.store.writes.load(Ordering::SeqCst) == 3);
+    check!(issuer.store.writes.load(Ordering::SeqCst) == 2);
+    check!(metrics.counter("auth_refresh_token_reuses_total", &[]) == None);
 }
 
 /// A store that pauses the next write named in `paused`, telling when it is reached and waiting
@@ -474,12 +529,12 @@ impl RefreshTokenStore for Paused {
         self.store.add(family, generation, token).await
     }
 
-    async fn revoke(&self, family: FamilyUid, at: Timestamp) -> PortResult<()> {
-        self.store.revoke(family, at).await
+    async fn revoke(&self, family: FamilyUid) -> PortResult<()> {
+        self.store.revoke(family).await
     }
 
-    async fn revoke_subject(&self, subject: &str, at: Timestamp) -> PortResult<u64> {
-        self.store.revoke_subject(subject, at).await
+    async fn revoke_subject(&self, subject: &str) -> PortResult<u64> {
+        self.store.revoke_subject(subject).await
     }
 
     async fn purge(&self, now: Timestamp) -> PortResult<u64> {
@@ -565,8 +620,8 @@ fn spawns_each_call<S: RefreshTokenStore + Clone>(
     tokio::spawn(async move {
         let _ = issuer.issue(&user, at(0)).await;
         let _ = issuer.refresh(&token, at(0)).await;
-        let _ = issuer.revoke(&token, at(0)).await;
-        let _ = issuer.revoke_subject(&user, at(0)).await;
+        let _ = issuer.revoke(&token).await;
+        let _ = issuer.revoke_subject(&user).await;
         let _ = PurgeJob::new(store).run_once(&CancelToken::new()).await;
     });
 }
@@ -618,12 +673,12 @@ impl RefreshTokenStore for Broken {
         self.store.add(family, generation, token).await
     }
 
-    async fn revoke(&self, family: FamilyUid, at: Timestamp) -> PortResult<()> {
-        self.store.revoke(family, at).await
+    async fn revoke(&self, family: FamilyUid) -> PortResult<()> {
+        self.store.revoke(family).await
     }
 
-    async fn revoke_subject(&self, subject: &str, at: Timestamp) -> PortResult<u64> {
-        self.store.revoke_subject(subject, at).await
+    async fn revoke_subject(&self, subject: &str) -> PortResult<u64> {
+        self.store.revoke_subject(subject).await
     }
 
     async fn purge(&self, now: Timestamp) -> PortResult<u64> {

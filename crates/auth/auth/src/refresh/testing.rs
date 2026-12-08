@@ -29,11 +29,20 @@ impl MemoryRefreshTokenStore {
 }
 
 impl Kept {
-    /// The family to write to at `generation`, unless it moved on, was revoked or is gone.
+    /// The family to write to at `generation`, unless it moved on or is gone.
     fn at(&mut self, family: FamilyUid, generation: u32) -> Option<&mut Family> {
         self.families
             .get_mut(&family)
-            .filter(|family| family.generation == generation && family.revoked_at.is_none())
+            .filter(|family| family.generation == generation)
+    }
+
+    /// Deletes each family `ended` gives true for, with its tokens, and gives how many.
+    fn delete(&mut self, ended: impl Fn(&Family) -> bool) -> u64 {
+        let before = self.families.len();
+        self.families.retain(|_, family| !ended(family));
+        let Self { families, tokens } = self;
+        tokens.retain(|_, (family, _)| families.contains_key(family));
+        (before - families.len()) as u64
     }
 }
 
@@ -49,7 +58,6 @@ impl RefreshTokenStore for MemoryRefreshTokenStore {
                 rotated_at: family.created_at,
                 idle_expires_at: family.idle_expires_at,
                 expires_at: family.expires_at,
-                revoked_at: None,
             },
         );
         kept.tokens.insert(*token, (family.uid, 0));
@@ -93,34 +101,18 @@ impl RefreshTokenStore for MemoryRefreshTokenStore {
         Ok(Written::Done)
     }
 
-    async fn revoke(&self, family: FamilyUid, at: Timestamp) -> PortResult<()> {
-        if let Some(family) = self.kept().families.get_mut(&family) {
-            family.revoked_at.get_or_insert(at);
-        }
+    async fn revoke(&self, family: FamilyUid) -> PortResult<()> {
+        self.kept().delete(|kept| kept.uid == family);
         Ok(())
     }
 
-    async fn revoke_subject(&self, subject: &str, at: Timestamp) -> PortResult<u64> {
-        let mut revoked = 0;
-        for family in self.kept().families.values_mut() {
-            if family.subject == subject && family.revoked_at.is_none() {
-                family.revoked_at = Some(at);
-                revoked += 1;
-            }
-        }
-        Ok(revoked)
+    async fn revoke_subject(&self, subject: &str) -> PortResult<u64> {
+        Ok(self.kept().delete(|family| family.subject == subject))
     }
 
     async fn purge(&self, now: Timestamp) -> PortResult<u64> {
-        let mut kept = self.kept();
-        let before = kept.families.len();
-        kept.families.retain(|_, family| {
-            family.revoked_at.is_none_or(|at| at > now)
-                && family.idle_expires_at > now
-                && family.expires_at > now
-        });
-        let Kept { families, tokens } = &mut *kept;
-        tokens.retain(|_, (family, _)| families.contains_key(family));
-        Ok((before - families.len()) as u64)
+        Ok(self
+            .kept()
+            .delete(|family| family.idle_expires_at <= now || family.expires_at <= now))
     }
 }

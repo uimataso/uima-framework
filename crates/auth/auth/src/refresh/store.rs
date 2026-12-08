@@ -13,9 +13,10 @@ pub mod contract;
 /// The store sign-ins are kept in, such as a database table, each as a family of the refresh
 /// tokens rotated from its first.
 ///
-/// [`RefreshTokenIssuer`](super::RefreshTokenIssuer) calls it and decides whether a token refreshes; the
-/// store keeps the families and writes a rotation only from the generation it was found at, so
-/// of two refreshes at once only one rotates. It keeps every time to the microsecond.
+/// [`RefreshTokenIssuer`](super::RefreshTokenIssuer) calls it and decides whether a token
+/// refreshes; the store keeps the families and writes a rotation only from the generation it was
+/// found at, so of two refreshes at once only one rotates. It keeps every time to the
+/// microsecond, and a revoked family no longer.
 pub trait RefreshTokenStore: Send + Sync + 'static {
     /// Keeps a new family, with `token` as its generation 0.
     fn create(
@@ -31,14 +32,14 @@ pub trait RefreshTokenStore: Send + Sync + 'static {
     /// Moves the family to the generation after `rotation.from`, as of `rotation.at`, with
     /// `rotation.token` as a token of it.
     ///
-    /// Writes nothing and gives [`Written::Stale`] when the family is at another generation, is
-    /// revoked or is gone.
+    /// Writes nothing and gives [`Written::Stale`] when the family is at another generation or
+    /// is gone.
     fn rotate(&self, rotation: &Rotation) -> impl Future<Output = PortResult<Written>> + Send;
 
     /// Adds `token` to the family's `generation`, beside the token issued at it already.
     ///
-    /// Writes nothing and gives [`Written::Stale`] when the family is at another generation, is
-    /// revoked or is gone.
+    /// Writes nothing and gives [`Written::Stale`] when the family is at another generation or
+    /// is gone.
     fn add(
         &self,
         family: FamilyUid,
@@ -46,23 +47,15 @@ pub trait RefreshTokenStore: Send + Sync + 'static {
         token: &TokenHash,
     ) -> impl Future<Output = PortResult<Written>> + Send;
 
-    /// Revokes the family as of `at`, unless it is revoked already or gone.
-    fn revoke(
-        &self,
-        family: FamilyUid,
-        at: Timestamp,
-    ) -> impl Future<Output = PortResult<()>> + Send;
+    /// Deletes the family with its tokens, unless it is gone already.
+    fn revoke(&self, family: FamilyUid) -> impl Future<Output = PortResult<()>> + Send;
 
-    /// Revokes each of `subject`'s families not revoked yet, as of `at`.
+    /// Deletes each of `subject`'s families with their tokens.
     ///
-    /// Gives how many it revoked.
-    fn revoke_subject(
-        &self,
-        subject: &str,
-        at: Timestamp,
-    ) -> impl Future<Output = PortResult<u64>> + Send;
+    /// Gives how many it deleted.
+    fn revoke_subject(&self, subject: &str) -> impl Future<Output = PortResult<u64>> + Send;
 
-    /// Deletes each family, with its tokens, that was revoked or expired at or before `now`.
+    /// Deletes each family, with its tokens, that expired at or before `now`.
     ///
     /// Gives how many it deleted.
     fn purge(&self, now: Timestamp) -> impl Future<Output = PortResult<u64>> + Send;
@@ -86,13 +79,12 @@ pub struct NewFamily {
 pub struct Family {
     pub uid: FamilyUid,
     pub subject: String,
-    /// The generation of its newest tokens: 0 until its first rotation.
+    /// The generation of its newest tokens, 0 until its first rotation.
     pub generation: u32,
     /// When it last rotated, or was created when it hasn't.
     pub rotated_at: Timestamp,
     pub idle_expires_at: Timestamp,
     pub expires_at: Timestamp,
-    pub revoked_at: Option<Timestamp>,
 }
 
 /// What [`RefreshTokenStore::find`] found: the token's family and the generation it was issued at.
@@ -119,6 +111,6 @@ pub struct Rotation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Written {
     Done,
-    /// The family moved on, was revoked or is gone since it was found; nothing was written.
+    /// The family moved on or is gone since it was found; nothing was written.
     Stale,
 }

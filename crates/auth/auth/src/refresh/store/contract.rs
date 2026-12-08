@@ -18,12 +18,8 @@ pub async fn run_all<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) {
     run_case(&isolated, add_puts_a_token_beside_the_newest).await;
     run_case(&isolated, add_at_another_generation_is_stale).await;
     run_case(&isolated, add_to_a_revoked_or_gone_family_is_stale).await;
-    run_case(&isolated, revoke_keeps_the_first_time).await;
-    run_case(
-        &isolated,
-        revoke_subject_revokes_only_its_families_not_revoked_yet,
-    )
-    .await;
+    run_case(&isolated, revoke_deletes_the_family_with_its_tokens).await;
+    run_case(&isolated, revoke_subject_deletes_only_its_families).await;
     run_case(
         &isolated,
         purge_deletes_each_family_that_ended_with_its_tokens,
@@ -115,7 +111,7 @@ pub async fn rotate_of_a_revoked_or_gone_family_is_stale(
     store: &impl RefreshTokenStore,
 ) -> anyhow::Result<()> {
     let (family, first) = created(store, "user-7").await?;
-    store.revoke(family.uid, at(1)).await?;
+    store.revoke(family.uid).await?;
     let revoked = rotation(&family, 0);
     let gone = rotation(&new_family("user-7"), 0);
 
@@ -124,13 +120,7 @@ pub async fn rotate_of_a_revoked_or_gone_family_is_stale(
 
     check!(store.find(&revoked.token).await? == None);
     check!(store.find(&gone.token).await? == None);
-    check!(
-        store
-            .find(&first)
-            .await?
-            .map(|found| found.family.generation)
-            == Some(0)
-    );
+    check!(store.find(&first).await? == None);
     Ok(())
 }
 
@@ -202,7 +192,7 @@ pub async fn add_to_a_revoked_or_gone_family_is_stale(
     store: &impl RefreshTokenStore,
 ) -> anyhow::Result<()> {
     let (family, _) = created(store, "user-7").await?;
-    store.revoke(family.uid, at(1)).await?;
+    store.revoke(family.uid).await?;
     let (revoked, gone) = (token(), token());
 
     check!(store.add(family.uid, 0, &revoked).await? == Written::Stale);
@@ -213,45 +203,49 @@ pub async fn add_to_a_revoked_or_gone_family_is_stale(
     Ok(())
 }
 
-pub async fn revoke_keeps_the_first_time(store: &impl RefreshTokenStore) -> anyhow::Result<()> {
-    let (family, token) = created(store, "user-7").await?;
+pub async fn revoke_deletes_the_family_with_its_tokens(
+    store: &impl RefreshTokenStore,
+) -> anyhow::Result<()> {
+    let (family, first) = created(store, "user-7").await?;
+    let rotation = rotation(&family, 0);
+    store.rotate(&rotation).await?;
+    let again = token();
+    store.add(family.uid, 1, &again).await?;
 
-    store.revoke(family.uid, at(1)).await?;
-    store.revoke(family.uid, at(2)).await?;
-    store.revoke(FamilyUid::generate(), at(2)).await?;
+    store.revoke(family.uid).await?;
+    store.revoke(family.uid).await?;
+    store.revoke(FamilyUid::generate()).await?;
 
-    let revoked_at = store
-        .find(&token)
-        .await?
-        .and_then(|found| found.family.revoked_at);
-    check!(revoked_at == Some(at(1)));
+    for token in [first, rotation.token, again] {
+        check!(store.find(&token).await? == None);
+    }
+    check!(store.purge(at(1000)).await? == 0, "nothing left to purge");
     Ok(())
 }
 
-pub async fn revoke_subject_revokes_only_its_families_not_revoked_yet(
+pub async fn revoke_subject_deletes_only_its_families(
     store: &impl RefreshTokenStore,
 ) -> anyhow::Result<()> {
     let (revoked_before, first) = created(store, "user-7").await?;
-    store.revoke(revoked_before.uid, at(1)).await?;
-    let (_, second) = created(store, "user-7").await?;
+    store.revoke(revoked_before.uid).await?;
+    let (second_family, second) = created(store, "user-7").await?;
+    let rotated = rotation(&second_family, 0);
+    store.rotate(&rotated).await?;
     let (_, third) = created(store, "user-7").await?;
     let mut others = Vec::new();
     for other in ["user-70", "User-7", "user-7 ", "user-7\u{3000}", " user-7"] {
         others.push(created(store, other).await?.1);
     }
 
-    check!(store.revoke_subject("user-7", at(2)).await? == 2);
+    check!(store.revoke_subject("user-7").await? == 2);
 
-    let revoked_at = async |token| {
-        let found = store.find(token).await?;
-        anyhow::Ok(found.and_then(|found| found.family.revoked_at))
-    };
-    check!(revoked_at(&first).await? == Some(at(1)));
-    check!(revoked_at(&second).await? == Some(at(2)));
-    check!(revoked_at(&third).await? == Some(at(2)));
-    for other in &others {
-        check!(revoked_at(other).await? == None);
+    for token in [first, second, rotated.token, third] {
+        check!(store.find(&token).await? == None);
     }
+    for other in &others {
+        check!(store.find(other).await?.is_some());
+    }
+    check!(store.revoke_subject("user-7").await? == 0);
     Ok(())
 }
 
@@ -261,7 +255,7 @@ pub async fn purge_deletes_each_family_that_ended_with_its_tokens(
     let now = at(100);
     let tick = Duration::from_micros(1);
     // A family rotated once to `idle_expires_at`, from a far one.
-    let ending = async |idle_expires_at, expires_at, revoked_at: Option<Timestamp>| {
+    let ending = async |idle_expires_at, expires_at| {
         let family = NewFamily {
             idle_expires_at: at(1000),
             expires_at,
@@ -276,9 +270,6 @@ pub async fn purge_deletes_each_family_that_ended_with_its_tokens(
                 ..rotation.clone()
             })
             .await?;
-        if let Some(revoked_at) = revoked_at {
-            store.revoke(family.uid, revoked_at).await?;
-        }
         anyhow::Ok([first, rotation.token])
     };
     // A family never rotated, idle until `idle_expires_at`.
@@ -294,20 +285,18 @@ pub async fn purge_deletes_each_family_that_ended_with_its_tokens(
     };
     let far = at(1000);
     let ended = [
-        ending(now, far, None).await?,
-        ending(far, now, None).await?,
-        ending(far, far, Some(now)).await?,
-        ending(at(50), at(60), Some(at(40))).await?,
+        ending(now, far).await?,
+        ending(far, now).await?,
+        ending(at(50), at(60)).await?,
         unrotated(now).await?,
     ];
     let live = [
-        ending(now + tick, far, None).await?,
-        ending(far, now + tick, None).await?,
-        ending(far, far, Some(now + tick)).await?,
+        ending(now + tick, far).await?,
+        ending(far, now + tick).await?,
         unrotated(now + tick).await?,
     ];
 
-    check!(store.purge(now).await? == 5);
+    check!(store.purge(now).await? == 4);
 
     for token in ended.iter().flatten() {
         check!(store.find(token).await? == None);
@@ -323,19 +312,18 @@ pub async fn families_are_kept_apart(store: &impl RefreshTokenStore) -> anyhow::
     let (family, first) = created(store, "user-7").await?;
     let (other, other_token) = created(store, "user-7").await?;
 
+    let untouched = Some(Found {
+        family: kept(&other),
+        generation: 0,
+    });
+
     store.rotate(&rotation(&family, 0)).await?;
     store.add(family.uid, 1, &token()).await?;
-    store.revoke(family.uid, at(2)).await?;
+    check!(store.find(&other_token).await? == untouched);
 
-    check!(store.find(&first).await?.map(|found| found.family.uid) == Some(family.uid));
-    let other_found = store.find(&other_token).await?;
-    check!(
-        other_found
-            == Some(Found {
-                family: kept(&other),
-                generation: 0
-            })
-    );
+    store.revoke(family.uid).await?;
+    check!(store.find(&first).await? == None);
+    check!(store.find(&other_token).await? == untouched);
     Ok(())
 }
 
@@ -370,7 +358,6 @@ fn kept(family: &NewFamily) -> Family {
         rotated_at: family.created_at,
         idle_expires_at: family.idle_expires_at,
         expires_at: family.expires_at,
-        revoked_at: None,
     }
 }
 
