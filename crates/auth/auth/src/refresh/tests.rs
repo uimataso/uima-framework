@@ -362,6 +362,46 @@ async fn issue_refuses_a_subject_that_doesn_t_parse_back() {
     );
 }
 
+/// A subject whose text parses back to another subject, its lowercase.
+#[derive(Debug)]
+struct Lowered(String);
+
+impl fmt::Display for Lowered {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl FromStr for Lowered {
+    type Err = ();
+
+    fn from_str(text: &str) -> Result<Self, ()> {
+        Ok(Self(text.to_lowercase()))
+    }
+}
+
+#[tokio::test]
+async fn issue_refuses_a_subject_whose_text_parses_back_to_another() {
+    let store = MemoryRefreshTokenStore::default();
+    let issuer = RefreshTokenIssuer::<_, Lowered>::new(store.clone(), IDLE, MAX);
+
+    let issued = issuer.issue(&Lowered("User:7".to_owned()), at(0)).await;
+
+    assert!(let Err(failure) = issued);
+    check!(failure.kind() == FailureKind::Other);
+    check!(
+        store.revoke_subject("User:7").await.unwrap() == 0,
+        "no sign-in kept"
+    );
+    check!(
+        issuer
+            .issue(&Lowered("user:7".to_owned()), at(0))
+            .await
+            .is_ok(),
+        "one that parses back to itself is issued"
+    );
+}
+
 /// A store where another refresh rotates the family first, between a find and each of the first
 /// `stale` writes.
 struct Racing {

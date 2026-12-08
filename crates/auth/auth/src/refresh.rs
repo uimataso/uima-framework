@@ -107,15 +107,17 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
 
     /// The first token of a new sign-in of `subject`, at `now`.
     ///
-    /// Fails when `subject` displays as text that doesn't parse back as a `T`, as every refresh
-    /// of the sign-in would.
+    /// Fails when `subject` displays as text that doesn't parse back as a `T` that displays the
+    /// same, since each refresh of the sign-in gives the `T` its text parses as.
     ///
     /// # Panics
     ///
     /// When `now` is so near the end of time that the sign-in's expiry is past it.
     pub async fn issue(&self, subject: &T, now: Timestamp) -> Result<IssuedRefreshToken, Failure> {
         let subject = subject.to_string();
-        parse_subject::<T>(&subject)?;
+        if parse_subject::<T>(&subject)?.to_string() != subject {
+            return Err(subject_unparsed());
+        }
         let token = RefreshToken::generate();
         let family = NewFamily {
             uid: FamilyUid::generate(),
@@ -407,10 +409,13 @@ fn written_then(
 
 /// The subject kept for a family, which was a `T` when kept.
 fn parse_subject<T: FromStr>(subject: &str) -> Result<T, Failure> {
-    subject.parse().map_err(|_| {
-        Failure::new(
-            FailureKind::Other,
-            anyhow!("a sign-in's subject doesn't parse back from its text"),
-        )
-    })
+    subject.parse().map_err(|_| subject_unparsed())
+}
+
+/// The failure of a subject whose text doesn't parse back to it.
+fn subject_unparsed() -> Failure {
+    Failure::new(
+        FailureKind::Other,
+        anyhow!("a sign-in's subject doesn't parse back from its text"),
+    )
 }
