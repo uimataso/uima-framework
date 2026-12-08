@@ -697,7 +697,11 @@ async fn the_purge_job_deletes_the_sign_ins_that_ended_by_its_clock() {
     let ended = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
     issuer.refresh(&ended.token, at(1)).await.unwrap();
     let live = issuer.issue(&UserUid::generate(), at(2)).await.unwrap();
-    let mut job = PurgeJob::on(store.clone(), SimulatedClock::new_at(at(3601)));
+    let mut job = PurgeJob::on(
+        "purge-user-sign-ins",
+        store.clone(),
+        SimulatedClock::new_at(at(3601)),
+    );
     let logs = LogCapture::start();
 
     job.run_once(&CancelToken::new()).await.unwrap();
@@ -713,7 +717,7 @@ async fn the_purge_job_deletes_the_sign_ins_that_ended_by_its_clock() {
     check!(metrics.counter("auth_refresh_token_reuses_total", &[]) == None);
     check!(logs.events().len() == 1, "nothing warned");
 
-    check!(job.name() == "purge-refresh-tokens");
+    check!(job.name() == "purge-user-sign-ins");
     check!(store.find(&TokenHash::of(&ended.token)).await.unwrap() == None);
     check!(
         store
@@ -738,7 +742,9 @@ fn spawns_each_call<S: RefreshTokenStore + Clone>(
         let _ = issuer.refresh(&token, at(0)).await;
         let _ = issuer.revoke(&token).await;
         let _ = issuer.revoke_subject(&user).await;
-        let _ = PurgeJob::new(store).run_once(&CancelToken::new()).await;
+        let _ = PurgeJob::new("purge-sign-ins", store)
+            .run_once(&CancelToken::new())
+            .await;
     });
 }
 

@@ -86,7 +86,8 @@ const ATTEMPTS: usize = 2;
 ///
 /// Times come from the caller, never the system clock. A store holds the sign-ins of one kind of
 /// subject, as the text of a `T` tells nothing of its kind, so a service with users and admins
-/// keeps each in a store of its own.
+/// keeps each in a store of its own. Both add to the one reuse counter of [`RefreshMetrics`],
+/// and only the family in the reuse warning tells them apart.
 pub struct RefreshTokenIssuer<S, T> {
     store: S,
     idle: Duration,
