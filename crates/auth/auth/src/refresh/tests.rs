@@ -1,0 +1,373 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use uima_cancel::CancelToken;
+use uima_core::PortResult;
+use uima_log_tracing_subscriber::testing::LogCapture;
+use uima_metrics::testing::MetricsCapture;
+use uima_testing::{assert, check};
+use uima_time::testing::SimulatedClock;
+use uima_worker::Job as _;
+
+use super::*;
+use crate::refresh::testing::MemoryRefreshStore;
+
+uima_core::uid!(
+    /// A user, as a service's subject.
+    UserUid
+);
+
+const IDLE: RefreshIdleTtl = RefreshIdleTtl::from_secs(60 * 60);
+const MAX: RefreshMaxTtl = RefreshMaxTtl::from_secs(24 * 60 * 60);
+
+fn tokens() -> RefreshTokens<MemoryRefreshStore, UserUid> {
+    RefreshTokens::new(MemoryRefreshStore::default(), IDLE, MAX)
+}
+
+/// `secs` seconds after a fixed time.
+fn at(secs: u64) -> Timestamp {
+    Timestamp::from_second(1_798_761_600).unwrap() + Duration::from_secs(secs)
+}
+
+#[tokio::test]
+async fn a_refresh_gives_who_signed_in_and_the_next_token() {
+    let tokens = tokens();
+    let user = UserUid::generate();
+    let issued = tokens.issue(&user, at(0)).await.unwrap();
+
+    let refreshed = tokens.refresh(&issued.token, at(60)).await.unwrap();
+
+    check!(refreshed.subject == user);
+    check!(refreshed.family == issued.family);
+    check!(refreshed.token != issued.token);
+    let next = tokens.refresh(&refreshed.token, at(120)).await.unwrap();
+    check!(next.subject == user);
+    check!(next.family == issued.family);
+}
+
+#[tokio::test]
+async fn each_sign_in_is_its_own_family() {
+    let tokens = tokens();
+    let user = UserUid::generate();
+
+    let first = tokens.issue(&user, at(0)).await.unwrap();
+    let second = tokens.issue(&user, at(0)).await.unwrap();
+
+    check!(first.family != second.family);
+    check!(first.token != second.token);
+}
+
+#[tokio::test]
+async fn a_token_is_64_hex_characters_kept_out_of_logs() {
+    let issued = tokens().issue(&UserUid::generate(), at(0)).await.unwrap();
+    let token = issued.token.expose();
+
+    check!(token.len() == 64);
+    check!(token.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
+    check!(!format!("{issued:?}").contains(token));
+    check!(RefreshToken::new(token.to_uppercase()).is_err());
+    check!(RefreshToken::new(&token[1..]).is_err());
+}
+
+#[tokio::test]
+async fn the_store_keeps_only_each_token_s_sha_256() {
+    let store = MemoryRefreshStore::default();
+    let tokens = RefreshTokens::<_, UserUid>::new(store.clone(), IDLE, MAX);
+    let issued = tokens.issue(&UserUid::generate(), at(0)).await.unwrap();
+
+    // SHA-256 of the token's 64 characters, as `sha256sum` gives it.
+    let token = RefreshToken::new("ab".repeat(32)).unwrap();
+    let hash: String = TokenHash::of(&token)
+        .0
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    check!(hash == "271a413bd339c5709fdceaec41f14f11e9fbfb5042d72d331c65f32b284cd09a");
+    check!(
+        store
+            .find(&TokenHash::of(&issued.token))
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn a_spent_token_traded_again_revokes_its_sign_in() {
+    let metrics = MetricsCapture::new();
+    let _recording = metrics.start();
+    let logs = LogCapture::start();
+    let tokens = tokens();
+    let issued = tokens.issue(&UserUid::generate(), at(0)).await.unwrap();
+    let refreshed = tokens.refresh(&issued.token, at(60)).await.unwrap();
+
+    assert!(let Err(RefreshError::Reused) = tokens.refresh(&issued.token, at(71)).await);
+
+    assert!(let Err(RefreshError::Invalid) = tokens.refresh(&refreshed.token, at(72)).await);
+    assert!(let Err(RefreshError::Invalid) = tokens.refresh(&issued.token, at(73)).await);
+    check!(metrics.counter("auth_refresh_token_reuses_total", &[]) == Some(1));
+    let events = logs.events();
+    check!(events.len() == 1);
+    check!(events[0].level == tracing::Level::WARN);
+    check!(events[0].fields["family"] == issued.family.to_string());
+    check!(!logs.mentions(issued.token.expose()));
+}
+
+#[tokio::test]
+async fn a_token_spent_before_the_newest_is_a_reuse_even_within_the_grace() {
+    let tokens = tokens();
+    let issued = tokens.issue(&UserUid::generate(), at(0)).await.unwrap();
+    let second = tokens.refresh(&issued.token, at(60)).await.unwrap();
+    tokens.refresh(&second.token, at(61)).await.unwrap();
+
+    assert!(let Err(RefreshError::Reused) = tokens.refresh(&issued.token, at(62)).await);
+}
+
+#[tokio::test]
+async fn the_token_spent_just_before_the_newest_refreshes_again_within_the_grace() {
+    let tokens = tokens();
+    let user = UserUid::generate();
+    let issued = tokens.issue(&user, at(0)).await.unwrap();
+    let first = tokens.refresh(&issued.token, at(60)).await.unwrap();
+
+    let again = tokens.refresh(&issued.token, at(69)).await.unwrap();
+
+    check!(again.subject == user);
+    check!(again.family == issued.family);
+    check!(again.token != first.token);
+    check!(again.expires_at == first.expires_at);
+    // Either newest token refreshes; the other is then spent just before the newest.
+    let next = tokens.refresh(&first.token, at(80)).await.unwrap();
+    assert!(let Err(RefreshError::Reused) = tokens.refresh(&again.token, at(91)).await);
+    assert!(let Err(RefreshError::Invalid) = tokens.refresh(&next.token, at(92)).await);
+}
+
+#[tokio::test]
+async fn the_grace_ends_10_seconds_after_the_token_was_traded() {
+    let tokens = tokens();
+    let issued = tokens.issue(&UserUid::generate(), at(0)).await.unwrap();
+    tokens.refresh(&issued.token, at(60)).await.unwrap();
+    let just_before = at(70) - Duration::from_micros(1);
+
+    check!(tokens.refresh(&issued.token, just_before).await.is_ok());
+    assert!(let Err(RefreshError::Reused) = tokens.refresh(&issued.token, at(70)).await);
+}
+
+#[tokio::test]
+async fn refreshes_at_once_of_one_token_each_get_a_token() {
+    let tokens = tokens();
+    let issued = tokens.issue(&UserUid::generate(), at(0)).await.unwrap();
+
+    let (a, b, c) = tokio::join!(
+        tokens.refresh(&issued.token, at(60)),
+        tokens.refresh(&issued.token, at(60)),
+        tokens.refresh(&issued.token, at(60)),
+    );
+
+    let tokens_got = [a.unwrap().token, b.unwrap().token, c.unwrap().token];
+    check!(tokens_got[0] != tokens_got[1]);
+    check!(tokens_got[1] != tokens_got[2]);
+    check!(tokens_got[0] != tokens_got[2]);
+}
+
+#[tokio::test]
+async fn a_sign_in_expires_after_its_idle_ttl_without_a_refresh() {
+    let tokens = tokens();
+    let issued = tokens.issue(&UserUid::generate(), at(0)).await.unwrap();
+    check!(issued.expires_at == at(3600));
+
+    let refreshed = tokens.refresh(&issued.token, at(3599)).await.unwrap();
+    check!(refreshed.expires_at == at(3599 + 3600));
+
+    assert!(let
+        Err(RefreshError::Invalid) = tokens.refresh(&refreshed.token, at(3599 + 3600)).await
+    );
+}
+
+#[tokio::test]
+async fn a_sign_in_expires_after_its_max_ttl_however_often_refreshed() {
+    let tokens = tokens();
+    let mut token = tokens
+        .issue(&UserUid::generate(), at(0))
+        .await
+        .unwrap()
+        .token;
+    let day = 24 * 60 * 60;
+    for secs in (3000..day).step_by(3000) {
+        let refreshed = tokens.refresh(&token, at(secs)).await.unwrap();
+        check!(refreshed.expires_at == at(day).min(at(secs + 3600)));
+        token = refreshed.token;
+    }
+
+    assert!(let Err(RefreshError::Invalid) = tokens.refresh(&token, at(day)).await);
+}
+
+#[tokio::test]
+async fn a_sign_in_whose_max_ttl_is_the_shorter_expires_by_it() {
+    let tokens = RefreshTokens::<_, UserUid>::new(
+        MemoryRefreshStore::default(),
+        RefreshIdleTtl::from_secs(24 * 60 * 60),
+        RefreshMaxTtl::from_secs(60 * 60),
+    );
+
+    let issued = tokens.issue(&UserUid::generate(), at(0)).await.unwrap();
+
+    check!(issued.expires_at == at(3600));
+}
+
+#[tokio::test]
+async fn an_unknown_token_is_invalid() {
+    let tokens = tokens();
+    tokens.issue(&UserUid::generate(), at(0)).await.unwrap();
+    let unknown = RefreshToken::generate();
+
+    assert!(let Err(RefreshError::Invalid) = tokens.refresh(&unknown, at(1)).await);
+}
+
+#[tokio::test]
+async fn revoke_signs_out_only_the_token_s_sign_in() {
+    let tokens = tokens();
+    let user = UserUid::generate();
+    let signed_out = tokens.issue(&user, at(0)).await.unwrap();
+    let other = tokens.issue(&user, at(0)).await.unwrap();
+    let rotated = tokens.refresh(&signed_out.token, at(1)).await.unwrap();
+
+    tokens.revoke(&signed_out.token, at(2)).await.unwrap();
+    tokens.revoke(&signed_out.token, at(3)).await.unwrap();
+    tokens
+        .revoke(&RefreshToken::generate(), at(3))
+        .await
+        .unwrap();
+
+    assert!(let Err(RefreshError::Invalid) = tokens.refresh(&rotated.token, at(4)).await);
+    check!(tokens.refresh(&other.token, at(4)).await.is_ok());
+}
+
+#[tokio::test]
+async fn revoke_subject_signs_out_every_sign_in_of_the_subject_only() {
+    let tokens = tokens();
+    let user = UserUid::generate();
+    let first = tokens.issue(&user, at(0)).await.unwrap();
+    let second = tokens.issue(&user, at(0)).await.unwrap();
+    let other = tokens.issue(&UserUid::generate(), at(0)).await.unwrap();
+
+    check!(tokens.revoke_subject(&user, at(1)).await.unwrap() == 2);
+
+    assert!(let Err(RefreshError::Invalid) = tokens.refresh(&first.token, at(2)).await);
+    assert!(let Err(RefreshError::Invalid) = tokens.refresh(&second.token, at(2)).await);
+    check!(tokens.refresh(&other.token, at(2)).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_subject_kept_that_doesn_t_parse_fails() {
+    let store = MemoryRefreshStore::default();
+    let issued = RefreshTokens::<_, String>::new(store.clone(), IDLE, MAX)
+        .issue(&"not-a-uid".to_owned(), at(0))
+        .await
+        .unwrap();
+
+    let refreshed = RefreshTokens::<_, UserUid>::new(store, IDLE, MAX)
+        .refresh(&issued.token, at(1))
+        .await;
+
+    assert!(let Err(RefreshError::Failed(failure)) = refreshed);
+    check!(failure.kind() == FailureKind::Other);
+}
+
+/// A store whose family always moves on between a find and a write.
+struct Racing {
+    store: MemoryRefreshStore,
+    writes: AtomicUsize,
+}
+
+impl RefreshStore for Racing {
+    async fn create(&self, family: &NewFamily, token: &TokenHash) -> PortResult<()> {
+        self.store.create(family, token).await
+    }
+
+    async fn find(&self, token: &TokenHash) -> PortResult<Option<Found>> {
+        self.store.find(token).await
+    }
+
+    async fn rotate(&self, _rotation: &Rotation) -> PortResult<Written> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        Ok(Written::Stale)
+    }
+
+    async fn add(&self, _: FamilyUid, _: u32, _: &TokenHash) -> PortResult<Written> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        Ok(Written::Stale)
+    }
+
+    async fn revoke(&self, family: FamilyUid, at: Timestamp) -> PortResult<()> {
+        self.store.revoke(family, at).await
+    }
+
+    async fn revoke_subject(&self, subject: &str, at: Timestamp) -> PortResult<u64> {
+        self.store.revoke_subject(subject, at).await
+    }
+
+    async fn purge(&self, now: Timestamp) -> PortResult<u64> {
+        self.store.purge(now).await
+    }
+}
+
+#[tokio::test]
+async fn a_refresh_that_keeps_losing_to_others_fails_as_a_conflict() {
+    let tokens = RefreshTokens::<_, UserUid>::new(
+        Racing {
+            store: MemoryRefreshStore::default(),
+            writes: AtomicUsize::new(0),
+        },
+        IDLE,
+        MAX,
+    );
+    let issued = tokens.issue(&UserUid::generate(), at(0)).await.unwrap();
+
+    let refreshed = tokens.refresh(&issued.token, at(1)).await;
+
+    assert!(let Err(RefreshError::Failed(failure)) = refreshed);
+    check!(failure.kind() == FailureKind::Conflict);
+    check!(tokens.store.writes.load(Ordering::SeqCst) == ATTEMPTS);
+}
+
+#[tokio::test]
+async fn the_purge_job_deletes_the_sign_ins_that_ended_by_its_clock() {
+    let store = MemoryRefreshStore::default();
+    let tokens = RefreshTokens::<_, UserUid>::new(store.clone(), IDLE, MAX);
+    let ended = tokens.issue(&UserUid::generate(), at(0)).await.unwrap();
+    let live = tokens.issue(&UserUid::generate(), at(1)).await.unwrap();
+    let mut job = PurgeJob::on(store.clone(), SimulatedClock::new_at(at(3600)));
+
+    job.run_once(&CancelToken::new()).await.unwrap();
+
+    check!(job.name() == "purge-refresh-tokens");
+    check!(store.find(&TokenHash::of(&ended.token)).await.unwrap() == None);
+    check!(
+        store
+            .find(&TokenHash::of(&live.token))
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[cfg(feature = "testing")]
+#[tokio::test]
+async fn the_memory_store_passes_the_contract() {
+    contract::run_all(async || MemoryRefreshStore::default()).await;
+}
+
+#[test]
+fn ttls_are_a_minute_to_a_year() {
+    let year = Duration::from_secs(365 * 24 * 60 * 60);
+    let minute = Duration::from_secs(60);
+    for (min, max) in [
+        (RefreshIdleTtl::MIN.get(), RefreshIdleTtl::MAX.get()),
+        (RefreshMaxTtl::MIN.get(), RefreshMaxTtl::MAX.get()),
+    ] {
+        check!(min == minute);
+        check!(max == year);
+    }
+    assert!(RefreshIdleTtl::new(minute - Duration::from_secs(1)).is_err());
+    assert!(RefreshMaxTtl::new(year + Duration::from_secs(1)).is_err());
+}

@@ -1,0 +1,340 @@
+//! [`RefreshTokens`], which issues the refresh tokens a service's users trade for new access
+//! tokens, and rotates them as RFC 9700 asks of a mobile app's or a browser's.
+//!
+//! Each sign-in is a family of the tokens rotated from its first. A refresh gives the next token
+//! and spends the one traded in. A spent token traded again means two parties hold the family's
+//! tokens, so the whole family is revoked, signing out both the user and whoever stole it; only
+//! the token traded in just before the newest is taken again, for [`GRACE`] after it was traded,
+//! as a client sends two refreshes at once.
+//!
+//! A sign-in expires once it goes [`RefreshIdleTtl`] without a refresh, and [`RefreshMaxTtl`]
+//! after it began however often it is refreshed. The store keeps only each token's SHA-256, so a
+//! leaked row can't be traded in.
+//!
+//! # Examples
+//!
+//! A service issues a token when the user signs in, and trades it for the next one with each new
+//! access token, which it signs for the subject the refresh gives:
+//!
+//! ```
+//! use uima_auth::refresh::{RefreshError, RefreshIdleTtl, RefreshMaxTtl, RefreshTokens};
+//! # use uima_auth::refresh::testing::MemoryRefreshStore;
+//! use uima_core::Uuid;
+//! use uima_time::jiff::Timestamp;
+//!
+//! const IDLE: RefreshIdleTtl = RefreshIdleTtl::from_secs(30 * 24 * 60 * 60);
+//! const MAX: RefreshMaxTtl = RefreshMaxTtl::from_secs(365 * 24 * 60 * 60);
+//!
+//! async fn sign_in_and_refresh(store: MemoryRefreshStore, now: Timestamp) -> Result<(), RefreshError> {
+//!     let tokens = RefreshTokens::<_, Uuid>::new(store, IDLE, MAX);
+//!     let user = Uuid::now_v7();
+//!
+//!     let issued = tokens.issue(&user, now).await?;
+//!
+//!     let refreshed = tokens.refresh(&issued.token, now).await?;
+//!     assert_eq!(refreshed.subject, user);
+//!     Ok(())
+//! }
+//! # tokio::runtime::Builder::new_current_thread().build().unwrap()
+//! #     .block_on(sign_in_and_refresh(MemoryRefreshStore::default(), Timestamp::now())).unwrap();
+//! ```
+
+use std::fmt::{self, Display};
+use std::marker::PhantomData;
+use std::str::FromStr;
+use std::time::Duration;
+
+use anyhow::anyhow;
+use sha2::{Digest as _, Sha256};
+use uima_core::{Failure, FailureKind};
+use uima_metrics::{Counter, metrics};
+use uima_time::jiff::Timestamp;
+
+mod purge;
+mod store;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+#[cfg(test)]
+mod tests;
+
+pub use purge::PurgeJob;
+#[cfg(feature = "testing")]
+pub use store::contract;
+pub use store::{Family, Found, NewFamily, RefreshStore, Rotation, Written};
+
+/// How long after a token was traded that it is taken again, for a client that sent two
+/// refreshes at once, instead of revoking its family.
+pub const GRACE: Duration = Duration::from_secs(10);
+
+/// How many times a refresh finds its token again when another refresh of the family wrote first.
+const ATTEMPTS: usize = 3;
+
+/// Issues, rotates and revokes a service's refresh tokens, keeping each sign-in in `S`, with the
+/// user it is for as a `T`, such as the user's id.
+///
+/// Times come from the caller, never the system clock.
+pub struct RefreshTokens<S, T> {
+    store: S,
+    idle: Duration,
+    max: Duration,
+    subject: PhantomData<fn(&T) -> T>,
+}
+
+impl<S: RefreshStore, T: Display + FromStr> RefreshTokens<S, T> {
+    /// Refresh tokens kept in `store`, for sign-ins that expire after `idle` without a refresh,
+    /// and `max` after they began.
+    pub fn new(store: S, idle: RefreshIdleTtl, max: RefreshMaxTtl) -> Self {
+        Self {
+            store,
+            idle: idle.get(),
+            max: max.get(),
+            subject: PhantomData,
+        }
+    }
+
+    /// The first token of a new sign-in of `subject`, at `now`.
+    pub async fn issue(&self, subject: &T, now: Timestamp) -> Result<IssuedToken, Failure> {
+        let token = RefreshToken::generate();
+        let family = NewFamily {
+            uid: FamilyUid::generate(),
+            subject: subject.to_string(),
+            created_at: now,
+            idle_expires_at: after(now, self.idle),
+            expires_at: after(now, self.max),
+        };
+        self.store.create(&family, &TokenHash::of(&token)).await?;
+        Ok(IssuedToken {
+            token,
+            family: family.uid,
+            expires_at: family.idle_expires_at.min(family.expires_at),
+        })
+    }
+
+    /// Trades `token` at `now` for the next token of its sign-in, and gives who signed in.
+    ///
+    /// Fails with [`Invalid`](RefreshError::Invalid) for a token unknown, revoked or expired,
+    /// and with [`Reused`](RefreshError::Reused) for one spent before, past the [`GRACE`], which
+    /// revokes its sign-in.
+    pub async fn refresh(
+        &self,
+        token: &RefreshToken,
+        now: Timestamp,
+    ) -> Result<Refreshed<T>, RefreshError> {
+        let hash = TokenHash::of(token);
+        for _ in 0..ATTEMPTS {
+            let Some(found) = self.store.find(&hash).await? else {
+                return Err(RefreshError::Invalid);
+            };
+            let family = &found.family;
+            let next = RefreshToken::generate();
+            let (written, expires_at) = match judge(&found, now) {
+                Judged::Invalid => return Err(RefreshError::Invalid),
+                Judged::Reused => {
+                    self.store.revoke(family.uid, now).await?;
+                    RefreshMetrics::reuses().increment(1);
+                    tracing::warn!(
+                        family = %family.uid,
+                        "a spent refresh token was traded again, so its sign-in is revoked"
+                    );
+                    return Err(RefreshError::Reused);
+                }
+                Judged::Rotate => {
+                    let idle_expires_at = after(now, self.idle);
+                    let rotation = Rotation {
+                        family: family.uid,
+                        from: found.generation,
+                        token: TokenHash::of(&next),
+                        at: now,
+                        idle_expires_at,
+                    };
+                    (self.store.rotate(&rotation).await?, idle_expires_at)
+                }
+                Judged::Again => {
+                    let written = self
+                        .store
+                        .add(family.uid, family.generation, &TokenHash::of(&next))
+                        .await?;
+                    (written, family.idle_expires_at)
+                }
+            };
+            if written == Written::Done {
+                return Ok(Refreshed {
+                    subject: parse_subject(&family.subject)?,
+                    family: family.uid,
+                    token: next,
+                    expires_at: expires_at.min(family.expires_at),
+                });
+            }
+        }
+        Err(Failure::new(
+            FailureKind::Conflict,
+            anyhow!("the sign-in kept changing under {ATTEMPTS} refreshes"),
+        )
+        .into())
+    }
+
+    /// Revokes the sign-in of `token` at `now`, as signing out does.
+    ///
+    /// A token unknown, or one whose sign-in is revoked or expired already, is not an error.
+    pub async fn revoke(&self, token: &RefreshToken, now: Timestamp) -> Result<(), Failure> {
+        if let Some(found) = self.store.find(&TokenHash::of(token)).await? {
+            self.store.revoke(found.family.uid, now).await?;
+        }
+        Ok(())
+    }
+
+    /// Revokes every sign-in of `subject` at `now`, such as when their password changes.
+    ///
+    /// Gives how many it revoked.
+    pub async fn revoke_subject(&self, subject: &T, now: Timestamp) -> Result<u64, Failure> {
+        Ok(self.store.revoke_subject(&subject.to_string(), now).await?)
+    }
+}
+
+impl<S, T> fmt::Debug for RefreshTokens<S, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RefreshTokens")
+            .field("idle", &self.idle)
+            .field("max", &self.max)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a refresh does with the token traded in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Judged {
+    /// Unknown to the family's state: revoked or expired.
+    Invalid,
+    /// Spent before, past the grace: revoke the family.
+    Reused,
+    /// The newest: move the family to the next generation.
+    Rotate,
+    /// Spent just now: give another token of the newest generation.
+    Again,
+}
+
+/// What a refresh at `now` does with the token `found`.
+fn judge(found: &Found, now: Timestamp) -> Judged {
+    let family = &found.family;
+    if family.revoked_at.is_some() || now >= family.idle_expires_at || now >= family.expires_at {
+        return Judged::Invalid;
+    }
+    if found.generation == family.generation {
+        return Judged::Rotate;
+    }
+    if found.generation.checked_add(1) == Some(family.generation)
+        && now < after(family.rotated_at, GRACE)
+    {
+        return Judged::Again;
+    }
+    Judged::Reused
+}
+
+/// `now` plus `ttl`, which a ttl's range keeps within a timestamp's.
+fn after(now: Timestamp, ttl: Duration) -> Timestamp {
+    now.checked_add(ttl)
+        .expect("a refresh ttl of a year at most from a time before 9000 stays in range")
+}
+
+/// The subject kept for a family, which was a `T` when kept.
+fn parse_subject<T: FromStr>(subject: &str) -> Result<T, Failure> {
+    subject.parse().map_err(|_| {
+        Failure::new(
+            FailureKind::Other,
+            anyhow!("the subject of a sign-in doesn't parse as the one refresh tokens are for"),
+        )
+    })
+}
+
+/// The metrics of refresh tokens.
+#[metrics]
+pub struct RefreshMetrics {
+    /// Spent refresh tokens traded again past the grace, each revoking its sign-in.
+    #[metric(name = "auth_refresh_token_reuses_total")]
+    reuses: Counter,
+}
+
+/// A new sign-in's first refresh token, from [`RefreshTokens::issue`].
+#[derive(Debug)]
+pub struct IssuedToken {
+    pub token: RefreshToken,
+    pub family: FamilyUid,
+    /// When the sign-in expires unless refreshed before.
+    pub expires_at: Timestamp,
+}
+
+/// The next refresh token of a sign-in, from [`RefreshTokens::refresh`].
+#[derive(Debug)]
+pub struct Refreshed<T> {
+    /// Who signed in.
+    pub subject: T,
+    pub family: FamilyUid,
+    pub token: RefreshToken,
+    /// When the sign-in expires unless refreshed before.
+    pub expires_at: Timestamp,
+}
+
+/// Why [`RefreshTokens::refresh`] gave no token.
+#[derive(Debug, thiserror::Error)]
+pub enum RefreshError {
+    /// Unknown, revoked or expired.
+    #[error("the refresh token is unknown, revoked or expired")]
+    Invalid,
+    /// Spent before, past the [`GRACE`]; its sign-in is now revoked.
+    #[error("the refresh token was spent before, so its sign-in is revoked")]
+    Reused,
+    #[error(transparent)]
+    Failed(#[from] Failure),
+}
+
+impl From<uima_core::PortError<!>> for RefreshError {
+    fn from(error: uima_core::PortError<!>) -> Self {
+        Self::Failed(error.into())
+    }
+}
+
+uima_core::uid!(
+    /// A sign-in: the refresh tokens rotated from its first share it.
+    pub FamilyUid
+);
+
+uima_core::secret!(
+    /// A refresh token, 64 lowercase hex characters of 32 random bytes, kept out of logs.
+    pub RefreshToken,
+    len = 64..=64,
+    chars = |c| matches!(c, '0'..='9' | 'a'..='f'),
+    trim = false,
+);
+
+impl RefreshToken {
+    /// A new token of 32 bytes from the OS's random source.
+    fn generate() -> Self {
+        let mut bytes = [0; 32];
+        getrandom::fill(&mut bytes).expect("the OS gives random bytes");
+        let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        Self::new(hex).expect("64 lowercase hex characters make a refresh token")
+    }
+}
+
+/// The SHA-256 of a [`RefreshToken`], which the store keeps in its place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TokenHash(pub [u8; 32]);
+
+impl TokenHash {
+    /// The hash of `token`.
+    pub fn of(token: &RefreshToken) -> Self {
+        Self(Sha256::digest(token.expose().as_bytes()).into())
+    }
+}
+
+uima_core::duration!(
+    /// How long a sign-in lasts without a refresh, within
+    /// [`RefreshIdleTtl::MIN`]`..=`[`RefreshIdleTtl::MAX`]: a minute to a year.
+    pub RefreshIdleTtl, range = Duration::from_secs(60)..=Duration::from_secs(365 * 24 * 60 * 60)
+);
+
+uima_core::duration!(
+    /// How long a sign-in lasts however often it is refreshed, within
+    /// [`RefreshMaxTtl::MIN`]`..=`[`RefreshMaxTtl::MAX`]: a minute to a year.
+    pub RefreshMaxTtl, range = Duration::from_secs(60)..=Duration::from_secs(365 * 24 * 60 * 60)
+);

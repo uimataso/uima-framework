@@ -3920,15 +3920,23 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 name = "uima-auth"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
  "argon2",
+ "getrandom 0.4.3",
  "jsonwebtoken",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "thiserror",
  "tokio",
+ "tracing",
+ "uima-cancel",
  "uima-core",
+ "uima-log-tracing-subscriber",
+ "uima-metrics",
  "uima-testing",
  "uima-time",
+ "uima-worker",
 ]
 
 [[package]]

@@ -7,28 +7,44 @@ authors.workspace = true
 
 [features]
 # test helpers
-testing = []
+testing = ["dep:uima-testing"]
 
 [dependencies]
 # local crates
+uima-cancel = { workspace = true }
 uima-core = { workspace = true }
+uima-metrics = { workspace = true }
 uima-time = { workspace = true, features = ["serde"] }
+uima-worker = { workspace = true }
 
 # workspace dependencies
+anyhow = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["rt", "sync"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync"] }
+tracing = { workspace = true }
 
 # crate-local dependencies
 argon2 = "0.6"
+getrandom = "0.4"
 jsonwebtoken = { version = "12", default-features = false, features = [
   "rust_crypto",
 ] }
+sha2 = "0.11"
 thiserror = "2"
 
+# testing-only, behind the `testing` feature
+uima-testing = { workspace = true, optional = true }
+
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "time"] }
+# local crates
+uima-log-tracing-subscriber = { workspace = true, features = ["testing"] }
+uima-metrics = { workspace = true, features = ["testing"] }
 uima-testing = { workspace = true }
+uima-time = { workspace = true, features = ["serde", "testing"] }
+
+# workspace dependencies
+tokio = { workspace = true, features = ["time"] }
 
 [lints]
 workspace = true
