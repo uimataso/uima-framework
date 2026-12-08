@@ -73,24 +73,54 @@ pub async fn find_of_an_unknown_token_is_none(
 pub async fn times_far_ahead_are_kept_to_the_microsecond(
     store: &impl RefreshTokenStore,
 ) -> anyhow::Result<()> {
+    // Odd microseconds past 2^53, which a 64-bit float no longer counts one by one.
+    let past = |micros: i64| Timestamp::from_microsecond((1 << 53) + micros);
     let last = Timestamp::from_second(Timestamp::MAX.as_second())? - Duration::from_micros(1);
     let family = NewFamily {
-        // Past 2^53 microseconds, which a 64-bit float no longer counts one by one.
-        idle_expires_at: Timestamp::from_microsecond((1 << 53) + 1)?,
+        created_at: past(1)?,
+        idle_expires_at: past(3)?,
         expires_at: last,
         ..new_family("user-7")
     };
-    let token = token();
-    store.create(&family, &token).await?;
+    let first = token();
+    store.create(&family, &first).await?;
 
-    let found = store.find(&token).await?;
     check!(
-        found
+        store.find(&first).await?
             == Some(Found {
                 family: kept(&family),
                 generation: 0
             })
     );
+
+    let rotation = Rotation {
+        at: past(5)?,
+        idle_expires_at: past(7)?,
+        ..rotation(&family, 0)
+    };
+    store.rotate(&rotation).await?;
+
+    let rotated = Family {
+        generation: 1,
+        rotated_at: rotation.at,
+        idle_expires_at: rotation.idle_expires_at,
+        ..kept(&family)
+    };
+    check!(store.find(&first).await?.map(|found| found.family) == Some(rotated));
+
+    // Ends a microsecond after it, at a time a float rounds the first's end up to.
+    let later = NewFamily {
+        uid: FamilyUid::generate(),
+        idle_expires_at: past(8)?,
+        ..family
+    };
+    store.create(&later, &token()).await?;
+    check!(
+        store.purge(past(6)?).await? == 0,
+        "a microsecond before the first ends"
+    );
+    check!(store.purge(past(7)?).await? == 1, "the first, as it ends");
+    check!(store.purge(past(8)?).await? == 1, "the later, as it ends");
     Ok(())
 }
 
@@ -130,6 +160,8 @@ pub async fn rotate_from_another_generation_is_stale(
 ) -> anyhow::Result<()> {
     let (family, first) = created(store, "user-7").await?;
     store.rotate(&rotation(&family, 0)).await?;
+    // At the generation the stale rotation is from.
+    created(store, "user-8").await?;
     let ahead = rotation(&family, 2);
     let behind = rotation(&family, 0);
 
