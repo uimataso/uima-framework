@@ -79,7 +79,8 @@ pub const GRACE: Duration = Duration::from_secs(10);
 /// How many generations of a sign-in's tokens are kept, the newest and the ones before it.
 ///
 /// A token of an older generation is forgotten, so trading it is [`RefreshError::Invalid`] instead
-/// of a reuse, and a sign-in keeps a bounded number of tokens however often it refreshes.
+/// of a reuse, and a sign-in doesn't keep a token for each of its rotations. Its newest
+/// generations keep every token the [`GRACE`] gave them.
 pub const KEPT_GENERATIONS: u32 = 10;
 
 /// How many times a refresh finds its token and writes before it fails as a conflict.
