@@ -1,7 +1,8 @@
-//! [`RefreshTokens`], which issues the refresh tokens a service's users trade for new access
+//! [`RefreshTokenIssuer`], which issues the refresh tokens a service's users trade for new access
 //! tokens, and rotates them as RFC 9700 asks of a mobile app's or a browser's.
 //!
-//! Each sign-in is a family of the tokens rotated from its first. A refresh gives the next token
+//! Each sign-in is a family of the tokens rotated from its first, the grant of RFC 9700 and the
+//! token family of Auth0. A refresh gives the next token
 //! and spends the one traded in. A spent token traded again means two parties hold the family's
 //! tokens, so the whole family is revoked, signing out both the user and whoever stole it; only
 //! the token traded in just before the newest is taken again, for [`GRACE`] after it was traded,
@@ -17,26 +18,26 @@
 //! access token, which it signs for the subject the refresh gives:
 //!
 //! ```
-//! use uima_auth::refresh::{RefreshError, RefreshIdleTtl, RefreshMaxTtl, RefreshTokens};
-//! # use uima_auth::refresh::testing::MemoryRefreshStore;
+//! use uima_auth::refresh::{RefreshError, RefreshIdleTtl, RefreshMaxTtl, RefreshTokenIssuer};
+//! # use uima_auth::refresh::testing::MemoryRefreshTokenStore;
 //! use uima_core::Uuid;
 //! use uima_time::jiff::Timestamp;
 //!
 //! const IDLE: RefreshIdleTtl = RefreshIdleTtl::from_secs(30 * 24 * 60 * 60);
 //! const MAX: RefreshMaxTtl = RefreshMaxTtl::from_secs(365 * 24 * 60 * 60);
 //!
-//! async fn sign_in_and_refresh(store: MemoryRefreshStore, now: Timestamp) -> Result<(), RefreshError> {
-//!     let tokens = RefreshTokens::<_, Uuid>::new(store, IDLE, MAX);
+//! async fn sign_in_and_refresh(store: MemoryRefreshTokenStore, now: Timestamp) -> Result<(), RefreshError> {
+//!     let issuer = RefreshTokenIssuer::<_, Uuid>::new(store, IDLE, MAX);
 //!     let user = Uuid::now_v7();
 //!
-//!     let issued = tokens.issue(&user, now).await?;
+//!     let issued = issuer.issue(&user, now).await?;
 //!
-//!     let refreshed = tokens.refresh(&issued.token, now).await?;
+//!     let refreshed = issuer.refresh(&issued.token, now).await?;
 //!     assert_eq!(refreshed.subject, user);
 //!     Ok(())
 //! }
 //! # tokio::runtime::Builder::new_current_thread().build().unwrap()
-//! #     .block_on(sign_in_and_refresh(MemoryRefreshStore::default(), Timestamp::now())).unwrap();
+//! #     .block_on(sign_in_and_refresh(MemoryRefreshTokenStore::default(), Timestamp::now())).unwrap();
 //! ```
 
 use std::fmt::{self, Display};
@@ -60,7 +61,7 @@ mod tests;
 pub use purge::PurgeJob;
 #[cfg(feature = "testing")]
 pub use store::contract;
-pub use store::{Family, Found, NewFamily, RefreshStore, Rotation, Written};
+pub use store::{Family, Found, NewFamily, RefreshTokenStore, Rotation, Written};
 
 /// How long after a token was traded that it is taken again, for a client that sent two
 /// refreshes at once, instead of revoking its family.
@@ -73,15 +74,15 @@ const ATTEMPTS: usize = 3;
 /// user it is for as a `T`, such as the user's id.
 ///
 /// Times come from the caller, never the system clock.
-pub struct RefreshTokens<S, T> {
+pub struct RefreshTokenIssuer<S, T> {
     store: S,
     idle: Duration,
     max: Duration,
     subject: PhantomData<fn(&T) -> T>,
 }
 
-impl<S: RefreshStore, T: Display + FromStr> RefreshTokens<S, T> {
-    /// Refresh tokens kept in `store`, for sign-ins that expire after `idle` without a refresh,
+impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
+    /// An issuer keeping its sign-ins in `store`, which expire after `idle` without a refresh,
     /// and `max` after they began.
     pub fn new(store: S, idle: RefreshIdleTtl, max: RefreshMaxTtl) -> Self {
         Self {
@@ -191,9 +192,9 @@ impl<S: RefreshStore, T: Display + FromStr> RefreshTokens<S, T> {
     }
 }
 
-impl<S, T> fmt::Debug for RefreshTokens<S, T> {
+impl<S, T> fmt::Debug for RefreshTokenIssuer<S, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RefreshTokens")
+        f.debug_struct("RefreshTokenIssuer")
             .field("idle", &self.idle)
             .field("max", &self.max)
             .finish_non_exhaustive()
@@ -254,7 +255,7 @@ pub struct RefreshMetrics {
     reuses: Counter,
 }
 
-/// A new sign-in's first refresh token, from [`RefreshTokens::issue`].
+/// A new sign-in's first refresh token, from [`RefreshTokenIssuer::issue`].
 #[derive(Debug)]
 pub struct IssuedToken {
     pub token: RefreshToken,
@@ -263,7 +264,7 @@ pub struct IssuedToken {
     pub expires_at: Timestamp,
 }
 
-/// The next refresh token of a sign-in, from [`RefreshTokens::refresh`].
+/// The next refresh token of a sign-in, from [`RefreshTokenIssuer::refresh`].
 #[derive(Debug)]
 pub struct Refreshed<T> {
     /// Who signed in.
@@ -274,7 +275,7 @@ pub struct Refreshed<T> {
     pub expires_at: Timestamp,
 }
 
-/// Why [`RefreshTokens::refresh`] gave no token.
+/// Why [`RefreshTokenIssuer::refresh`] gave no token.
 #[derive(Debug, thiserror::Error)]
 pub enum RefreshError {
     /// Unknown, revoked or expired.

@@ -5,7 +5,7 @@ use uima_core::Failure;
 use uima_time::{Clock, SystemClock};
 use uima_worker::Job;
 
-use super::RefreshStore;
+use super::RefreshTokenStore;
 
 /// A [`Job`] that deletes from `S` each sign-in revoked or expired by the time from `C`, with its
 /// tokens, for a runner such as [`periodic::Runner`](uima_worker::periodic::Runner) to run.
@@ -18,21 +18,21 @@ pub struct PurgeJob<S, C = SystemClock> {
     clock: C,
 }
 
-impl<S: RefreshStore> PurgeJob<S> {
+impl<S: RefreshTokenStore> PurgeJob<S> {
     /// Purges `store` by the system clock.
     pub fn new(store: S) -> Self {
         Self::on(store, SystemClock)
     }
 }
 
-impl<S: RefreshStore, C: Clock> PurgeJob<S, C> {
+impl<S: RefreshTokenStore, C: Clock> PurgeJob<S, C> {
     /// Purges `store` by the time from `clock`.
     pub fn on(store: S, clock: C) -> Self {
         Self { store, clock }
     }
 }
 
-impl<S: RefreshStore, C: Clock> Job for PurgeJob<S, C> {
+impl<S: RefreshTokenStore, C: Clock> Job for PurgeJob<S, C> {
     fn name(&self) -> &str {
         "purge-refresh-tokens"
     }

@@ -7,11 +7,11 @@ use uima_core::PortResult;
 use uima_time::jiff::Timestamp;
 
 use super::{FamilyUid, TokenHash};
-use crate::refresh::{Family, Found, NewFamily, RefreshStore, Rotation, Written};
+use crate::refresh::{Family, Found, NewFamily, RefreshTokenStore, Rotation, Written};
 
-/// A [`RefreshStore`] in memory, whose clones share their sign-ins.
+/// A [`RefreshTokenStore`] in memory, whose clones share their sign-ins.
 #[derive(Debug, Clone, Default)]
-pub struct MemoryRefreshStore {
+pub struct MemoryRefreshTokenStore {
     kept: Arc<Mutex<Kept>>,
 }
 
@@ -22,7 +22,7 @@ struct Kept {
     tokens: HashMap<TokenHash, (FamilyUid, u32)>,
 }
 
-impl MemoryRefreshStore {
+impl MemoryRefreshTokenStore {
     fn kept(&self) -> std::sync::MutexGuard<'_, Kept> {
         self.kept.lock().expect("a store's lock isn't poisoned")
     }
@@ -37,7 +37,7 @@ impl Kept {
     }
 }
 
-impl RefreshStore for MemoryRefreshStore {
+impl RefreshTokenStore for MemoryRefreshTokenStore {
     async fn create(&self, family: &NewFamily, token: &TokenHash) -> PortResult<()> {
         let mut kept = self.kept();
         kept.families.insert(

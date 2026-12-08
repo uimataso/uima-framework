@@ -1,4 +1,4 @@
-//! The cases a [`RefreshStore`] passes, run by each adapter.
+//! The cases a [`RefreshTokenStore`] passes, run by each adapter.
 
 use std::time::Duration;
 
@@ -8,7 +8,7 @@ use super::*;
 use crate::refresh::RefreshToken;
 
 /// Runs every case, each on its own store from `isolated`.
-pub async fn run_all<S: RefreshStore>(isolated: impl AsyncFn() -> S) {
+pub async fn run_all<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) {
     run_case(&isolated, create_keeps_a_family_at_generation_0).await;
     run_case(&isolated, find_of_an_unknown_token_is_none).await;
     run_case(&isolated, rotate_moves_the_family_to_the_next_generation).await;
@@ -33,7 +33,7 @@ pub async fn run_all<S: RefreshStore>(isolated: impl AsyncFn() -> S) {
 }
 
 pub async fn create_keeps_a_family_at_generation_0(
-    store: &impl RefreshStore,
+    store: &impl RefreshTokenStore,
 ) -> anyhow::Result<()> {
     let (family, token) = created(store, "user-7").await?;
 
@@ -48,7 +48,9 @@ pub async fn create_keeps_a_family_at_generation_0(
     Ok(())
 }
 
-pub async fn find_of_an_unknown_token_is_none(store: &impl RefreshStore) -> anyhow::Result<()> {
+pub async fn find_of_an_unknown_token_is_none(
+    store: &impl RefreshTokenStore,
+) -> anyhow::Result<()> {
     created(store, "user-7").await?;
 
     check!(store.find(&token()).await? == None);
@@ -56,7 +58,7 @@ pub async fn find_of_an_unknown_token_is_none(store: &impl RefreshStore) -> anyh
 }
 
 pub async fn rotate_moves_the_family_to_the_next_generation(
-    store: &impl RefreshStore,
+    store: &impl RefreshTokenStore,
 ) -> anyhow::Result<()> {
     let (family, first) = created(store, "user-7").await?;
     let rotation = rotation(&family, 0);
@@ -87,7 +89,7 @@ pub async fn rotate_moves_the_family_to_the_next_generation(
 }
 
 pub async fn rotate_from_another_generation_is_stale(
-    store: &impl RefreshStore,
+    store: &impl RefreshTokenStore,
 ) -> anyhow::Result<()> {
     let (family, first) = created(store, "user-7").await?;
     store.rotate(&rotation(&family, 0)).await?;
@@ -110,7 +112,7 @@ pub async fn rotate_from_another_generation_is_stale(
 }
 
 pub async fn rotate_of_a_revoked_or_gone_family_is_stale(
-    store: &impl RefreshStore,
+    store: &impl RefreshTokenStore,
 ) -> anyhow::Result<()> {
     let (family, first) = created(store, "user-7").await?;
     store.revoke(family.uid, at(1)).await?;
@@ -132,7 +134,9 @@ pub async fn rotate_of_a_revoked_or_gone_family_is_stale(
     Ok(())
 }
 
-pub async fn rotates_at_once_move_the_family_once(store: &impl RefreshStore) -> anyhow::Result<()> {
+pub async fn rotates_at_once_move_the_family_once(
+    store: &impl RefreshTokenStore,
+) -> anyhow::Result<()> {
     let (family, first) = created(store, "user-7").await?;
     let [a, b, c, d] = [(); 4].map(|()| rotation(&family, 0));
     let written = tokio::join!(
@@ -160,7 +164,9 @@ pub async fn rotates_at_once_move_the_family_once(store: &impl RefreshStore) -> 
     Ok(())
 }
 
-pub async fn add_puts_a_token_beside_the_newest(store: &impl RefreshStore) -> anyhow::Result<()> {
+pub async fn add_puts_a_token_beside_the_newest(
+    store: &impl RefreshTokenStore,
+) -> anyhow::Result<()> {
     let (family, _) = created(store, "user-7").await?;
     let rotation = rotation(&family, 0);
     store.rotate(&rotation).await?;
@@ -177,7 +183,9 @@ pub async fn add_puts_a_token_beside_the_newest(store: &impl RefreshStore) -> an
     Ok(())
 }
 
-pub async fn add_at_another_generation_is_stale(store: &impl RefreshStore) -> anyhow::Result<()> {
+pub async fn add_at_another_generation_is_stale(
+    store: &impl RefreshTokenStore,
+) -> anyhow::Result<()> {
     let (family, _) = created(store, "user-7").await?;
     store.rotate(&rotation(&family, 0)).await?;
     let (behind, ahead) = (token(), token());
@@ -191,7 +199,7 @@ pub async fn add_at_another_generation_is_stale(store: &impl RefreshStore) -> an
 }
 
 pub async fn add_to_a_revoked_or_gone_family_is_stale(
-    store: &impl RefreshStore,
+    store: &impl RefreshTokenStore,
 ) -> anyhow::Result<()> {
     let (family, _) = created(store, "user-7").await?;
     store.revoke(family.uid, at(1)).await?;
@@ -205,7 +213,7 @@ pub async fn add_to_a_revoked_or_gone_family_is_stale(
     Ok(())
 }
 
-pub async fn revoke_keeps_the_first_time(store: &impl RefreshStore) -> anyhow::Result<()> {
+pub async fn revoke_keeps_the_first_time(store: &impl RefreshTokenStore) -> anyhow::Result<()> {
     let (family, token) = created(store, "user-7").await?;
 
     store.revoke(family.uid, at(1)).await?;
@@ -221,7 +229,7 @@ pub async fn revoke_keeps_the_first_time(store: &impl RefreshStore) -> anyhow::R
 }
 
 pub async fn revoke_subject_revokes_only_its_families_not_revoked_yet(
-    store: &impl RefreshStore,
+    store: &impl RefreshTokenStore,
 ) -> anyhow::Result<()> {
     let (revoked_before, first) = created(store, "user-7").await?;
     store.revoke(revoked_before.uid, at(1)).await?;
@@ -243,7 +251,7 @@ pub async fn revoke_subject_revokes_only_its_families_not_revoked_yet(
 }
 
 pub async fn purge_deletes_each_family_that_ended_with_its_tokens(
-    store: &impl RefreshStore,
+    store: &impl RefreshTokenStore,
 ) -> anyhow::Result<()> {
     let now = at(100);
     let tick = Duration::from_micros(1);
@@ -292,7 +300,7 @@ pub async fn purge_deletes_each_family_that_ended_with_its_tokens(
     Ok(())
 }
 
-pub async fn families_are_kept_apart(store: &impl RefreshStore) -> anyhow::Result<()> {
+pub async fn families_are_kept_apart(store: &impl RefreshTokenStore) -> anyhow::Result<()> {
     let (family, first) = created(store, "user-7").await?;
     let (other, other_token) = created(store, "user-7").await?;
 
@@ -314,7 +322,7 @@ pub async fn families_are_kept_apart(store: &impl RefreshStore) -> anyhow::Resul
 
 /// A new family of `subject`, kept in `store`, and its first token.
 async fn created(
-    store: &impl RefreshStore,
+    store: &impl RefreshTokenStore,
     subject: &str,
 ) -> anyhow::Result<(NewFamily, TokenHash)> {
     let family = new_family(subject);

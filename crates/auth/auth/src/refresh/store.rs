@@ -1,4 +1,4 @@
-//! [`RefreshStore`], the store a service's sign-ins and their refresh tokens are kept in.
+//! [`RefreshTokenStore`], the store a service's sign-ins and their refresh tokens are kept in.
 
 use std::future::Future;
 
@@ -13,10 +13,10 @@ pub mod contract;
 /// The store sign-ins are kept in, such as a database table, each as a family of the refresh
 /// tokens rotated from its first.
 ///
-/// [`RefreshTokens`](super::RefreshTokens) calls it and decides whether a token refreshes; the
+/// [`RefreshTokenIssuer`](super::RefreshTokenIssuer) calls it and decides whether a token refreshes; the
 /// store keeps the families and writes a rotation only from the generation it was found at, so
 /// of two refreshes at once only one rotates. It keeps every time to the microsecond.
-pub trait RefreshStore: Send + Sync + 'static {
+pub trait RefreshTokenStore: Send + Sync + 'static {
     /// Keeps a new family, with `token` as its generation 0.
     fn create(
         &self,
@@ -95,7 +95,7 @@ pub struct Family {
     pub revoked_at: Option<Timestamp>,
 }
 
-/// What [`RefreshStore::find`] found: the token's family and the generation it was issued at.
+/// What [`RefreshTokenStore::find`] found: the token's family and the generation it was issued at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     pub family: Family,
@@ -115,7 +115,7 @@ pub struct Rotation {
     pub idle_expires_at: Timestamp,
 }
 
-/// Whether [`RefreshStore::rotate`] or [`RefreshStore::add`] wrote.
+/// Whether [`RefreshTokenStore::rotate`] or [`RefreshTokenStore::add`] wrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Written {
     Done,
