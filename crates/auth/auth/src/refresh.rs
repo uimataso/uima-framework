@@ -70,6 +70,9 @@ pub use store::{Family, Found, NewFamily, RefreshTokenStore, Rotation, Written};
 
 /// How long after a token was traded that it is taken again, for a client that sent two
 /// refreshes at once, instead of revoking its family.
+///
+/// It runs from the time of the refresh that traded the token to the time of the next, so it
+/// shifts by as much as the clocks of the nodes that refresh drift apart.
 pub const GRACE: Duration = Duration::from_secs(10);
 
 /// How many times a refresh finds its token and writes before it fails as a conflict.

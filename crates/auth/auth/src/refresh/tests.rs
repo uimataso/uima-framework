@@ -542,6 +542,13 @@ impl RefreshTokenStore for Paused {
     }
 }
 
+/// The output of `future`, failing the test instead of hanging when it doesn't come in 5 s.
+async fn soon<F: Future>(future: F) -> F::Output {
+    tokio::time::timeout(Duration::from_secs(5), future)
+        .await
+        .expect("it comes within 5 s")
+}
+
 #[tokio::test]
 async fn a_refresh_that_loses_its_writes_while_the_sign_in_moves_on_is_no_reuse() {
     let metrics = MetricsCapture::new();
@@ -561,17 +568,17 @@ async fn a_refresh_that_loses_its_writes_while_the_sign_in_moves_on_is_no_reuse(
         let issuer = issuer.clone();
         async move { issuer.refresh(&token, at(1)).await }
     });
-    at_rotate.await.unwrap();
+    soon(at_rotate).await.unwrap();
     // Another refresh of the same token rotates first, so the late one adds instead, which waits.
-    let first = issuer.refresh(&issued.token, at(1)).await.unwrap();
+    let first = soon(issuer.refresh(&issued.token, at(1))).await.unwrap();
     let (at_add, go_add) = store.pause("add");
     go.send(()).unwrap();
-    at_add.await.unwrap();
+    soon(at_add).await.unwrap();
     // The client goes on with the first refresh's token before the late one's add.
-    let next = issuer.refresh(&first.token, at(2)).await.unwrap();
+    let next = soon(issuer.refresh(&first.token, at(2))).await.unwrap();
     go_add.send(()).unwrap();
 
-    let late = late.await.unwrap();
+    let late = soon(late).await.unwrap();
 
     assert!(let Err(RefreshError::Failed(failure)) = late);
     check!(failure.kind() == FailureKind::Conflict);
