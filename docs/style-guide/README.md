@@ -2,6 +2,9 @@
 
 How Rust is written in uima-framework and every service built on it.
 
+The guide is guidance, applied with judgement. When a case doesn't fit a rule, decide it in the
+change and leave the guide as it is, since a guide full of exceptions is hard to read.
+
 - [Cargo](cargo.md): features and `Cargo.toml`.
 - [Conventions](conventions.md): how code is organized and written.
 - [Docs](docs.md): how rustdoc, Markdown docs and other prose are written.
