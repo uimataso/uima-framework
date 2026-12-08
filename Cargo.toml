@@ -37,6 +37,7 @@ uima-port-macro = { path = "./crates/base/port-macro", version = "0.0.0" }
 uima-runtime = { path = "./crates/base/runtime", version = "0.0.0" }
 uima-testing = { path = "./crates/base/testing", version = "0.0.0" }
 uima-time = { path = "./crates/base/time", version = "0.0.0" }
+uima-worker = { path = "./crates/base/worker", version = "0.0.0" }
 
 # workspace dependencies
 anyhow = "1"

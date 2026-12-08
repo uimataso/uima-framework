@@ -1,0 +1,116 @@
+//! [`RefreshTokenStore`], the store a service's sign-ins and their refresh tokens are kept in.
+
+use std::future::Future;
+
+use uima_core::PortResult;
+use uima_time::jiff::Timestamp;
+
+use super::{FamilyUid, TokenHash};
+
+#[cfg(feature = "testing")]
+pub mod contract;
+
+/// The store sign-ins are kept in, such as a database table, each as a family of the refresh
+/// tokens rotated from its first.
+///
+/// [`RefreshTokenIssuer`](super::RefreshTokenIssuer) calls it and decides whether a token
+/// refreshes; the store keeps the families and writes a rotation only from the generation it was
+/// found at, so of two refreshes at once only one rotates. It keeps every time to the
+/// microsecond, and a revoked family no longer.
+pub trait RefreshTokenStore: Send + Sync + 'static {
+    /// Keeps a new family, with `token` as its generation 0.
+    fn create(
+        &self,
+        family: &NewFamily,
+        token: &TokenHash,
+    ) -> impl Future<Output = PortResult<()>> + Send;
+
+    /// The family `token` belongs to, and the generation it was issued at, or `None` for a token
+    /// it doesn't know.
+    fn find(&self, token: &TokenHash) -> impl Future<Output = PortResult<Option<Found>>> + Send;
+
+    /// Moves the family to the generation after `rotation.from`, as of `rotation.at`, with
+    /// `rotation.token` as a token of it.
+    ///
+    /// Writes nothing and gives [`Written::Stale`] when the family is at another generation or
+    /// is gone.
+    fn rotate(&self, rotation: &Rotation) -> impl Future<Output = PortResult<Written>> + Send;
+
+    /// Adds `token` to the family's `generation`, beside the token issued at it already.
+    ///
+    /// Writes nothing and gives [`Written::Stale`] when the family is at another generation or
+    /// is gone.
+    fn add(
+        &self,
+        family: FamilyUid,
+        generation: u32,
+        token: &TokenHash,
+    ) -> impl Future<Output = PortResult<Written>> + Send;
+
+    /// Deletes the family with its tokens, unless it is gone already.
+    fn revoke(&self, family: FamilyUid) -> impl Future<Output = PortResult<()>> + Send;
+
+    /// Deletes each of `subject`'s families with their tokens.
+    ///
+    /// Gives how many it deleted.
+    fn revoke_subject(&self, subject: &str) -> impl Future<Output = PortResult<u64>> + Send;
+
+    /// Deletes each family, with its tokens, that expired at or before `now`.
+    ///
+    /// Gives how many it deleted.
+    fn purge(&self, now: Timestamp) -> impl Future<Output = PortResult<u64>> + Send;
+}
+
+/// A sign-in to keep, at generation 0.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewFamily {
+    pub uid: FamilyUid,
+    /// Who signed in, such as the user's id.
+    pub subject: String,
+    pub created_at: Timestamp,
+    /// When it expires unless refreshed before.
+    pub idle_expires_at: Timestamp,
+    /// When it expires however often it is refreshed.
+    pub expires_at: Timestamp,
+}
+
+/// A sign-in as the store keeps it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Family {
+    pub uid: FamilyUid,
+    pub subject: String,
+    /// The generation of its newest tokens, 0 until its first rotation.
+    pub generation: u32,
+    /// When it last rotated, or was created when it hasn't.
+    pub rotated_at: Timestamp,
+    pub idle_expires_at: Timestamp,
+    pub expires_at: Timestamp,
+}
+
+/// What [`RefreshTokenStore::find`] found, the token's family and the generation it was issued at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub family: Family,
+    pub generation: u32,
+}
+
+/// A family's move to the generation after `from`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rotation {
+    pub family: FamilyUid,
+    pub from: u32,
+    /// The first token of the next generation.
+    pub token: TokenHash,
+    /// Its new `rotated_at`.
+    pub at: Timestamp,
+    /// Its new `idle_expires_at`.
+    pub idle_expires_at: Timestamp,
+}
+
+/// Whether [`RefreshTokenStore::rotate`] or [`RefreshTokenStore::add`] wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Written {
+    Done,
+    /// The family moved on or is gone since it was found; nothing was written.
+    Stale,
+}
