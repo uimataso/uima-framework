@@ -231,6 +231,7 @@ mod with_a_server {
         run_case(&isolated, migrate_in_keeps_each_schema_s_tables_apart).await;
         run_case(&isolated, migrate_in_works_when_instances_start_together).await;
         run_case(&isolated, migrate_in_runs_without_the_lock_timeout).await;
+        run_case(&isolated, migrate_in_refuses_a_schema_named_for_its_role).await;
     }
 
     async fn connect_creates_a_missing_database_and_reuses_it(case: &Case<'_>) {
@@ -678,6 +679,34 @@ mod with_a_server {
             .migrate_in(&Schema::new("users").unwrap(), &test_migrator().await)
             .await;
         check!(let Ok(()) = migrated);
+    }
+
+    async fn migrate_in_refuses_a_schema_named_for_its_role(case: &Case<'_>) {
+        let postgres = connect(
+            case.server,
+            case.missing_database("app").await,
+            &PostgresConfig::default(),
+        )
+        .await;
+        let role = show(&postgres, "SELECT current_user::text").await;
+
+        // `search_path` starts with `"$user"`, so the app's own unqualified tables would go there.
+        let error = postgres
+            .migrate_in(&Schema::new(role.as_str()).unwrap(), &test_migrator().await)
+            .await
+            .unwrap_err();
+        check!(
+            format!("{error:#}").contains(&format!("schema {role} is named for the role")),
+            "{error:#}"
+        );
+        check!(
+            show(
+                &postgres,
+                "SELECT count(*)::text FROM pg_namespace WHERE nspname = current_user"
+            )
+            .await
+                == "0"
+        );
     }
 
     /// On a server of its own, since it revokes connecting to the `postgres` database from every

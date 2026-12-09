@@ -120,9 +120,13 @@ impl PostgresClient {
     /// Runs `migrator` as [`migrate`](Self::migrate) does, in `schema`, which it creates when it
     /// doesn't exist. The tables its migrations make and the table that records them go in
     /// `schema`, so one migrator can run in several schemas, each with tables of its own.
+    ///
+    /// Fails for a schema named for the connecting role, which the default `search_path` puts
+    /// before `public`, where the app's own tables would then go.
     pub async fn migrate_in(&self, schema: &Schema, migrator: &Migrator) -> anyhow::Result<()> {
         let pool = self.migrating(Some(schema)).await?;
         let migrated = async {
+            refuse_the_role_s_name(&pool, schema).await?;
             create_schema(&pool, schema).await?;
             migrator.run(&pool).await.context("failed to migrate")
         }
@@ -289,6 +293,19 @@ async fn set_search_path(connection: &mut PgConnection, search_path: &str) -> sq
         .bind(search_path)
         .execute(connection)
         .await?;
+    Ok(())
+}
+
+/// Fails when `schema` is named for the connecting role.
+async fn refuse_the_role_s_name(pool: &PgPool, schema: &Schema) -> anyhow::Result<()> {
+    let role: String = sqlx::query_scalar("SELECT current_user::text")
+        .fetch_one(pool)
+        .await
+        .context("failed to read the connecting role")?;
+    anyhow::ensure!(
+        role != schema.as_str(),
+        "schema {schema} is named for the role, so the app's own tables would go in it"
+    );
     Ok(())
 }
 
