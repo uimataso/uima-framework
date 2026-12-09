@@ -26,7 +26,7 @@ use uima_auth::refresh::{
     Family, FamilyUid, Found, NewFamily, RefreshTokenStore, Rotation, Subject, TokenHash, Written,
 };
 use uima_client_postgres_sqlx::{PgContext as _, PostgresClient};
-use uima_core::{Failure, FailureKind, HasUnitOfWork as _, PortResult, Uuid};
+use uima_core::{Failure, FailureKind, PortResult, Uuid};
 use uima_time::jiff::Timestamp;
 
 /// How many sign-ins a purge deletes in each statement, so it holds no more of their rows at once
@@ -75,16 +75,7 @@ impl RefreshTokenStore for PostgresRefreshTokenStore {
     }
 
     async fn rotate(&self, rotation: &Rotation) -> PortResult<Written> {
-        // Locks the family first, so the rotation's statement, which forgets tokens, starts after
-        // an add to the family commits and sees its token.
-        let tx = self.postgres.uow("rotate a sign-in").await?;
-        if !query::lock_at(&mut *tx.conn().await?, rotation.family, rotation.from).await? {
-            tx.rollback().await?;
-            return Ok(Written::Stale);
-        }
-        let written = query::rotate(&mut *tx.conn().await?, rotation).await?;
-        tx.commit().await?;
-        Ok(written)
+        query::rotate(self.postgres.pool(), rotation).await
     }
 
     async fn add(
@@ -194,28 +185,7 @@ mod query {
         }))
     }
 
-    /// Locks `family` against writes until the transaction ends, giving whether it is at
-    /// `generation`.
-    pub async fn lock_at<'c>(
-        e: impl PgExecutor<'c>,
-        family: FamilyUid,
-        generation: u32,
-    ) -> PortResult<bool> {
-        let locked = sqlx::query(indoc! {"
-            SELECT FROM uima_refresh_families
-            WHERE uid = $1 AND generation = $2
-            FOR NO KEY UPDATE
-        "})
-        .bind(Uuid::from(family))
-        .bind(i64::from(generation))
-        .fetch_optional(e)
-        .await
-        .pg_context(format!("failed to lock the sign-in {family}"))?;
-        Ok(locked.is_some())
-    }
-
-    /// Moves the family on, locked at `rotation.from` by [`lock_at`], with its new token,
-    /// forgetting the tokens before `rotation.keep_from`.
+    /// Moves the family on from `rotation.from`, with its new token.
     pub async fn rotate<'c>(e: impl PgExecutor<'c>, rotation: &Rotation) -> PortResult<Written> {
         let written = sqlx::query(indoc! {"
             WITH moved AS (
@@ -223,13 +193,8 @@ mod query {
               SET generation = generation + 1,
                 rotated_at = timestamptz 'epoch' + $2,
                 idle_expires_at = timestamptz 'epoch' + $3
-              WHERE uid = $1
+              WHERE uid = $1 AND generation = $4
               RETURNING uid, generation
-            ),
-            forgotten AS (
-              DELETE FROM uima_refresh_tokens AS token
-              USING moved
-              WHERE token.family_uid = moved.uid AND token.generation < $4
             )
             INSERT INTO uima_refresh_tokens (hash, family_uid, generation)
             SELECT $5, uid, generation FROM moved
@@ -237,7 +202,7 @@ mod query {
         .bind(Uuid::from(rotation.family))
         .bind(since_epoch(rotation.at))
         .bind(since_epoch(rotation.idle_expires_at))
-        .bind(i64::from(rotation.keep_from))
+        .bind(i64::from(rotation.from))
         .bind(rotation.token.as_bytes().as_slice())
         .execute(e)
         .await
@@ -374,7 +339,7 @@ mod tests {
 
     use uima_auth::refresh::{RefreshToken, contract};
     use uima_client_postgres_sqlx::testing::TestPostgres;
-    use uima_core::UnitOfWork as _;
+    use uima_core::{HasUnitOfWork as _, UnitOfWork as _};
     use uima_testing::{assert, check};
 
     use super::*;
@@ -394,7 +359,6 @@ mod tests {
         // When they end is the order of their uids, so only the revoke would lock in another.
         revoke_subject_and_purge_at_once_on_a_big_table_both_delete(&postgres, [3, 5, 1, 2]).await;
         an_add_waits_for_a_rotation_of_its_family_and_is_stale(&postgres).await;
-        a_rotation_waits_for_an_add_to_its_family_and_forgets_its_token(&postgres).await;
         a_row_the_store_didn_t_write_fails_as_other(&postgres).await;
         purge_deletes_in_batches_every_sign_in_that_ended(&postgres).await;
     }
@@ -426,44 +390,6 @@ mod tests {
             .await
             .unwrap();
         check!(left == 0);
-    }
-
-    async fn a_rotation_waits_for_an_add_to_its_family_and_forgets_its_token(
-        postgres: &TestPostgres,
-    ) {
-        let postgres = postgres.isolated().await;
-        let store = PostgresRefreshTokenStore::new(postgres.clone());
-        let (uid, now) = created(&store).await;
-        let again = token(FamilyUid::from(Uuid::from_u128(3)));
-        // An add holding the family, whose token comes after the rotation started to wait.
-        let mut adding = postgres.pool().begin().await.unwrap();
-        sqlx::query("SELECT FROM uima_refresh_families WHERE uid = $1 FOR SHARE")
-            .bind(Uuid::from(uid))
-            .execute(&mut *adding)
-            .await
-            .unwrap();
-        let rotate = tokio::spawn({
-            let store = store.clone();
-            async move {
-                store
-                    .rotate(&Rotation {
-                        keep_from: 1,
-                        ..rotation(uid, now)
-                    })
-                    .await
-            }
-        });
-        waiting(&postgres, 1).await;
-        sqlx::query("INSERT INTO uima_refresh_tokens VALUES ($1, $2, 0)")
-            .bind(again.as_bytes().as_slice())
-            .bind(Uuid::from(uid))
-            .execute(&mut *adding)
-            .await
-            .unwrap();
-        adding.commit().await.unwrap();
-
-        check!(rotate.await.unwrap().unwrap() == Written::Done);
-        check!(store.find(&again).await.unwrap() == None);
     }
 
     async fn a_row_the_store_didn_t_write_fails_as_other(postgres: &TestPostgres) {
@@ -508,7 +434,6 @@ mod tests {
             token: token(FamilyUid::from(Uuid::from_u128(2))),
             at: now,
             idle_expires_at: now + Duration::from_secs(60),
-            keep_from: 0,
         }
     }
 
@@ -517,15 +442,10 @@ mod tests {
         let store = PostgresRefreshTokenStore::new(postgres.clone());
         let (uid, now) = created(&store).await;
         let rotation = rotation(uid, now);
+        // A rotation that moved the family and hasn't committed yet.
         let rotating = postgres.begin().await.unwrap();
-        assert!(
-            query::lock_at(&mut *rotating.conn().await.unwrap(), uid, 0)
-                .await
-                .unwrap()
-        );
-        query::rotate(&mut *rotating.conn().await.unwrap(), &rotation)
-            .await
-            .unwrap();
+        let rotated = query::rotate(&mut *rotating.conn().await.unwrap(), &rotation).await;
+        check!(rotated.unwrap() == Written::Done);
         let again = token(FamilyUid::from(Uuid::from_u128(3)));
 
         let add = tokio::spawn({

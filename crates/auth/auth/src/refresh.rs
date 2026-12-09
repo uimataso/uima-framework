@@ -76,13 +76,6 @@ pub use store::{Family, Found, NewFamily, RefreshTokenStore, Rotation, Written};
 /// shifts by as much as the clocks of the nodes that refresh drift apart.
 pub const GRACE: Duration = Duration::from_secs(10);
 
-/// How many generations of a sign-in's tokens are kept, the newest and the ones before it.
-///
-/// A token of an older generation is forgotten, so trading it is [`RefreshError::Invalid`] instead
-/// of a reuse, and a sign-in doesn't keep a token for each of its rotations. Its newest
-/// generations keep every token the [`GRACE`] gave them.
-pub const KEPT_GENERATIONS: u32 = 10;
-
 /// How many times a refresh finds its token and writes before it fails as a conflict.
 // Another refresh that writes first moves the family on, so a second try finds the token within
 // the grace; a third would only find it two generations behind.
@@ -239,7 +232,6 @@ impl<S: RefreshTokenStore, T> RefreshTokenIssuer<S, T> {
             token: TokenHash::of(&next),
             at: now,
             idle_expires_at,
-            keep_from: (found.generation + 1).saturating_sub(KEPT_GENERATIONS - 1),
         };
         let written = self.store.rotate(&rotation).await?;
         Ok(written_then(
@@ -320,8 +312,7 @@ pub struct Refreshed<T> {
 /// Why [`RefreshTokenIssuer::refresh`] gave no token.
 #[derive(Debug, thiserror::Error)]
 pub enum RefreshError {
-    /// The token is unknown, revoked or expired, or [`KEPT_GENERATIONS`] or more generations
-    /// behind the newest.
+    /// The token is unknown, revoked or expired.
     #[error("the refresh token is unknown, revoked or expired")]
     Invalid,
     /// The token was spent before, and isn't the one spent just before the newest within the

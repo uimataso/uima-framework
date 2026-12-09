@@ -129,24 +129,41 @@ async fn a_token_spent_before_the_newest_is_a_reuse_even_within_the_grace() {
     assert!(let Err(RefreshError::Reused) = issuer.refresh(&issued.token, at(62)).await);
 }
 
+/// A thief who traded a stolen token first and refreshed `rotations` times more, giving the
+/// victim's token, now spent, and the thief's newest.
+async fn stolen(
+    issuer: &RefreshTokenIssuer<MemoryRefreshTokenStore, UserUid>,
+    rotations: u64,
+) -> (RefreshToken, RefreshToken) {
+    let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+    let mut thief = issuer.refresh(&issued.token, at(60)).await.unwrap().token;
+    for secs in 1..=rotations {
+        thief = issuer.refresh(&thief, at(60 + secs)).await.unwrap().token;
+    }
+    (issued.token, thief)
+}
+
 #[tokio::test]
-async fn a_token_10_generations_behind_is_forgotten_so_invalid_without_a_revoke() {
+async fn a_token_spent_many_rotations_ago_is_a_reuse_that_signs_the_thief_out() {
     let metrics = MetricsCapture::new();
     let _recording = metrics.start();
     let issuer = issuer();
-    let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
-    let mut tokens = vec![issued.token];
-    for secs in 1..=10 {
-        let newest = tokens.last().unwrap();
-        let refreshed = issuer.refresh(newest, at(secs * 60)).await.unwrap();
-        tokens.push(refreshed.token);
-    }
+    let (victim, thief) = stolen(&issuer, 50).await;
 
-    assert!(let Err(RefreshError::Invalid) = issuer.refresh(&tokens[0], at(700)).await);
+    assert!(let Err(RefreshError::Reused) = issuer.refresh(&victim, at(200)).await);
 
-    check!(metrics.counter("auth_refresh_token_reuses_total", &[]) == None);
-    assert!(let Err(RefreshError::Reused) = issuer.refresh(&tokens[1], at(701)).await);
     check!(metrics.counter("auth_refresh_token_reuses_total", &[]) == Some(1));
+    assert!(let Err(RefreshError::Invalid) = issuer.refresh(&thief, at(201)).await);
+}
+
+#[tokio::test]
+async fn a_sign_out_with_a_token_spent_many_rotations_ago_signs_the_thief_out() {
+    let issuer = issuer();
+    let (victim, thief) = stolen(&issuer, 50).await;
+
+    issuer.revoke(&victim).await.unwrap();
+
+    assert!(let Err(RefreshError::Invalid) = issuer.refresh(&thief, at(200)).await);
 }
 
 #[tokio::test]
@@ -500,7 +517,6 @@ impl Racing {
             token: TokenHash::of(&RefreshToken::generate()),
             at: at(1),
             idle_expires_at: at(1) + IDLE.get(),
-            keep_from: 0,
         };
         self.store.rotate(&rival).await?;
         Ok(Written::Stale)

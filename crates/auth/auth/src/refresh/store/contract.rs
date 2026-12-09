@@ -19,11 +19,6 @@ pub async fn run_all<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) {
     run_case(&isolated, rotate_from_another_generation_is_stale).await;
     run_case(&isolated, rotate_of_a_revoked_or_gone_family_is_stale).await;
     run_case(&isolated, rotates_at_once_move_the_family_once).await;
-    run_case(
-        &isolated,
-        rotate_deletes_the_family_s_tokens_before_keep_from,
-    )
-    .await;
     run_case(&isolated, add_puts_a_token_beside_the_newest).await;
     run_case(&isolated, add_at_another_generation_is_stale).await;
     run_case(&isolated, add_to_a_revoked_or_gone_family_is_stale).await;
@@ -38,11 +33,6 @@ pub async fn run_all<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) {
     run_case(&isolated, subjects_are_kept_as_given).await;
     run_case(&isolated, rotate_and_revoke_at_once_leave_no_token).await;
     run_case(&isolated, rotate_and_purge_at_once_leave_no_token).await;
-    run_case(
-        &isolated,
-        add_and_rotate_past_it_at_once_keep_no_token_before_keep_from,
-    )
-    .await;
 }
 
 pub async fn create_keeps_a_family_at_generation_0(
@@ -223,48 +213,6 @@ pub async fn rotates_at_once_move_the_family_once(
             .await?
             .map(|found| found.family.generation)
             == Some(1)
-    );
-    Ok(())
-}
-
-pub async fn rotate_deletes_the_family_s_tokens_before_keep_from(
-    store: &impl RefreshTokenStore,
-) -> anyhow::Result<()> {
-    let (family, first) = created(store, "user-7").await?;
-    let (other, other_first) = created(store, "user-7").await?;
-    let second = rotation(&family, 0);
-    store.rotate(&second).await?;
-    store.rotate(&rotation(&other, 0)).await?;
-    let again = token();
-    store.add(family.uid, 1, &again).await?;
-    let third = Rotation {
-        keep_from: 1,
-        ..rotation(&family, 1)
-    };
-    store.rotate(&third).await?;
-    let fourth = Rotation {
-        keep_from: 3,
-        ..rotation(&family, 2)
-    };
-
-    check!(store.find(&first).await? == None, "before generation 1");
-    check!(store.find(&second.token).await?.is_some());
-
-    store.rotate(&fourth).await?;
-
-    for token in [second.token, again, third.token] {
-        check!(store.find(&token).await? == None, "before generation 3");
-    }
-    check!(
-        store
-            .find(&fourth.token)
-            .await?
-            .map(|found| found.family.generation)
-            == Some(3)
-    );
-    check!(
-        store.find(&other_first).await?.is_some(),
-        "another family's tokens stay"
     );
     Ok(())
 }
@@ -490,30 +438,6 @@ pub async fn rotate_and_purge_at_once_leave_no_token(
     Ok(())
 }
 
-pub async fn add_and_rotate_past_it_at_once_keep_no_token_before_keep_from(
-    store: &impl RefreshTokenStore,
-) -> anyhow::Result<()> {
-    for _ in 0..AT_ONCE {
-        let (family, _) = created(store, "user-7").await?;
-        let rotation = Rotation {
-            keep_from: 1,
-            ..rotation(&family, 0)
-        };
-        let again = token();
-
-        let (added, rotated) =
-            tokio::join!(store.add(family.uid, 0, &again), store.rotate(&rotation));
-        added?;
-        check!(rotated? == Written::Done);
-
-        check!(
-            store.find(&again).await? == None,
-            "added before the rotation and deleted by it, or stale"
-        );
-    }
-    Ok(())
-}
-
 /// A new family of `subject`, kept in `store`, and its first token.
 async fn created(
     store: &impl RefreshTokenStore,
@@ -556,7 +480,6 @@ fn rotation(family: &NewFamily, from: u32) -> Rotation {
         token: token(),
         at: at(5),
         idle_expires_at: at(15),
-        keep_from: 0,
     }
 }
 

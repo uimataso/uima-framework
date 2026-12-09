@@ -30,8 +30,7 @@ pub trait RefreshTokenStore: Send + Sync + 'static {
     fn find(&self, token: &TokenHash) -> impl Future<Output = PortResult<Option<Found>>> + Send;
 
     /// Moves the family to the generation after `rotation.from`, as of `rotation.at`, with
-    /// `rotation.token` as a token of it, and deletes its tokens of the generations before
-    /// `rotation.keep_from`.
+    /// `rotation.token` as a token of it.
     ///
     /// Writes nothing and gives [`Written::Stale`] when the family is at another generation or
     /// is gone.
@@ -106,8 +105,6 @@ pub struct Rotation {
     pub at: Timestamp,
     /// Its new `idle_expires_at`.
     pub idle_expires_at: Timestamp,
-    /// The oldest generation whose tokens it keeps.
-    pub keep_from: u32,
 }
 
 /// Whether [`RefreshTokenStore::rotate`] or [`RefreshTokenStore::add`] wrote.
