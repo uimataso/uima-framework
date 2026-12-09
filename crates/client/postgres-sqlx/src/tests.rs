@@ -228,6 +228,9 @@ mod with_a_server {
         run_case(&isolated, the_test_migrations_fail_with_a_lock_timeout).await;
         run_case(&isolated, migrate_can_run_on_another_task).await;
         run_case(&isolated, migrate_runs_without_the_lock_timeout).await;
+        run_case(&isolated, migrate_in_keeps_each_schema_s_tables_apart).await;
+        run_case(&isolated, migrate_in_works_when_instances_start_together).await;
+        run_case(&isolated, migrate_in_runs_without_the_lock_timeout).await;
     }
 
     async fn connect_creates_a_missing_database_and_reuses_it(case: &Case<'_>) {
@@ -576,6 +579,105 @@ mod with_a_server {
         // The second migration fails when lock_timeout is set.
         postgres.migrate(&test_migrator().await).await.unwrap();
         check!(show(&postgres, "SELECT to_regclass('users')::text").await == "users");
+    }
+
+    async fn migrate_in_keeps_each_schema_s_tables_apart(case: &Case<'_>) {
+        let postgres = connect(
+            case.server,
+            case.missing_database("app").await,
+            &PostgresConfig::default(),
+        )
+        .await;
+        let migrator = test_migrator().await;
+        let (users, admins) = (
+            Schema::new("users").unwrap(),
+            Schema::new("admins").unwrap(),
+        );
+
+        for schema in [&users, &admins, &users] {
+            postgres.migrate_in(schema, &migrator).await.unwrap();
+        }
+
+        for (query, shown) in [
+            ("SELECT to_regclass('users.users')::text", "users.users"),
+            ("SELECT to_regclass('admins.users')::text", "admins.users"),
+            ("SELECT count(*)::text FROM users._sqlx_migrations", "3"),
+            ("SELECT count(*)::text FROM admins._sqlx_migrations", "3"),
+        ] {
+            check!(show(&postgres, query).await == shown, "{query}");
+        }
+        check!(
+            show(
+                &postgres,
+                "SELECT coalesce(to_regclass('public.users')::text, 'none')"
+            )
+            .await
+                == "none"
+        );
+        check!(
+            show(
+                &postgres,
+                "SELECT coalesce(to_regclass('public._sqlx_migrations')::text, 'none')"
+            )
+            .await
+                == "none"
+        );
+        check!(show(&postgres, "SHOW search_path").await == r#""$user", public"#);
+    }
+
+    async fn migrate_in_works_when_instances_start_together(case: &Case<'_>) {
+        let migrator = std::sync::Arc::new(test_migrator().await);
+        let target = PostgresTarget {
+            url: case.server.url().clone(),
+            database: case.missing_database("app").await,
+        };
+        let mut instances = Vec::new();
+        for _ in 0..16 {
+            instances.push(
+                PostgresClient::connect(&target, &PostgresConfig::default())
+                    .await
+                    .unwrap(),
+            );
+        }
+
+        // Two creating one schema at once can both get past Postgres' own check, now and then, so
+        // they start together in one new schema after another.
+        for round in 0..10 {
+            let schema = Schema::new(format!("users_{round}")).unwrap();
+            let mut migrating = tokio::task::JoinSet::new();
+            for postgres in &instances {
+                let (postgres, migrator, schema) =
+                    (postgres.clone(), migrator.clone(), schema.clone());
+                migrating.spawn(async move { postgres.migrate_in(&schema, &migrator).await });
+            }
+            while let Some(migrated) = migrating.join_next().await {
+                check!(let Ok(Ok(())) = migrated, "{schema}");
+            }
+        }
+        let postgres = case.connect("app", &PostgresConfig::default()).await;
+        check!(
+            show(
+                &postgres,
+                "SELECT count(*)::text FROM users_9._sqlx_migrations"
+            )
+            .await
+                == "3"
+        );
+    }
+
+    async fn migrate_in_runs_without_the_lock_timeout(case: &Case<'_>) {
+        let postgres = connect(
+            case.server,
+            case.missing_database("app").await,
+            &PostgresConfig::default(),
+        )
+        .await;
+
+        // The second migration fails when lock_timeout is set.
+        let migrated = postgres
+            .migrate_in(&Schema::new("users").unwrap(), &test_migrator().await)
+            .await;
+        check!(let Ok(()) = migrated);
     }
 
     /// On a server of its own, since it revokes connecting to the `postgres` database from every

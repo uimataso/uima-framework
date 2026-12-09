@@ -41,6 +41,7 @@ mod database_name;
 mod error;
 mod max_connections;
 mod postgres_url;
+mod schema;
 mod target;
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -54,6 +55,7 @@ pub use database_name::DatabaseName;
 pub use error::PgContext;
 pub use max_connections::{InvalidMaxConnections, MaxConnections};
 pub use postgres_url::{PostgresUrl, PostgresUrlErrorKind};
+pub use schema::{Reserved, Schema};
 pub use target::PostgresTarget;
 pub use transaction::PostgresTransaction;
 
@@ -105,13 +107,7 @@ impl PostgresClient {
     /// waiting on a lock blocks every later statement on that table, so running instances' queries
     /// on it fail on their `lock_timeout` until the lock is released.
     pub async fn migrate(&self, migrator: &Migrator) -> anyhow::Result<()> {
-        let pool = connect_once(
-            &self.pool.connect_options(),
-            self.pool.options().get_acquire_timeout(),
-        )
-        .await
-        .context("failed to connect to postgres for migrating")?;
-
+        let pool = self.migrating(None).await?;
         let migrated = migrator.run(&pool).await;
         pool.close().await;
         migrated.context("failed to migrate postgres")?;
@@ -119,6 +115,45 @@ impl PostgresClient {
         info!("migrated postgres");
 
         Ok(())
+    }
+
+    /// Runs `migrator` as [`migrate`](Self::migrate) does, in `schema`, which it creates when it
+    /// doesn't exist. The tables its migrations make and the table that records them go in
+    /// `schema`, so one migrator can run in several schemas, each with tables of its own.
+    pub async fn migrate_in(&self, schema: &Schema, migrator: &Migrator) -> anyhow::Result<()> {
+        let pool = self.migrating(Some(schema)).await?;
+        let migrated = async {
+            create_schema(&pool, schema).await?;
+            migrator.run(&pool).await.context("failed to migrate")
+        }
+        .await;
+        pool.close().await;
+        migrated.with_context(|| format!("failed to migrate postgres in schema {schema}"))?;
+
+        info!(%schema, "migrated postgres");
+
+        Ok(())
+    }
+
+    /// A pool of one connection for migrating, without `lock_timeout`, whose `search_path` is
+    /// `schema` alone when given.
+    async fn migrating(&self, schema: Option<&Schema>) -> anyhow::Result<PgPool> {
+        let search_path = schema.map(|schema| format!(r#""{schema}""#));
+        PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(self.pool.options().get_acquire_timeout())
+            .after_connect(move |connection, _| {
+                let search_path = search_path.clone();
+                Box::pin(async move {
+                    if let Some(search_path) = search_path {
+                        set_search_path(connection, &search_path).await?;
+                    }
+                    Ok(())
+                })
+            })
+            .connect_with(self.pool.connect_options().as_ref().clone())
+            .await
+            .context("failed to connect to postgres for migrating")
     }
 
     /// The pool, whose connections carry `lock_timeout` for their whole session. Session state
@@ -248,17 +283,34 @@ async fn set_lock_timeout(
     Ok(())
 }
 
-/// A pool of one connection to `options`, which gives up connecting after `timeout`. A pool,
-/// not a bare connection, so the migrator's future is `Send`.
-async fn connect_once(
-    options: &PgConnectOptions,
-    timeout: Duration,
-) -> Result<PgPool, sqlx::Error> {
-    PgPoolOptions::new()
-        .max_connections(1)
-        .acquire_timeout(timeout)
-        .connect_with(options.clone())
-        .await
+/// Sets `search_path` on a new connection, through `set_config` as [`set_lock_timeout`] does.
+async fn set_search_path(connection: &mut PgConnection, search_path: &str) -> sqlx::Result<()> {
+    sqlx::query("SELECT set_config('search_path', $1, false)")
+        .bind(search_path)
+        .execute(connection)
+        .await?;
+    Ok(())
+}
+
+/// Creates `schema` when it doesn't exist, taking one another instance created first as created.
+async fn create_schema(pool: &PgPool, schema: &Schema) -> anyhow::Result<()> {
+    /// SQLSTATEs for a schema another instance created first, `duplicate_schema`, or
+    /// `unique_violation` when both instances got past Postgres' own check.
+    const CREATED_ELSEWHERE: [&str; 2] = ["42P06", "23505"];
+
+    // A `Schema` holds no `"`, so it can't end the quoted name.
+    let create = format!(r#"CREATE SCHEMA IF NOT EXISTS "{schema}""#);
+    match sqlx::raw_sql(AssertSqlSafe(create)).execute(pool).await {
+        Ok(_) => Ok(()),
+        Err(error)
+            if CREATED_ELSEWHERE
+                .iter()
+                .any(|code| has_sqlstate(&error, code)) =>
+        {
+            Ok(())
+        }
+        Err(error) => Err(error).with_context(|| format!("failed to create schema {schema}")),
+    }
 }
 
 /// Whether `error` is a database error with the SQLSTATE `code`.
