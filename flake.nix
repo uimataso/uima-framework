@@ -66,9 +66,9 @@
           project.checks
           // {
             # Each crate keeps to its role in docs/crates.md.
-            crate-roles =
+            test-crate-roles =
               if roleViolations == [ ] then
-                pkgs.runCommand "crate-roles" { } "touch $out"
+                pkgs.runCommand "test-crate-roles" { } "touch $out"
               else
                 throw "crates break their roles:\n${nixpkgs.lib.concatLines roleViolations}";
             # Each crate opts in to the workspace's lints, which cargo doesn't ask for.

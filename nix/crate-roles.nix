@@ -28,18 +28,27 @@ let
     helper = [ "helper" ];
   };
 
-  # What an inside crate must not pull in.
-  heavy = [
+  # Outside technologies, which an inside crate must not depend on.
+  outside = [
+    "axum"
+    "reqwest"
     "sqlx"
     "testcontainers"
     "utoipa"
   ];
 
-  roleOf = crate: crate.package.metadata.uima.role or null;
+  # A crate's role, or null when it names none there is.
+  roleOf =
+    crate:
+    let
+      role = crate.package.metadata.uima.role or null;
+    in
+    if lib.elem role (lib.attrNames mayDependOn) then role else null;
   roles = lib.listToAttrs (map (crate: lib.nameValuePair crate.package.name (roleOf crate)) crates);
 
   # The packages a crate depends on, for every target. Dev-dependencies are
-  # left out, since no app builds them.
+  # left out, since no app builds them. One renamed in the workspace's
+  # Cargo.toml goes unseen.
   depsOf =
     crate:
     lib.unique (
@@ -60,7 +69,7 @@ let
       localDeps = lib.filter (dep: roles ? ${dep}) deps;
       clients = lib.filter (dep: roles.${dep} == "client") localDeps;
     in
-    if !(mayDependOn ? ${toString role}) then
+    if role == null then
       [
         "${name}: package.metadata.uima.role must be one of ${lib.concatStringsSep ", " (lib.attrNames mayDependOn)}"
       ]
@@ -70,8 +79,8 @@ let
         lib.filter (dep: roles.${dep} != null && !(lib.elem roles.${dep} mayDependOn.${role})) localDeps
       )
       ++ lib.optionals (role == "inside") (
-        map (dep: "${name}: inside must not depend on ${dep}, which is heavy") (
-          lib.intersectLists heavy deps
+        map (dep: "${name}: inside must not depend on ${dep}, an outside technology") (
+          lib.intersectLists outside deps
         )
       )
       ++ lib.optional (
