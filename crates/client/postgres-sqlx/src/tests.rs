@@ -232,6 +232,23 @@ mod with_a_server {
         run_case(&isolated, migrate_in_works_when_instances_start_together).await;
         run_case(&isolated, migrate_in_runs_without_the_lock_timeout).await;
         run_case(&isolated, migrate_in_refuses_a_schema_named_for_its_role).await;
+        run_case(
+            &isolated,
+            migrate_in_puts_the_schema_alone_on_the_search_path,
+        )
+        .await;
+        run_case(&isolated, migrate_in_works_in_a_schema_named_by_a_keyword).await;
+        run_case(
+            &isolated,
+            migrate_in_uses_a_schema_made_for_a_role_that_cant_make_one,
+        )
+        .await;
+        run_case(&isolated, migrate_in_says_why_it_couldnt_make_the_schema).await;
+        run_case(
+            &isolated,
+            migrate_in_gives_up_on_a_server_that_stalls_migrating,
+        )
+        .await;
     }
 
     async fn connect_creates_a_missing_database_and_reuses_it(case: &Case<'_>) {
@@ -632,13 +649,14 @@ mod with_a_server {
             url: case.server.url().clone(),
             database: case.missing_database("app").await,
         };
+        // Long enough for 16 instances to connect at once on a busy machine.
+        let config = PostgresConfig {
+            acquire_timeout: AcquireTimeout::from_secs(30),
+            ..PostgresConfig::default()
+        };
         let mut instances = Vec::new();
         for _ in 0..16 {
-            instances.push(
-                PostgresClient::connect(&target, &PostgresConfig::default())
-                    .await
-                    .unwrap(),
-            );
+            instances.push(PostgresClient::connect(&target, &config).await.unwrap());
         }
 
         // Two creating one schema at once can both get past Postgres' own check, now and then, so
@@ -707,6 +725,99 @@ mod with_a_server {
             .await
                 == "0"
         );
+    }
+
+    async fn migrate_in_puts_the_schema_alone_on_the_search_path(case: &Case<'_>) {
+        let postgres = case.connect("app", &PostgresConfig::default()).await;
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/schema_alone");
+        let migrator = Migrator::new(std::path::Path::new(dir)).await.unwrap();
+
+        // The migration fails when another schema is on `search_path`.
+        let migrated = postgres
+            .migrate_in(&Schema::new("users").unwrap(), &migrator)
+            .await;
+        check!(let Ok(()) = migrated, "{migrated:?}");
+    }
+
+    async fn migrate_in_works_in_a_schema_named_by_a_keyword(case: &Case<'_>) {
+        let postgres = case.connect("app", &PostgresConfig::default()).await;
+
+        postgres
+            .migrate_in(&Schema::new("user").unwrap(), &test_migrator().await)
+            .await
+            .unwrap();
+        check!(
+            show(&postgres, r#"SELECT to_regclass('"user".users')::text"#).await
+                == r#""user".users"#
+        );
+    }
+
+    /// A client for this case's `app` as a role without the database's `CREATE`, the privilege
+    /// that making a schema takes, and a schema `users` the role owns.
+    async fn as_a_role_that_cant_make_a_schema(case: &Case<'_>) -> PostgresClient {
+        let role = case.role("app");
+        admin(
+            case.server,
+            &format!("CREATE ROLE {role} LOGIN PASSWORD 'app-password'"),
+        )
+        .await;
+        let superuser = case.connect("app", &PostgresConfig::default()).await;
+        sqlx::raw_sql(AssertSqlSafe(format!(
+            "CREATE SCHEMA users AUTHORIZATION {role}"
+        )))
+        .execute(superuser.pool())
+        .await
+        .unwrap();
+        let target = PostgresTarget {
+            url: as_role(case.server, &role, "app-password"),
+            database: case.database("app"),
+        };
+        PostgresClient::connect(&target, &PostgresConfig::default())
+            .await
+            .unwrap()
+    }
+
+    async fn migrate_in_uses_a_schema_made_for_a_role_that_cant_make_one(case: &Case<'_>) {
+        let postgres = as_a_role_that_cant_make_a_schema(case).await;
+
+        let migrated = postgres
+            .migrate_in(&Schema::new("users").unwrap(), &test_migrator().await)
+            .await;
+        check!(let Ok(()) = migrated, "{migrated:?}");
+        check!(show(&postgres, "SELECT to_regclass('users.users')::text").await == "users.users");
+    }
+
+    async fn migrate_in_says_why_it_couldnt_make_the_schema(case: &Case<'_>) {
+        let postgres = as_a_role_that_cant_make_a_schema(case).await;
+
+        let error = postgres
+            .migrate_in(&Schema::new("admins").unwrap(), &test_migrator().await)
+            .await
+            .unwrap_err();
+        let chain = format!("{error:#}");
+        check!(chain.contains("failed to create schema admins"), "{chain}");
+        check!(chain.contains("permission denied for database"), "{chain}");
+    }
+
+    async fn migrate_in_gives_up_on_a_server_that_stalls_migrating(case: &Case<'_>) {
+        case.connect("app", &PostgresConfig::default()).await;
+        // Only the migrating connection sets `search_path`.
+        let target = PostgresTarget {
+            url: stalls_on(case.server, b"search_path").await,
+            database: case.database("app"),
+        };
+        let config = PostgresConfig {
+            acquire_timeout: AcquireTimeout::new(Duration::from_millis(500)).unwrap(),
+            ..PostgresConfig::default()
+        };
+        let postgres = PostgresClient::connect(&target, &config).await.unwrap();
+
+        let migrated = tokio::time::timeout(
+            Duration::from_secs(10),
+            postgres.migrate_in(&Schema::new("users").unwrap(), &test_migrator().await),
+        )
+        .await;
+        check!(let Ok(Err(_)) = migrated);
     }
 
     /// On a server of its own, since it revokes connecting to the `postgres` database from every
