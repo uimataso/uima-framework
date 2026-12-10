@@ -71,9 +71,10 @@ impl PostgresClient {
     /// Checking the database, creating it and opening the pool each give up after
     /// `acquire_timeout`, so connecting can take up to three times it.
     ///
-    /// Connect directly or through a pooler in session mode. A pooler in transaction mode drops
-    /// `lock_timeout` and the migration lock with each transaction, and leaves the `search_path`
-    /// of [`migrate_in`](Self::migrate_in) on connections the app then uses.
+    /// Connect directly or through a pooler in session mode. A pooler in transaction mode gives
+    /// each transaction any of its connections, so `lock_timeout` and the migration lock may not
+    /// hold, and the `search_path` of [`migrate_in`](Self::migrate_in) stays on connections the app
+    /// then uses.
     pub async fn connect(target: &PostgresTarget, config: &PostgresConfig) -> anyhow::Result<Self> {
         let PostgresTarget { url, database } = target;
         let options = url

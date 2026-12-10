@@ -25,7 +25,7 @@ impl Schema {
     }
 }
 
-/// What rule of its own a [`Schema`] breaks.
+/// The rule a [`Schema`] breaks, besides its length and characters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SchemaErrorKind {
     /// Is `public` or `information_schema`, or starts with `pg_`.
