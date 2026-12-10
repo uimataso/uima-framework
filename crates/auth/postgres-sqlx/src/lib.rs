@@ -31,15 +31,11 @@ use uima_client_postgres_sqlx::{PgContext as _, PostgresClient, Schema};
 use uima_core::{Failure, FailureKind, PortResult, Uuid};
 use uima_time::jiff::Timestamp;
 
-/// How many sign-ins a purge deletes in each statement. Few, since a sign-in has any number of
-/// tokens, and the statement holds the sign-ins' rows until their tokens are deleted too.
-const PURGE_BATCH: u64 = 10;
-
 /// The migrations that make the `uima_refresh_families` and `uima_refresh_tokens` tables, to run
 /// with [`PostgresClient::migrate_in`].
 ///
-/// A later release adds migrations that running instances of the release before keep working with.
-/// One that starts after they ran fails to migrate.
+/// Running instances of the release before keep working after a later release's migrations, but
+/// can't start again.
 pub fn migrator() -> &'static Migrator {
     static MIGRATOR: LazyLock<Migrator> = LazyLock::new(|| {
         let mut migrator = sqlx::migrate!("./migrations");
@@ -59,6 +55,10 @@ pub struct PostgresRefreshTokenStore {
 }
 
 impl PostgresRefreshTokenStore {
+    /// How many sign-ins a purge deletes in each statement. Few, since a sign-in has any number of
+    /// tokens, and the statement holds the sign-ins' rows until their tokens are deleted too.
+    const PURGE_BATCH: u64 = 10;
+
     /// A store on `postgres`, in `schema`, where [`migrator`] must have run.
     pub fn new(postgres: PostgresClient, schema: &Schema) -> Self {
         Self {
@@ -111,7 +111,8 @@ impl RefreshTokenStore for PostgresRefreshTokenStore {
     async fn purge(&self, now: Timestamp) -> PortResult<u64> {
         let mut purged = 0;
         loop {
-            let batch = query::purge(self.postgres.pool(), &self.tables, now, PURGE_BATCH).await?;
+            let batch =
+                query::purge(self.postgres.pool(), &self.tables, now, Self::PURGE_BATCH).await?;
             if batch.found == 0 {
                 return Ok(purged);
             }
@@ -631,7 +632,7 @@ mod tests {
     async fn purge_deletes_in_batches_every_sign_in_that_ended(postgres: &TestPostgres) {
         let (postgres, store) = isolated(postgres).await;
         let now = Timestamp::from_second(1_798_761_600).unwrap();
-        let ended = 2 * PURGE_BATCH + 1;
+        let ended = 2 * PostgresRefreshTokenStore::PURGE_BATCH + 1;
         // Before them in the table, sign-ins that haven't ended.
         sqlx::query(indoc::indoc! {"
             INSERT INTO auth.uima_refresh_families
@@ -644,7 +645,7 @@ mod tests {
         sqlx::query(indoc::indoc! {"
             INSERT INTO auth.uima_refresh_families
             SELECT gen_random_uuid(), 'ended-' || i, 0, ends_at, ends_at, ends_at
-            FROM generate_series(1, $1) AS i,
+            FROM generate_series($1, 1, -1) AS i,
               LATERAL (SELECT timestamptz '2000-01-01' + i * interval '1 day') AS ended (ends_at)
         "})
         .bind(i64::try_from(ended).unwrap())
@@ -670,12 +671,12 @@ mod tests {
     async fn a_purge_goes_on_when_another_write_deletes_its_batch_first(postgres: &TestPostgres) {
         let (postgres, store) = isolated(postgres).await;
         let now = Timestamp::from_second(1_798_761_600).unwrap();
-        let batch = i64::try_from(PURGE_BATCH).unwrap();
+        let batch = i64::try_from(PostgresRefreshTokenStore::PURGE_BATCH).unwrap();
         sqlx::query(indoc::indoc! {"
             INSERT INTO auth.uima_refresh_families
             SELECT gen_random_uuid(), CASE WHEN i <= $1 THEN 'user-7' ELSE 'user-8' END, 0,
               ends_at, ends_at, ends_at
-            FROM generate_series(1, $1 + 1) AS i,
+            FROM generate_series(1, 2 * $1 + 1) AS i,
               LATERAL (SELECT timestamptz '2000-01-01' + i * interval '1 day') AS ended (ends_at)
         "})
         .bind(batch)
@@ -689,7 +690,7 @@ mod tests {
             &Subject::new("user-7").unwrap(),
         )
         .await;
-        check!(revoked.unwrap() == PURGE_BATCH);
+        check!(revoked.unwrap() == PostgresRefreshTokenStore::PURGE_BATCH);
 
         let purge = tokio::spawn({
             let store = store.clone();
@@ -698,7 +699,7 @@ mod tests {
         waiting(&postgres, 1).await;
         revoking.commit().await.unwrap();
 
-        check!(purge.await.unwrap().unwrap() == 1);
+        check!(purge.await.unwrap().unwrap() == PostgresRefreshTokenStore::PURGE_BATCH + 1);
         check!(kept(&postgres).await == 0);
     }
 

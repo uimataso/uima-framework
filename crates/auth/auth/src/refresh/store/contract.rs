@@ -319,7 +319,14 @@ pub async fn revoke_subject_deletes_only_its_families(
     store.rotate(&rotated).await?;
     let (_, third) = created(store, "user-7").await?;
     let mut others = Vec::new();
-    for other in ["user-70", "User-7", "user-7 ", "user-7\u{3000}", " user-7"] {
+    for other in [
+        "user-70",
+        "User-7",
+        "user-7 ",
+        "user-7\u{3000}",
+        " user-7",
+        "%",
+    ] {
         others.push(created(store, other).await?.1);
     }
 
