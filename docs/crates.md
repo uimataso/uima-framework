@@ -95,7 +95,13 @@ A crate that keeps tables in Postgres puts them in a schema the app gives it, a 
 `uima-client-postgres-sqlx`. Its store takes the schema, and the app runs the crate's migrator in
 it with `PostgresClient::migrate_in`. Two stores of one crate, such as refresh tokens for users and
 for admins, then each have tables of their own, and a store given no schema doesn't compile. The
-migrator records what it ran in `_uima_<crate>_migrations`, so two crates can share a schema.
+migrator records what it ran in `_uima_<port>_migrations`, where `<port>` is the port the crate
+implements, such as `lock` for `uima-lock-postgres-sqlx`, so two crates can share a schema. The
+schema alone is on the migrations' `search_path`, so they use only Postgres' built-in types; an
+extension's types, in `public`, aren't found.
+
+A schema's owner can drop or replace the tables in it, so only roles the app trusts get `CREATE` on
+its database, which making a schema takes.
 
 ## Test helpers
 
