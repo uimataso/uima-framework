@@ -117,16 +117,10 @@ impl PostgresClient {
         Ok(())
     }
 
-    /// Runs `migrator` as [`migrate`](Self::migrate) does, in `schema`, which it creates when it
-    /// doesn't exist. The tables its migrations make and the table that records them go in
-    /// `schema`, so one migrator can run in several schemas, each with tables of its own. `schema`
-    /// is alone on the migrations' `search_path`, so they don't find an extension's types in
-    /// another schema.
+    /// Runs `migrator` as [`migrate`](Self::migrate) does, with `schema` alone on `search_path`.
     ///
-    /// Making the schema takes the database's `CREATE`; using one that exists doesn't.
-    ///
-    /// Fails for a schema named for the connecting role, since the app's own tables would go there
-    /// instead of `public`.
+    /// Creates `schema` when it doesn't exist. Fails when it is named for the connecting role, since
+    /// the app's own tables would go there too.
     pub async fn migrate_in(&self, schema: &Schema, migrator: &Migrator) -> anyhow::Result<()> {
         let pool = self.migrating(Some(schema)).await?;
         let migrated = async {
