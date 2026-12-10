@@ -25,8 +25,8 @@ use uima_lock::{Extended, Lease, LockKey, LockProvider, TryAcquire, Ttl};
 
 /// The migrations that make the `uima_locks` table, to run with [`PostgresClient::migrate_in`].
 ///
-/// A later release adds migrations that the release before keeps working with, as instances of
-/// both run during a rolling deploy.
+/// Running instances of the release before keep working after a later release's migrations, but
+/// can't start again.
 pub fn migrator() -> &'static Migrator {
     static MIGRATOR: LazyLock<Migrator> = LazyLock::new(|| {
         let mut migrator = sqlx::migrate!("./migrations");
