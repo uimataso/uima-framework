@@ -7,6 +7,7 @@
 //! # async fn example(provider: impl uima_lock::LockProvider) -> anyhow::Result<()> {
 //! use uima_cancel::CancelToken;
 //! use uima_lock::{Lock as _, LockKey, TryLock, Ttl};
+//! use uima_subsystem::Subsystem as _;
 //!
 //! let (client, driver) = uima_lock::new(provider);
 //! let cancel = CancelToken::new();
@@ -20,7 +21,7 @@
 //! }
 //!
 //! cancel.cancel();
-//! driving.await?;
+//! driving.await??;
 //! # Ok(())
 //! # }
 //! ```

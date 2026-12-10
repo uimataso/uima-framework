@@ -132,7 +132,7 @@ impl LockGuard {
     /// Fails when the store does, or answers too slowly, also for a lock only given up on, which
     /// the store may still hold. One the store let go of or gave to another, or that may have
     /// expired, is not an error, nor is one whose driver has ended, having let it go or left it to
-    /// expire, as [`LockDriver::run`] says.
+    /// expire, as [`LockDriver::run`](LockDriver#method.run) says.
     pub async fn release(mut self) -> PortResult<()> {
         let Some(lease) = self.lease.take() else {
             return Ok(());

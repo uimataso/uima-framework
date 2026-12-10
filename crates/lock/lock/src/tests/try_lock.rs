@@ -31,6 +31,7 @@ async fn try_lock_fails_once_the_driver_has_stopped_or_been_dropped() {
     cancel.cancel();
     tokio::time::timeout(GIVE_UP, driver.run(cancel))
         .await
+        .unwrap()
         .unwrap();
     assert!(let Err(_) = client.try_lock(&key("purge"), TTL).await, "stopped");
     check!(!held(&store, "purge").await);

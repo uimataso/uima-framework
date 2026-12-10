@@ -4093,6 +4093,7 @@ dependencies = [
  "uima-cancel",
  "uima-core",
  "uima-port-macro",
+ "uima-subsystem",
  "uima-testing",
 ]
 

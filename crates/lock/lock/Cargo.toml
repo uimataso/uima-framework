@@ -17,6 +17,7 @@ testing = ["dep:uima-testing"]
 uima-cancel = { workspace = true }
 uima-core = { workspace = true }
 uima-port-macro = { workspace = true }
+uima-subsystem = { workspace = true }
 
 # workspace dependencies
 anyhow = { workspace = true }
