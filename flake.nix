@@ -52,13 +52,13 @@
           devPackages = pkgs: [ pkgs.cargo-mutants ];
         };
         pkgs = nixpkgs.legacyPackages.${system};
-        roleViolations = import ./nix/crate-roles.nix { inherit (nixpkgs) lib; } (
-          map nixpkgs.lib.importTOML (
-            nixpkgs.lib.filter (path: baseNameOf path == "Cargo.toml") (
-              nixpkgs.lib.filesystem.listFilesRecursive ./crates
-            )
+        crates = map nixpkgs.lib.importTOML (
+          nixpkgs.lib.filter (path: baseNameOf path == "Cargo.toml") (
+            nixpkgs.lib.filesystem.listFilesRecursive ./crates
           )
         );
+        roleViolations = import ./nix/crate-roles.nix { inherit (nixpkgs) lib; } crates;
+        withoutLints = nixpkgs.lib.filter (crate: !(crate.lints.workspace or false)) crates;
       in
       {
         inherit (project) formatter;
@@ -71,6 +71,14 @@
                 pkgs.runCommand "test-crate-roles" { } "touch $out"
               else
                 throw "crates break their roles:\n${nixpkgs.lib.concatLines roleViolations}";
+            # Each crate opts in to the workspace's lints, which cargo doesn't ask for.
+            test-crate-lints =
+              if withoutLints == [ ] then
+                pkgs.runCommand "test-crate-lints" { } "touch $out"
+              else
+                throw "crates without `[lints] workspace = true`:\n${
+                  nixpkgs.lib.concatMapStrings (crate: "${crate.package.name}\n") withoutLints
+                }";
           }
           # The tests build images, which are Linux-only.
           // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux (
