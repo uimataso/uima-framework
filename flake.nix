@@ -72,9 +72,9 @@
               else
                 throw "crates break their roles:\n${nixpkgs.lib.concatLines roleViolations}";
             # Each crate opts in to the workspace's lints, which cargo doesn't ask for.
-            crate-lints =
+            test-crate-lints =
               if withoutLints == [ ] then
-                pkgs.runCommand "crate-lints" { } "touch $out"
+                pkgs.runCommand "test-crate-lints" { } "touch $out"
               else
                 throw "crates without `[lints] workspace = true`:\n${
                   nixpkgs.lib.concatMapStrings (crate: "${crate.package.name}\n") withoutLints
