@@ -9,7 +9,7 @@ test: test-nix
     cargo nextest run --workspace --all-features --no-tests=pass
     cargo test --doc --workspace --all-features
 
-# the flake checks named `test-*`, such as the flake functions' tests
+# the flake checks named `test-*`, the tests nix runs
 test-nix:
     #!/usr/bin/env bash
     set -euo pipefail

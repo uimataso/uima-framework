@@ -297,7 +297,6 @@ let
             { dependencies.renamed.package = "w"; }
             { build-dependencies.w = { }; }
             { target."cfg(unix)".dependencies.w = { }; }
-            { dependencies.sqlx = "1"; }
             { dev-dependencies.w = { }; }
           ];
       expected = [
@@ -305,8 +304,65 @@ let
         true
         true
         true
-        true
         false
+      ];
+    };
+    # Only an inside crate is kept from an outside technology.
+    testCrateRoleOutside = {
+      expr = lib.genAttrs [ "inside" "client" ] (
+        role:
+        lib.concatMap
+          (
+            dep:
+            findRoleViolations {
+              a = {
+                inherit role;
+                dependencies.${dep} = "1";
+              };
+            }
+          )
+          [
+            "axum"
+            "reqwest"
+            "sqlx"
+            "testcontainers"
+            "utoipa"
+            "serde"
+          ]
+      );
+      expected = {
+        inside = map (dep: "a: inside must not depend on ${dep}, an outside technology") [
+          "axum"
+          "reqwest"
+          "sqlx"
+          "testcontainers"
+          "utoipa"
+        ];
+        client = [ ];
+      };
+    };
+    # A crate without a role isn't also reported by the crates that depend on
+    # it.
+    testCrateRoleUnknownDependency = {
+      expr =
+        map
+          (
+            crate:
+            lib.length (findRoleViolations {
+              a = crate;
+              b = {
+                role = "inside";
+                dependencies.a = { };
+              };
+            })
+          )
+          [
+            { }
+            { role = "insde"; }
+          ];
+      expected = [
+        1
+        1
       ];
     };
     testAppsHaveDescriptions = {
