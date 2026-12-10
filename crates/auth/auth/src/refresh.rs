@@ -9,8 +9,9 @@
 //! as a client sends two refreshes at once.
 //!
 //! A sign-in expires once it goes [`RefreshIdleTtl`] without a refresh, and [`RefreshMaxTtl`]
-//! after it began however often it is refreshed. The store keeps only each token's SHA-256, so a
-//! leaked row can't be traded in.
+//! after it began however often it is refreshed. It stays in the store until a [`PurgeJob`] deletes
+//! it, which the service runs. The store keeps only each token's SHA-256, so a leaked row can't be
+//! traded in.
 //!
 //! # Examples
 //!
@@ -109,17 +110,19 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
 
     /// The first token of a new sign-in of `subject`, at `now`.
     ///
-    /// Fails when `subject` displays as text that doesn't parse back as a `T` that displays the
-    /// same, since each refresh of the sign-in gives the `T` its text parses as.
+    /// Fails when `subject`'s text isn't a [`Subject`], or doesn't parse back as a `T` with the
+    /// same text.
     ///
     /// # Panics
     ///
     /// When `now` is so near the end of time that the sign-in's expiry is past it.
     pub async fn issue(&self, subject: &T, now: Timestamp) -> Result<IssuedRefreshToken, Failure> {
-        let subject = subject.to_string();
-        if parse_subject::<T>(&subject)?.to_string() != subject {
+        let text = subject.to_string();
+        if parse_subject::<T>(&text)?.to_string() != text {
             return Err(subject_unparsed());
         }
+        let subject =
+            Subject::new(text).map_err(|error| Failure::new(FailureKind::Other, error))?;
         let token = RefreshToken::generate();
         let family = NewFamily {
             uid: FamilyUid::generate(),
@@ -160,11 +163,11 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
                 Judged::Reused if lost => break,
                 Judged::Reused => return Err(self.revoke_reused(&found.family).await?),
                 Judged::Rotate => (
-                    parse_subject(&found.family.subject)?,
+                    parse_subject(found.family.subject.as_str())?,
                     self.rotate(&found, now).await?,
                 ),
                 Judged::Again => (
-                    parse_subject(&found.family.subject)?,
+                    parse_subject(found.family.subject.as_str())?,
                     self.again(&found).await?,
                 ),
             };
@@ -203,9 +206,12 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
     /// change, so the service checks the password again as it issues, or keeps signing in and
     /// changing the password from running at once.
     ///
-    /// Gives how many it revoked.
+    /// Gives how many it revoked, 0 for a `subject` whose text isn't a [`Subject`].
     pub async fn revoke_subject(&self, subject: &T) -> Result<u64, Failure> {
-        Ok(self.store.revoke_subject(&subject.to_string()).await?)
+        let Ok(subject) = Subject::new(subject.to_string()) else {
+            return Ok(0);
+        };
+        Ok(self.store.revoke_subject(&subject).await?)
     }
 }
 
@@ -331,6 +337,15 @@ impl From<uima_core::PortError<!>> for RefreshError {
 uima_core::uid!(
     /// A sign-in, which the refresh tokens rotated from its first share.
     pub FamilyUid
+);
+
+uima_core::text!(
+    /// Who signed in, as the text of the issuer's `T`, of 1 to 255 characters without a NUL and
+    /// kept with the whitespace around it.
+    pub Subject,
+    len = 1..=255,
+    chars = |c| c != '\0',
+    trim = false,
 );
 
 uima_core::secret!(

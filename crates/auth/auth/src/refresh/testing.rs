@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use uima_core::PortResult;
 use uima_time::jiff::Timestamp;
 
-use super::{FamilyUid, TokenHash};
+use super::{FamilyUid, Subject, TokenHash};
 use crate::refresh::{Family, Found, NewFamily, RefreshTokenStore, Rotation, Written};
 
 /// A [`RefreshTokenStore`] in memory, whose clones share their sign-ins.
@@ -106,8 +106,8 @@ impl RefreshTokenStore for MemoryRefreshTokenStore {
         Ok(())
     }
 
-    async fn revoke_subject(&self, subject: &str) -> PortResult<u64> {
-        Ok(self.kept().delete(|family| family.subject == subject))
+    async fn revoke_subject(&self, subject: &Subject) -> PortResult<u64> {
+        Ok(self.kept().delete(|family| family.subject == *subject))
     }
 
     async fn purge(&self, now: Timestamp) -> PortResult<u64> {

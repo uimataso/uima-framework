@@ -5,7 +5,7 @@ use std::future::Future;
 use uima_core::PortResult;
 use uima_time::jiff::Timestamp;
 
-use super::{FamilyUid, TokenHash};
+use super::{FamilyUid, Subject, TokenHash};
 
 #[cfg(feature = "testing")]
 pub mod contract;
@@ -30,7 +30,7 @@ pub trait RefreshTokenStore: Send + Sync + 'static {
     fn find(&self, token: &TokenHash) -> impl Future<Output = PortResult<Option<Found>>> + Send;
 
     /// Moves the family to the generation after `rotation.from`, as of `rotation.at`, with
-    /// `rotation.token` as a token of it.
+    /// `rotation.token` as a token of it. Its earlier tokens stay, each at its own generation.
     ///
     /// Writes nothing and gives [`Written::Stale`] when the family is at another generation or
     /// is gone.
@@ -53,7 +53,7 @@ pub trait RefreshTokenStore: Send + Sync + 'static {
     /// Deletes each of `subject`'s families with their tokens.
     ///
     /// Gives how many it deleted.
-    fn revoke_subject(&self, subject: &str) -> impl Future<Output = PortResult<u64>> + Send;
+    fn revoke_subject(&self, subject: &Subject) -> impl Future<Output = PortResult<u64>> + Send;
 
     /// Deletes each family, with its tokens, that expired at or before `now`.
     ///
@@ -66,7 +66,7 @@ pub trait RefreshTokenStore: Send + Sync + 'static {
 pub struct NewFamily {
     pub uid: FamilyUid,
     /// Who signed in, such as the user's id.
-    pub subject: String,
+    pub subject: Subject,
     pub created_at: Timestamp,
     /// When it expires unless refreshed before.
     pub idle_expires_at: Timestamp,
@@ -78,7 +78,7 @@ pub struct NewFamily {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Family {
     pub uid: FamilyUid,
-    pub subject: String,
+    pub subject: Subject,
     /// The generation of its newest tokens, 0 until its first rotation.
     pub generation: u32,
     /// When it last rotated, or was created when it hasn't.

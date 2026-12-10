@@ -1,3 +1,3 @@
-CREATE TABLE others (
+CREATE TABLE app (
   id BIGINT PRIMARY KEY
 );

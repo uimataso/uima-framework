@@ -130,6 +130,43 @@ async fn a_token_spent_before_the_newest_is_a_reuse_even_within_the_grace() {
 }
 
 #[tokio::test]
+async fn a_token_spent_many_rotations_ago_is_a_reuse_that_signs_the_thief_out() {
+    let metrics = MetricsCapture::new();
+    let _recording = metrics.start();
+    let issuer = issuer();
+    let (victim, thief) = stolen(&issuer, 50).await;
+
+    assert!(let Err(RefreshError::Reused) = issuer.refresh(&victim, at(200)).await);
+
+    check!(metrics.counter("auth_refresh_token_reuses_total", &[]) == Some(1));
+    assert!(let Err(RefreshError::Invalid) = issuer.refresh(&thief, at(201)).await);
+}
+
+#[tokio::test]
+async fn a_sign_out_with_a_token_spent_many_rotations_ago_signs_the_thief_out() {
+    let issuer = issuer();
+    let (victim, thief) = stolen(&issuer, 50).await;
+
+    issuer.revoke(&victim).await.unwrap();
+
+    assert!(let Err(RefreshError::Invalid) = issuer.refresh(&thief, at(200)).await);
+}
+
+/// A thief who traded a stolen token first and refreshed `rotations` times more, giving the
+/// victim's token, now spent, and the thief's newest.
+async fn stolen(
+    issuer: &RefreshTokenIssuer<MemoryRefreshTokenStore, UserUid>,
+    rotations: u64,
+) -> (RefreshToken, RefreshToken) {
+    let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+    let mut thief = issuer.refresh(&issued.token, at(60)).await.unwrap().token;
+    for secs in 1..=rotations {
+        thief = issuer.refresh(&thief, at(60 + secs)).await.unwrap().token;
+    }
+    (issued.token, thief)
+}
+
+#[tokio::test]
 async fn the_token_spent_just_before_the_newest_refreshes_again_within_the_grace() {
     let issuer = issuer();
     let user = UserUid::generate();
@@ -378,7 +415,11 @@ async fn issue_refuses_a_subject_that_doesn_t_parse_back() {
     assert!(let Err(failure) = issued);
     check!(failure.kind() == FailureKind::Other);
     check!(
-        store.revoke_subject("user:7").await.unwrap() == 0,
+        store
+            .revoke_subject(&Subject::new("user:7").unwrap())
+            .await
+            .unwrap()
+            == 0,
         "no sign-in kept"
     );
 }
@@ -411,7 +452,11 @@ async fn issue_refuses_a_subject_whose_text_parses_back_to_another() {
     assert!(let Err(failure) = issued);
     check!(failure.kind() == FailureKind::Other);
     check!(
-        store.revoke_subject("User:7").await.unwrap() == 0,
+        store
+            .revoke_subject(&Subject::new("User:7").unwrap())
+            .await
+            .unwrap()
+            == 0,
         "no sign-in kept"
     );
     check!(
@@ -421,6 +466,24 @@ async fn issue_refuses_a_subject_whose_text_parses_back_to_another() {
             .is_ok(),
         "one that parses back to itself is issued"
     );
+}
+
+#[tokio::test]
+async fn issue_refuses_a_subject_empty_over_255_characters_or_with_a_nul() {
+    let store = MemoryRefreshTokenStore::default();
+    let issuer = RefreshTokenIssuer::<_, String>::new(store.clone(), IDLE, MAX);
+
+    for refused in [String::new(), "é".repeat(256), "user\0-7".to_owned()] {
+        let issued = issuer.issue(&refused, at(0)).await;
+
+        assert!(let Err(failure) = issued, "{refused:?}");
+        check!(failure.kind() == FailureKind::Other);
+        check!(
+            issuer.revoke_subject(&refused).await.unwrap() == 0,
+            "no sign-in kept"
+        );
+    }
+    check!(issuer.issue(&"é".repeat(255), at(0)).await.is_ok());
 }
 
 /// A store where another refresh rotates the family first, between a find and each of the first
@@ -492,7 +555,7 @@ impl RefreshTokenStore for Racing {
         self.store.revoke(family).await
     }
 
-    async fn revoke_subject(&self, subject: &str) -> PortResult<u64> {
+    async fn revoke_subject(&self, subject: &Subject) -> PortResult<u64> {
         self.store.revoke_subject(subject).await
     }
 
@@ -595,7 +658,7 @@ impl RefreshTokenStore for Paused {
         self.store.revoke(family).await
     }
 
-    async fn revoke_subject(&self, subject: &str) -> PortResult<u64> {
+    async fn revoke_subject(&self, subject: &Subject) -> PortResult<u64> {
         self.store.revoke_subject(subject).await
     }
 
@@ -799,7 +862,7 @@ impl RefreshTokenStore for Broken {
         self.store.revoke(family).await
     }
 
-    async fn revoke_subject(&self, subject: &str) -> PortResult<u64> {
+    async fn revoke_subject(&self, subject: &Subject) -> PortResult<u64> {
         self.store.revoke_subject(subject).await
     }
 
