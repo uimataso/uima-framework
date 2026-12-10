@@ -769,8 +769,7 @@ mod with_a_server {
         );
     }
 
-    /// A client for this case's `app` as a role without the database's `CREATE`, the privilege
-    /// that making a schema takes, and a schema `users` the role owns.
+    /// A client on this case's `app`, as a role that owns the schema `users` but can't make one.
     async fn as_a_role_that_cant_make_a_schema(case: &Case<'_>) -> PostgresClient {
         let role = case.role("app");
         admin(

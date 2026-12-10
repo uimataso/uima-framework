@@ -18,9 +18,7 @@ uima_core::text!(
 );
 
 impl Schema {
-    /// `table` in this schema, for a statement to name it by.
-    ///
-    /// `table` isn't quoted.
+    /// `"schema".table`, for a statement to name `table` by.
     pub fn table(&self, table: &'static str) -> String {
         format!(r#""{self}".{table}"#)
     }

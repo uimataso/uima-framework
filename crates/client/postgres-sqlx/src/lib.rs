@@ -308,13 +308,12 @@ async fn refuse_the_role_s_name(pool: &PgPool, schema: &Schema) -> anyhow::Resul
 }
 
 /// Creates `schema` when it doesn't exist, taking one another instance created first as created.
-/// Looks for it first, since `CREATE SCHEMA IF NOT EXISTS` takes the database's `CREATE` even for
-/// a schema that exists, which a role given a schema made for it often lacks.
 async fn create_schema(pool: &PgPool, schema: &Schema) -> anyhow::Result<()> {
     /// SQLSTATEs for a schema another instance created first, `duplicate_schema`, or
     /// `unique_violation` when both instances got past Postgres' own check.
     const CREATED_ELSEWHERE: [&str; 2] = ["42P06", "23505"];
 
+    // `IF NOT EXISTS` alone takes the database's `CREATE` even for a schema that exists.
     let exists: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_namespace WHERE nspname = $1)")
             .bind(schema.as_str())
