@@ -31,9 +31,9 @@ use uima_client_postgres_sqlx::{PgContext as _, PostgresClient, Schema};
 use uima_core::{Failure, FailureKind, PortResult, Uuid};
 use uima_time::jiff::Timestamp;
 
-/// How many sign-ins a purge deletes in each statement, so it holds no more of their rows at once
-/// than it deletes in one.
-const PURGE_BATCH: u64 = 1000;
+/// How many sign-ins a purge deletes in each statement. Few, since a sign-in has any number of
+/// tokens, and the statement holds the sign-ins' rows until their tokens are deleted too.
+const PURGE_BATCH: u64 = 10;
 
 /// The migrations that make the `uima_refresh_families` and `uima_refresh_tokens` tables, to run
 /// with [`PostgresClient::migrate_in`].
@@ -52,8 +52,8 @@ pub fn migrator() -> &'static Migrator {
 /// A [`RefreshTokenStore`] on the `uima_refresh_families` and `uima_refresh_tokens` tables of a
 /// schema, which [`migrator`] makes.
 ///
-/// Each write is whole or not at all, but a purge, which deletes 1,000 sign-ins at a
-/// time; one that fails keeps the batches it deleted. A family's row lock orders the writes to it.
+/// Each write is whole or not at all, but a purge, which deletes 10 sign-ins at a time; one that
+/// fails keeps the batches it deleted. A family's row lock orders the writes to it.
 #[derive(Debug, Clone)]
 pub struct PostgresRefreshTokenStore {
     postgres: PostgresClient,
@@ -114,10 +114,10 @@ impl RefreshTokenStore for PostgresRefreshTokenStore {
         let mut purged = 0;
         loop {
             let batch = query::purge(self.postgres.pool(), &self.tables, now, PURGE_BATCH).await?;
-            purged += batch;
-            if batch < PURGE_BATCH {
+            if batch == 0 {
                 return Ok(purged);
             }
+            purged += batch;
         }
     }
 }
@@ -321,7 +321,9 @@ mod query {
     /// Deletes up to `limit` of the families that ended at or before `now`, with their tokens,
     /// giving how many.
     ///
-    /// Locks them in the order of their uids, as [`revoke_subject`] does.
+    /// Finds them by when they end, as the index has them, and locks them in the order of their
+    /// uids, as [`revoke_subject`] does. Checks again when each ended, as a rotation may have moved
+    /// it on since it was found.
     pub async fn purge<'c>(
         e: impl PgExecutor<'c>,
         tables: &Tables,
@@ -333,10 +335,14 @@ mod query {
             DELETE FROM {families}
             WHERE uid IN (
               SELECT uid FROM {families}
-              WHERE LEAST(idle_expires_at, expires_at)
-                <= timestamptz 'epoch' + $1
+              WHERE uid IN (
+                SELECT uid FROM {families}
+                WHERE LEAST(idle_expires_at, expires_at) <= timestamptz 'epoch' + $1
+                ORDER BY LEAST(idle_expires_at, expires_at)
+                LIMIT $2
+              )
+              AND LEAST(idle_expires_at, expires_at) <= timestamptz 'epoch' + $1
               ORDER BY uid
-              LIMIT $2
               FOR UPDATE
             )
         "}))
@@ -414,6 +420,7 @@ mod tests {
         // When they end is the order of their uids, so only the revoke would lock in another.
         revoke_subject_and_purge_at_once_on_a_big_table_both_delete(&postgres, [3, 5, 1, 2]).await;
         an_add_waits_for_a_rotation_of_its_family_and_is_stale(&postgres).await;
+        a_purge_waits_for_a_rotation_of_an_ended_family_and_keeps_it(&postgres).await;
         a_row_the_store_didn_t_write_fails_as_other(&postgres).await;
         purge_deletes_in_batches_every_sign_in_that_ended(&postgres).await;
         stores_in_two_schemas_keep_their_sign_ins_apart(&postgres).await;
@@ -525,7 +532,7 @@ mod tests {
             subject: Subject::new("user-7").unwrap(),
             created_at: now,
             idle_expires_at: now + Duration::from_secs(60),
-            expires_at: now + Duration::from_secs(60),
+            expires_at: now + Duration::from_secs(60 * 60),
         };
         store.create(&family, &token(uid)).await.unwrap();
         (uid, now)
@@ -566,6 +573,36 @@ mod tests {
 
         check!(add.await.unwrap().unwrap() == Written::Stale);
         check!(store.find(&again).await.unwrap() == None);
+    }
+
+    async fn a_purge_waits_for_a_rotation_of_an_ended_family_and_keeps_it(postgres: &TestPostgres) {
+        let (postgres, store) = isolated(postgres).await;
+        let (uid, now) = created(&store).await;
+        let ended = now + Duration::from_secs(60);
+        // A rotation that moved the family past its end and hasn't committed yet.
+        let rotation = Rotation {
+            idle_expires_at: ended + Duration::from_secs(60),
+            ..rotation(uid, now)
+        };
+        let rotating = postgres.begin().await.unwrap();
+        let rotated = query::rotate(
+            &mut *rotating.conn().await.unwrap(),
+            &store.tables,
+            &rotation,
+        )
+        .await;
+        check!(rotated.unwrap() == Written::Done);
+
+        let purge = tokio::spawn({
+            let store = store.clone();
+            async move { store.purge(ended).await }
+        });
+        waiting(&postgres, 1).await;
+        rotating.commit().await.unwrap();
+
+        check!(purge.await.unwrap().unwrap() == 0);
+        check!(let Ok(Some(_)) = store.find(&token(uid)).await);
+        check!(let Ok(Some(_)) = store.find(&rotation.token).await);
     }
 
     /// On a table big enough that a purge goes by when each sign-in ends, while a subject's
