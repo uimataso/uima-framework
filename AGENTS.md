@@ -21,7 +21,8 @@ sowah, nova-el, techo and genkan.
   take them as parameters or leave them in the app.
 - **Own everything but the business.** The framework holds what a service needs that isn't its
   business: plumbing, wiring and infrastructure, even when only one service has it today. Domain
-  rules, use cases, routes and vendor integrations stay in the service.
+  rules, use cases and routes stay in the service, and usually vendor integrations too. One that
+  several services use can move here; that's my call.
 
 ## Checks
 
