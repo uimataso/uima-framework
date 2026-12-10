@@ -1,0 +1,19 @@
+[package]
+name = "uima-subsystem"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[package.metadata.uima]
+role = "inside"
+
+[dependencies]
+# local crates
+uima-cancel = { workspace = true }
+
+# workspace dependencies
+anyhow = { workspace = true }
+
+[lints]
+workspace = true

@@ -14,7 +14,7 @@ uima-cancel = { workspace = true }
 uima-core = { workspace = true }
 uima-lock = { workspace = true }
 uima-metrics = { workspace = true }
-uima-runtime = { workspace = true }
+uima-subsystem = { workspace = true }
 uima-time = { workspace = true }
 
 # workspace dependencies
@@ -28,6 +28,7 @@ tracing = { workspace = true }
 uima-lock = { workspace = true, features = ["testing"] }
 uima-log-tracing-subscriber = { workspace = true, features = ["testing"] }
 uima-metrics = { workspace = true, features = ["testing"] }
+uima-runtime = { workspace = true }
 uima-testing = { workspace = true }
 uima-time = { workspace = true, features = ["testing"] }
 

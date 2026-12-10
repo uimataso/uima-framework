@@ -6,19 +6,20 @@ edition.workspace = true
 authors.workspace = true
 
 [package.metadata.uima]
-role = "inside"
+role = "wiring"
 
 [dependencies]
 # local crates
 uima-cancel = { workspace = true }
 
 # workspace dependencies
-anyhow = { workspace = true }
 tokio = { workspace = true, features = ["macros", "signal", "time"] }
 tracing = { workspace = true }
 
 [dev-dependencies]
+anyhow = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
+uima-subsystem = { workspace = true }
 uima-testing = { workspace = true }
 
 [lints]

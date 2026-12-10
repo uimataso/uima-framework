@@ -4165,7 +4165,7 @@ dependencies = [
  "tracing",
  "uima-cancel",
  "uima-metrics",
- "uima-runtime",
+ "uima-subsystem",
  "uima-testing",
 ]
 
@@ -4191,7 +4191,16 @@ dependencies = [
  "tokio",
  "tracing",
  "uima-cancel",
+ "uima-subsystem",
  "uima-testing",
+]
+
+[[package]]
+name = "uima-subsystem"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "uima-cancel",
 ]
 
 [[package]]
@@ -4229,6 +4238,7 @@ dependencies = [
  "uima-log-tracing-subscriber",
  "uima-metrics",
  "uima-runtime",
+ "uima-subsystem",
  "uima-testing",
  "uima-time",
 ]

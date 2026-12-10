@@ -1,4 +1,24 @@
-//! A long-running part of a service.
+//! [`Subsystem`], a long-running part of a service.
+//!
+//! # Examples
+//!
+//! ```
+//! use uima_cancel::CancelToken;
+//! use uima_subsystem::Subsystem;
+//!
+//! struct Idle;
+//!
+//! impl Subsystem for Idle {
+//!     fn name(&self) -> &str {
+//!         "idle"
+//!     }
+//!
+//!     async fn run(self, cancel: CancelToken) -> anyhow::Result<()> {
+//!         cancel.cancelled().await;
+//!         Ok(())
+//!     }
+//! }
+//! ```
 
 use std::future::Future;
 

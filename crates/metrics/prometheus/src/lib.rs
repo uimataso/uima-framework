@@ -14,7 +14,7 @@
 //! use tokio::net::TcpListener;
 //! use uima_cancel::CancelToken;
 //! use uima_metrics_prometheus::{MetricsServer, Prometheus};
-//! use uima_runtime::Subsystem as _;
+//! use uima_subsystem::Subsystem as _;
 //!
 //! // Install before any metric is recorded. Until then what is recorded is dropped, and a
 //! // handle taken records nothing, even after.
@@ -46,7 +46,7 @@ use tokio::net::TcpListener;
 use tracing::{info, warn};
 use uima_cancel::{CancelExt as _, CancelToken};
 use uima_metrics::{Description, Gauge, Kind, metrics};
-use uima_runtime::Subsystem;
+use uima_subsystem::Subsystem;
 
 #[cfg(test)]
 mod tests;
