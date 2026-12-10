@@ -52,7 +52,7 @@
           devPackages = pkgs: [ pkgs.cargo-mutants ];
         };
         pkgs = nixpkgs.legacyPackages.${system};
-        roleProblems = import ./nix/crate-roles.nix { inherit (nixpkgs) lib; } (
+        roleViolations = import ./nix/crate-roles.nix { inherit (nixpkgs) lib; } (
           map nixpkgs.lib.importTOML (
             nixpkgs.lib.filter (path: baseNameOf path == "Cargo.toml") (
               nixpkgs.lib.filesystem.listFilesRecursive ./crates
@@ -67,10 +67,10 @@
           // {
             # Each crate keeps to its role in docs/crates.md.
             crate-roles =
-              if roleProblems == [ ] then
+              if roleViolations == [ ] then
                 pkgs.runCommand "crate-roles" { } "touch $out"
               else
-                throw "crates break their roles:\n${nixpkgs.lib.concatLines roleProblems}";
+                throw "crates break their roles:\n${nixpkgs.lib.concatLines roleViolations}";
           }
           # The tests build images, which are Linux-only.
           // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux (

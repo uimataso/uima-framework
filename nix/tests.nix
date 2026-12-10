@@ -44,8 +44,8 @@ let
       root = ./tests/actions-${fixture};
     };
 
-  # The role problems of crates given as `{ <name> = { role, <Cargo.toml> }; }`.
-  roleProblems =
+  # The role violations of crates given as `{ <name> = { role, <Cargo.toml> }; }`.
+  findRoleViolations =
     crates:
     import ./crate-roles.nix { inherit lib; } (
       lib.mapAttrsToList (
@@ -195,7 +195,7 @@ let
         role: crate:
         lib.filter (
           dep:
-          roleProblems (
+          findRoleViolations (
             oneOfEach
             // {
               from = crate // {
@@ -236,7 +236,7 @@ let
         map
           (
             crate:
-            lib.length (roleProblems {
+            lib.length (findRoleViolations {
               a = crate;
             })
           )
@@ -255,7 +255,7 @@ let
         map
           (
             dependencies:
-            roleProblems {
+            findRoleViolations {
               a.role = "client";
               b.role = "client";
               impl = {
@@ -285,7 +285,7 @@ let
         map
           (
             toml:
-            roleProblems {
+            findRoleViolations {
               w.role = "wiring";
               a = toml // {
                 role = "inside";

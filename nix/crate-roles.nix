@@ -51,7 +51,7 @@ let
       ) ([ crate ] ++ lib.attrValues (crate.target or { }))
     );
 
-  problemsOf =
+  violationsOf =
     crate:
     let
       inherit (crate.package) name;
@@ -65,7 +65,7 @@ let
         "${name}: package.metadata.uima.role must be one of ${lib.concatStringsSep ", " (lib.attrNames mayDependOn)}"
       ]
     else
-      # A dependency without a role is reported as its own problem.
+      # A dependency without a role is reported as its own violation.
       map (dep: "${name}: ${role} must not depend on ${dep}, which is ${roles.${dep}}") (
         lib.filter (dep: roles.${dep} != null && !(lib.elem roles.${dep} mayDependOn.${role})) localDeps
       )
@@ -78,4 +78,4 @@ let
         role == "impl" && lib.length clients != 1
       ) "${name}: impl must depend on one client, not ${toString (lib.length clients)}";
 in
-lib.concatMap problemsOf crates
+lib.concatMap violationsOf crates
