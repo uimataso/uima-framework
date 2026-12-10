@@ -323,6 +323,9 @@ pub async fn revoke_subject_deletes_only_its_families(
         others.push(created(store, other).await?.1);
     }
 
+    // No subject's text is a pattern of another's.
+    check!(store.revoke_subject(&subject("user_7")).await? == 0);
+    check!(store.revoke_subject(&subject("user-%")).await? == 0);
     check!(store.revoke_subject(&subject("user-7")).await? == 2);
 
     for token in [first, second, rotated.token, third] {

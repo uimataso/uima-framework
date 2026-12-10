@@ -109,9 +109,8 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
 
     /// The first token of a new sign-in of `subject`, at `now`.
     ///
-    /// Fails when `subject` displays as text that isn't a [`Subject`], or that doesn't parse back
-    /// as a `T` that displays the same, since each refresh of the sign-in gives the `T` its text
-    /// parses as.
+    /// Fails when `subject`'s text isn't a [`Subject`], or doesn't parse back as a `T` with the
+    /// same text.
     ///
     /// # Panics
     ///
@@ -206,8 +205,7 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
     /// change, so the service checks the password again as it issues, or keeps signing in and
     /// changing the password from running at once.
     ///
-    /// Gives how many it revoked, 0 for a `subject` whose text isn't a [`Subject`], as it was
-    /// never issued.
+    /// Gives how many it revoked, 0 for a `subject` whose text isn't a [`Subject`].
     pub async fn revoke_subject(&self, subject: &T) -> Result<u64, Failure> {
         let Ok(subject) = Subject::new(subject.to_string()) else {
             return Ok(0);

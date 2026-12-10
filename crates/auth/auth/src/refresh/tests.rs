@@ -129,20 +129,6 @@ async fn a_token_spent_before_the_newest_is_a_reuse_even_within_the_grace() {
     assert!(let Err(RefreshError::Reused) = issuer.refresh(&issued.token, at(62)).await);
 }
 
-/// A thief who traded a stolen token first and refreshed `rotations` times more, giving the
-/// victim's token, now spent, and the thief's newest.
-async fn stolen(
-    issuer: &RefreshTokenIssuer<MemoryRefreshTokenStore, UserUid>,
-    rotations: u64,
-) -> (RefreshToken, RefreshToken) {
-    let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
-    let mut thief = issuer.refresh(&issued.token, at(60)).await.unwrap().token;
-    for secs in 1..=rotations {
-        thief = issuer.refresh(&thief, at(60 + secs)).await.unwrap().token;
-    }
-    (issued.token, thief)
-}
-
 #[tokio::test]
 async fn a_token_spent_many_rotations_ago_is_a_reuse_that_signs_the_thief_out() {
     let metrics = MetricsCapture::new();
@@ -164,6 +150,20 @@ async fn a_sign_out_with_a_token_spent_many_rotations_ago_signs_the_thief_out() 
     issuer.revoke(&victim).await.unwrap();
 
     assert!(let Err(RefreshError::Invalid) = issuer.refresh(&thief, at(200)).await);
+}
+
+/// A thief who traded a stolen token first and refreshed `rotations` times more, giving the
+/// victim's token, now spent, and the thief's newest.
+async fn stolen(
+    issuer: &RefreshTokenIssuer<MemoryRefreshTokenStore, UserUid>,
+    rotations: u64,
+) -> (RefreshToken, RefreshToken) {
+    let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+    let mut thief = issuer.refresh(&issued.token, at(60)).await.unwrap().token;
+    for secs in 1..=rotations {
+        thief = issuer.refresh(&thief, at(60 + secs)).await.unwrap().token;
+    }
+    (issued.token, thief)
 }
 
 #[tokio::test]
