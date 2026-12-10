@@ -3,8 +3,8 @@
 Guidelines for agents (and humans) working in this repo.
 
 uima-framework is the framework my services are built on, so a service writes only its business
-code and its vendor integrations. It holds the Rust crates, style guide, CI and nix setup for
-sowah, nova-el, techo and genkan.
+code and the vendor integrations only it uses. It holds the Rust crates, style guide, CI and nix
+setup for sowah, nova-el, techo and genkan.
 
 - How to write the code: `docs/style-guide/`.
 - How crates are laid out, named and split into light and heavy: `docs/crates.md`.
@@ -21,7 +21,8 @@ sowah, nova-el, techo and genkan.
   take them as parameters or leave them in the app.
 - **Own everything but the business.** The framework holds what a service needs that isn't its
   business: plumbing, wiring and infrastructure, even when only one service has it today. Domain
-  rules, use cases, routes and vendor integrations stay in the service.
+  rules, use cases and routes stay in the service. A vendor integration stays there too, until a
+  second service needs the same one.
 
 ## Checks
 
