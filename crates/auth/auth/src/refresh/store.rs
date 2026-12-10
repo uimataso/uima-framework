@@ -30,7 +30,7 @@ pub trait RefreshTokenStore: Send + Sync + 'static {
     fn find(&self, token: &TokenHash) -> impl Future<Output = PortResult<Option<Found>>> + Send;
 
     /// Moves the family to the generation after `rotation.from`, as of `rotation.at`, with
-    /// `rotation.token` as a token of it.
+    /// `rotation.token` as a token of it. Its earlier tokens stay, each found at its own generation.
     ///
     /// Writes nothing and gives [`Written::Stale`] when the family is at another generation or
     /// is gone.

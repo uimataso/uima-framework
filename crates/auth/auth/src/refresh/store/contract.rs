@@ -16,6 +16,7 @@ pub async fn run_all<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) {
     run_case(&isolated, find_of_an_unknown_token_is_none).await;
     run_case(&isolated, times_far_ahead_are_kept_to_the_microsecond).await;
     run_case(&isolated, rotate_moves_the_family_to_the_next_generation).await;
+    run_case(&isolated, rotate_keeps_each_token_at_its_generation).await;
     run_case(&isolated, rotate_from_another_generation_is_stale).await;
     run_case(&isolated, rotate_of_a_revoked_or_gone_family_is_stale).await;
     run_case(&isolated, rotates_at_once_move_the_family_once).await;
@@ -145,6 +146,26 @@ pub async fn rotate_moves_the_family_to_the_next_generation(
     Ok(())
 }
 
+pub async fn rotate_keeps_each_token_at_its_generation(
+    store: &impl RefreshTokenStore,
+) -> anyhow::Result<()> {
+    let (family, first) = created(store, "user-7").await?;
+    let mut tokens = vec![first];
+    for from in 0..4 {
+        let rotation = rotation(&family, from);
+        check!(store.rotate(&rotation).await? == Written::Done);
+        tokens.push(rotation.token);
+    }
+
+    for (generation, token) in (0..).zip(&tokens) {
+        let found = store.find(token).await?;
+        check!(
+            found.map(|found| (found.generation, found.family.generation)) == Some((generation, 4))
+        );
+    }
+    Ok(())
+}
+
 pub async fn rotate_from_another_generation_is_stale(
     store: &impl RefreshTokenStore,
 ) -> anyhow::Result<()> {
@@ -256,6 +277,8 @@ pub async fn add_to_a_revoked_or_gone_family_is_stale(
 ) -> anyhow::Result<()> {
     let (family, _) = created(store, "user-7").await?;
     store.revoke(family.uid).await?;
+    // At the generation the stale adds are for.
+    created(store, "user-8").await?;
     let (revoked, gone) = (token(), token());
 
     check!(store.add(family.uid, 0, &revoked).await? == Written::Stale);
