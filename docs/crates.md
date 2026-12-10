@@ -100,8 +100,11 @@ implements, such as `lock` for `uima-lock-postgres-sqlx`, so two crates can shar
 schema alone is on the migrations' `search_path`, so they use only Postgres' built-in types; an
 extension's types, in `public`, aren't found.
 
-A schema's owner can drop or replace the tables in it, so only roles the app trusts get `CREATE` on
-its database, which making a schema takes.
+A function in a migration takes `SET search_path FROM CURRENT`, since its body otherwise looks names
+up on the app's `search_path`.
+
+A role that can make tables in the schema can run code as the role that migrates, so only roles the
+app trusts get `CREATE` on it or on its database, which making a schema takes.
 
 ## Test helpers
 
