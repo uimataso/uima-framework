@@ -2,19 +2,6 @@
 
 use std::fmt;
 
-/// The rule a [`Schema`] breaks when it is `public` or `information_schema` or starts with `pg_`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Reserved;
-
-impl fmt::Display for Reserved {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(
-            "can't be 'public' or 'information_schema' or start with 'pg_', schemas Postgres makes \
-             for itself",
-        )
-    }
-}
-
 uima_core::text!(
     /// A Postgres schema's name, of 1 to 63 lowercase ASCII letters, digits or `_`, not `public`
     /// or `information_schema` and not starting with `pg_`. It fits Postgres' identifier limit,
@@ -23,9 +10,9 @@ uima_core::text!(
     pub Schema,
     len = 1..=63,
     chars = |c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_',
-    rule: Reserved = |s| match s {
-        "public" | "information_schema" => Err(Reserved),
-        _ if s.starts_with("pg_") => Err(Reserved),
+    rule: SchemaErrorKind = |s| match s {
+        "public" | "information_schema" => Err(SchemaErrorKind::Reserved),
+        _ if s.starts_with("pg_") => Err(SchemaErrorKind::Reserved),
         _ => Ok(()),
     },
 );
@@ -35,6 +22,24 @@ impl Schema {
     /// isn't, so `table` is a name the crate writes, such as `uima_locks`.
     pub fn table(&self, table: &'static str) -> String {
         format!(r#""{self}".{table}"#)
+    }
+}
+
+/// What rule of its own a [`Schema`] breaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SchemaErrorKind {
+    /// Is `public` or `information_schema`, or starts with `pg_`.
+    Reserved,
+}
+
+impl fmt::Display for SchemaErrorKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Reserved => f.write_str(
+                "can't be 'public' or 'information_schema' or start with 'pg_', schemas Postgres \
+                 makes for itself",
+            ),
+        }
     }
 }
 
@@ -63,6 +68,8 @@ mod tests {
             "a.b",
             "資料",
             "é",
+            "a²",
+            "a$",
         ] {
             check!(Schema::new(name).is_err(), "{name}");
         }
@@ -84,7 +91,7 @@ mod tests {
                 "{name}: {error}"
             );
         }
-        for name in ["pga", "publics", "information"] {
+        for name in ["pga", "a_pg_b", "publics", "information"] {
             check!(Schema::new(name).is_ok(), "{name}");
         }
     }

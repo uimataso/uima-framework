@@ -55,7 +55,7 @@ pub use database_name::DatabaseName;
 pub use error::PgContext;
 pub use max_connections::{InvalidMaxConnections, MaxConnections};
 pub use postgres_url::{PostgresUrl, PostgresUrlErrorKind};
-pub use schema::{Reserved, Schema};
+pub use schema::{Schema, SchemaErrorKind};
 pub use target::PostgresTarget;
 pub use transaction::PostgresTransaction;
 
@@ -72,7 +72,8 @@ impl PostgresClient {
     /// `acquire_timeout`, so connecting can take up to three times it.
     ///
     /// Connect directly or through a pooler in session mode. A pooler in transaction mode drops
-    /// `lock_timeout` and the migration lock with each transaction.
+    /// `lock_timeout` and the migration lock with each transaction, and leaves the `search_path`
+    /// of [`migrate_in`](Self::migrate_in) on connections the app then uses.
     pub async fn connect(target: &PostgresTarget, config: &PostgresConfig) -> anyhow::Result<Self> {
         let PostgresTarget { url, database } = target;
         let options = url
@@ -119,7 +120,11 @@ impl PostgresClient {
 
     /// Runs `migrator` as [`migrate`](Self::migrate) does, in `schema`, which it creates when it
     /// doesn't exist. The tables its migrations make and the table that records them go in
-    /// `schema`, so one migrator can run in several schemas, each with tables of its own.
+    /// `schema`, so one migrator can run in several schemas, each with tables of its own. `schema`
+    /// is alone on the migrations' `search_path`, so they don't find an extension's types in
+    /// another schema.
+    ///
+    /// Making the schema takes the database's `CREATE`; using one that exists doesn't.
     ///
     /// Fails for a schema named for the connecting role, which the default `search_path` puts
     /// before `public`, where the app's own tables would then go.

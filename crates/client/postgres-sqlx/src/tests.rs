@@ -229,7 +229,11 @@ mod with_a_server {
         run_case(&isolated, migrate_can_run_on_another_task).await;
         run_case(&isolated, migrate_runs_without_the_lock_timeout).await;
         run_case(&isolated, migrate_in_keeps_each_schema_s_tables_apart).await;
-        run_case(&isolated, migrate_in_works_when_instances_start_together).await;
+        run_case(
+            &isolated,
+            migrate_in_works_when_another_instance_makes_the_schema_first,
+        )
+        .await;
         run_case(&isolated, migrate_in_runs_without_the_lock_timeout).await;
         run_case(&isolated, migrate_in_refuses_a_schema_named_for_its_role).await;
         run_case(
@@ -643,45 +647,53 @@ mod with_a_server {
         check!(show(&postgres, "SHOW search_path").await == r#""$user", public"#);
     }
 
-    async fn migrate_in_works_when_instances_start_together(case: &Case<'_>) {
-        let migrator = std::sync::Arc::new(test_migrator().await);
-        let target = PostgresTarget {
-            url: case.server.url().clone(),
-            database: case.missing_database("app").await,
-        };
-        // Long enough for 16 instances to connect at once on a busy machine.
-        let config = PostgresConfig {
-            acquire_timeout: AcquireTimeout::from_secs(30),
-            ..PostgresConfig::default()
-        };
-        let mut instances = Vec::new();
-        for _ in 0..16 {
-            instances.push(PostgresClient::connect(&target, &config).await.unwrap());
-        }
-
-        // Two creating one schema at once can both get past Postgres' own check, now and then, so
-        // they start together in one new schema after another.
-        for round in 0..10 {
-            let schema = Schema::new(format!("users_{round}")).unwrap();
-            let mut migrating = tokio::task::JoinSet::new();
-            for postgres in &instances {
-                let (postgres, migrator, schema) =
-                    (postgres.clone(), migrator.clone(), schema.clone());
-                migrating.spawn(async move { postgres.migrate_in(&schema, &migrator).await });
-            }
-            while let Some(migrated) = migrating.join_next().await {
-                check!(let Ok(Ok(())) = migrated, "{schema}");
-            }
-        }
-        let postgres = case.connect("app", &PostgresConfig::default()).await;
-        check!(
-            show(
-                &postgres,
-                "SELECT count(*)::text FROM users_9._sqlx_migrations"
-            )
+    async fn migrate_in_works_when_another_instance_makes_the_schema_first(case: &Case<'_>) {
+        let postgres = connect(
+            case.server,
+            case.missing_database("app").await,
+            &PostgresConfig::default(),
+        )
+        .await;
+        let mut other = postgres.pool().begin().await.unwrap();
+        let other_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *other)
             .await
-                == "3"
-        );
+            .unwrap();
+        sqlx::query("CREATE SCHEMA users")
+            .execute(&mut *other)
+            .await
+            .unwrap();
+
+        let migrating = tokio::spawn({
+            let postgres = postgres.clone();
+            let migrator = test_migrator().await;
+            async move {
+                postgres
+                    .migrate_in(&Schema::new("users").unwrap(), &migrator)
+                    .await
+            }
+        });
+        // It doesn't see the other's uncommitted schema, so it makes its own and waits for the
+        // other, whose commit then makes it a duplicate.
+        let waits = async {
+            let waiting = "SELECT EXISTS \
+                (SELECT FROM pg_stat_activity WHERE $1 = ANY (pg_blocking_pids(pid)))";
+            while !sqlx::query_scalar::<_, bool>(waiting)
+                .bind(other_pid)
+                .fetch_one(postgres.pool())
+                .await
+                .unwrap()
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(30), waits)
+            .await
+            .expect("migrate_in waits for the other instance");
+        other.commit().await.unwrap();
+
+        let migrated = migrating.await.unwrap();
+        check!(let Ok(()) = migrated, "{migrated:?}");
     }
 
     async fn migrate_in_runs_without_the_lock_timeout(case: &Case<'_>) {
@@ -732,7 +744,12 @@ mod with_a_server {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/schema_alone");
         let migrator = Migrator::new(std::path::Path::new(dir)).await.unwrap();
 
-        // The migration fails when another schema is on `search_path`.
+        // The migration fails when anything else is on `search_path`, as it is for `migrate`.
+        let error = postgres.migrate(&migrator).await.unwrap_err();
+        check!(
+            format!("{error:#}").contains("migrated with search_path"),
+            "{error:#}"
+        );
         let migrated = postgres
             .migrate_in(&Schema::new("users").unwrap(), &migrator)
             .await;
