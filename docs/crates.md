@@ -5,15 +5,22 @@ and code, see the [style guide](style-guide/README.md).
 
 ## Roles
 
-Every crate has one role. A crate is **inside** when an app's use cases use it directly; the rest
-split into three roles by what they talk to.
+Every crate has one role, which says what it knows of. A crate is **inside** when business code can
+use it without being tied to an outside technology; the others each know one.
 
-| Role   | What it holds                                       | Depends on                            |
-| ------ | --------------------------------------------------- | ------------------------------------- |
-| inside | domain types, ports and their contracts             | inside crates                         |
-| client | the connection to one outside system, by a library  | inside and wiring crates, its library |
-| impl   | one port, implemented with one client               | inside crates, that client            |
-| wiring | the rest of an app's edges: HTTP, config, logs, ... | anything but impl crates              |
+A crate names its role in its `Cargo.toml`, under `[package.metadata.uima]`. The `crate-roles` flake
+check fails when a crate depends on one its role doesn't allow.
+
+| Role   | What it is                                                                        | Depends on                            |
+| ------ | --------------------------------------------------------------------------------- | ------------------------------------- |
+| inside | domain types, ports and contracts, free of any outside technology                 | inside crates                         |
+| client | the connection to one outside system, by a library, whatever it is used for       | inside and wiring crates, its library |
+| impl   | one port, implemented with one client                                             | inside crates, that client            |
+| wiring | what runs the app and lets the outside use, configure or observe it, as HTTP does | anything but impl crates              |
+
+A **helper** is only a tool for writing code, such as a proc macro or `uima-testing`, so it has none
+of the four roles and is marked `helper`. Any crate may depend on one, and it depends only on other
+helpers.
 
 Any crate may also depend on the base libraries below, and on another library that its public
 API keeps hidden, as `cancel` does `tokio-util`.

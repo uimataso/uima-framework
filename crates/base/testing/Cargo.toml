@@ -5,6 +5,9 @@ rust-version.workspace = true
 edition.workspace = true
 authors.workspace = true
 
+[package.metadata.uima]
+role = "helper"
+
 [dependencies]
 # workspace dependencies
 assert2 = { workspace = true }

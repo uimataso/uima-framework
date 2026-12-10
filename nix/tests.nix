@@ -44,6 +44,26 @@ let
       root = ./tests/actions-${fixture};
     };
 
+  # The role problems of crates given as `{ <name> = { role, <Cargo.toml> }; }`.
+  roleProblems =
+    crates:
+    import ./crate-roles.nix { inherit lib; } (
+      lib.mapAttrsToList (
+        name: crate:
+        removeAttrs crate [ "role" ]
+        // {
+          package = {
+            inherit name;
+          }
+          // lib.optionalAttrs (crate ? role) { metadata.uima.role = crate.role; };
+        }
+      ) crates
+    );
+  # One crate of each role.
+  oneOfEach = lib.genAttrs [ "inside" "client" "impl" "wiring" "helper" ] (
+    role: { inherit role; } // lib.optionalAttrs (role == "impl") { dependencies.client = { }; }
+  );
+
   # The parts evaluate as the docs say.
   failures = lib.runTests {
     testEachSystem = {
@@ -166,6 +186,126 @@ let
       ];
       expected = [
         false
+        false
+      ];
+    };
+    # The roles each role is refused, as docs/crates.md lists them.
+    testCrateRoles = {
+      expr = lib.mapAttrs (
+        role: crate:
+        lib.filter (
+          dep:
+          roleProblems (
+            oneOfEach
+            // {
+              from = crate // {
+                dependencies = crate.dependencies or { } // {
+                  ${dep} = { };
+                };
+              };
+            }
+          ) != [ ]
+        ) (lib.attrNames oneOfEach)
+      ) oneOfEach;
+      expected = {
+        inside = [
+          "client"
+          "impl"
+          "wiring"
+        ];
+        client = [
+          "client"
+          "impl"
+        ];
+        impl = [
+          "impl"
+          "wiring"
+        ];
+        wiring = [ "impl" ];
+        helper = [
+          "client"
+          "impl"
+          "inside"
+          "wiring"
+        ];
+      };
+    };
+    # A crate that doesn't say its role, or says one there isn't.
+    testCrateRoleUnknown = {
+      expr =
+        map
+          (
+            crate:
+            lib.length (roleProblems {
+              a = crate;
+            })
+          )
+          [
+            { }
+            { role = "outside"; }
+          ];
+      expected = [
+        1
+        1
+      ];
+    };
+    # An impl is of one client.
+    testCrateRoleClients = {
+      expr =
+        map
+          (
+            dependencies:
+            roleProblems {
+              a.role = "client";
+              b.role = "client";
+              impl = {
+                role = "impl";
+                inherit dependencies;
+              };
+            }
+          )
+          [
+            { }
+            { a = { }; }
+            {
+              a = { };
+              b = { };
+            }
+          ];
+      expected = [
+        [ "impl: impl must depend on one client, not 0" ]
+        [ ]
+        [ "impl: impl must depend on one client, not 2" ]
+      ];
+    };
+    # Every kind of dependency an app builds counts, a renamed one too, and a
+    # dev-dependency doesn't.
+    testCrateRoleDependencies = {
+      expr =
+        map
+          (
+            toml:
+            roleProblems {
+              w.role = "wiring";
+              a = toml // {
+                role = "inside";
+              };
+            } != [ ]
+          )
+          [
+            { dependencies.w.optional = true; }
+            { dependencies.renamed.package = "w"; }
+            { build-dependencies.w = { }; }
+            { target."cfg(unix)".dependencies.w = { }; }
+            { dependencies.sqlx = "1"; }
+            { dev-dependencies.w = { }; }
+          ];
+      expected = [
+        true
+        true
+        true
+        true
+        true
         false
       ];
     };

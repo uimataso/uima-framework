@@ -5,6 +5,9 @@ rust-version.workspace = true
 edition.workspace = true
 authors.workspace = true
 
+[package.metadata.uima]
+role = "inside"
+
 [features]
 # test helpers
 testing = ["dep:uima-testing", "tokio/macros"]
