@@ -89,6 +89,15 @@ Light crates keep an app that needs no database or OpenAPI from building them.
   database driver, OpenAPI, or containers. Put those in their own heavy crate.
 - A light crate depends only on other light crates, so nothing heavy comes in indirectly.
 
+## Tables
+
+A crate that keeps tables in Postgres puts them in a schema the app gives it, so two stores of one
+crate, such as refresh tokens for users and for admins, each have tables of their own. Its store
+takes a `Schema`, and the app runs its migrator there with `PostgresClient::migrate_in`.
+
+The migrator records what it ran in `_uima_<port>_migrations`, such as `_uima_lock_migrations`, so
+two crates can share a schema. Migrations use only Postgres' built-in types.
+
 ## Test helpers
 
 `uima-testing` holds test helpers any crate can use, and depends on no other `uima-*` crate:

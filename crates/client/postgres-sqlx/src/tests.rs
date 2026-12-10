@@ -228,6 +228,31 @@ mod with_a_server {
         run_case(&isolated, the_test_migrations_fail_with_a_lock_timeout).await;
         run_case(&isolated, migrate_can_run_on_another_task).await;
         run_case(&isolated, migrate_runs_without_the_lock_timeout).await;
+        run_case(&isolated, migrate_in_keeps_each_schema_s_tables_apart).await;
+        run_case(
+            &isolated,
+            migrate_in_works_when_another_instance_makes_the_schema_first,
+        )
+        .await;
+        run_case(&isolated, migrate_in_runs_without_the_lock_timeout).await;
+        run_case(&isolated, migrate_in_refuses_a_schema_named_for_its_role).await;
+        run_case(
+            &isolated,
+            migrate_in_puts_the_schema_alone_on_the_search_path,
+        )
+        .await;
+        run_case(&isolated, migrate_in_works_in_a_schema_named_by_a_keyword).await;
+        run_case(
+            &isolated,
+            migrate_in_uses_a_schema_made_for_a_role_that_cant_make_one,
+        )
+        .await;
+        run_case(&isolated, migrate_in_says_why_it_couldnt_make_the_schema).await;
+        run_case(
+            &isolated,
+            migrate_in_gives_up_on_a_server_that_stalls_migrating,
+        )
+        .await;
     }
 
     async fn connect_creates_a_missing_database_and_reuses_it(case: &Case<'_>) {
@@ -576,6 +601,239 @@ mod with_a_server {
         // The second migration fails when lock_timeout is set.
         postgres.migrate(&test_migrator().await).await.unwrap();
         check!(show(&postgres, "SELECT to_regclass('users')::text").await == "users");
+    }
+
+    async fn migrate_in_keeps_each_schema_s_tables_apart(case: &Case<'_>) {
+        let postgres = connect(
+            case.server,
+            case.missing_database("app").await,
+            &PostgresConfig::default(),
+        )
+        .await;
+        let migrator = test_migrator().await;
+        let (users, admins) = (
+            Schema::new("users").unwrap(),
+            Schema::new("admins").unwrap(),
+        );
+
+        for schema in [&users, &admins, &users] {
+            postgres.migrate_in(schema, &migrator).await.unwrap();
+        }
+
+        for (query, shown) in [
+            ("SELECT to_regclass('users.users')::text", "users.users"),
+            ("SELECT to_regclass('admins.users')::text", "admins.users"),
+            ("SELECT count(*)::text FROM users._sqlx_migrations", "3"),
+            ("SELECT count(*)::text FROM admins._sqlx_migrations", "3"),
+        ] {
+            check!(show(&postgres, query).await == shown, "{query}");
+        }
+        check!(
+            show(
+                &postgres,
+                "SELECT coalesce(to_regclass('public.users')::text, 'none')"
+            )
+            .await
+                == "none"
+        );
+        check!(
+            show(
+                &postgres,
+                "SELECT coalesce(to_regclass('public._sqlx_migrations')::text, 'none')"
+            )
+            .await
+                == "none"
+        );
+        check!(show(&postgres, "SHOW search_path").await == r#""$user", public"#);
+    }
+
+    async fn migrate_in_works_when_another_instance_makes_the_schema_first(case: &Case<'_>) {
+        let postgres = connect(
+            case.server,
+            case.missing_database("app").await,
+            &PostgresConfig::default(),
+        )
+        .await;
+        let mut other = postgres.pool().begin().await.unwrap();
+        let other_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *other)
+            .await
+            .unwrap();
+        sqlx::query("CREATE SCHEMA users")
+            .execute(&mut *other)
+            .await
+            .unwrap();
+
+        let migrating = tokio::spawn({
+            let postgres = postgres.clone();
+            let migrator = test_migrator().await;
+            async move {
+                postgres
+                    .migrate_in(&Schema::new("users").unwrap(), &migrator)
+                    .await
+            }
+        });
+        // It doesn't see the other's uncommitted schema, so it makes its own and waits for the
+        // other, whose commit then makes it a duplicate.
+        let waits = async {
+            let waiting = "SELECT EXISTS \
+                (SELECT FROM pg_stat_activity WHERE $1 = ANY (pg_blocking_pids(pid)))";
+            while !sqlx::query_scalar::<_, bool>(waiting)
+                .bind(other_pid)
+                .fetch_one(postgres.pool())
+                .await
+                .unwrap()
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(30), waits)
+            .await
+            .expect("migrate_in waits for the other instance");
+        other.commit().await.unwrap();
+
+        let migrated = migrating.await.unwrap();
+        check!(let Ok(()) = migrated, "{migrated:?}");
+    }
+
+    async fn migrate_in_runs_without_the_lock_timeout(case: &Case<'_>) {
+        let postgres = connect(
+            case.server,
+            case.missing_database("app").await,
+            &PostgresConfig::default(),
+        )
+        .await;
+
+        // The second migration fails when lock_timeout is set.
+        let migrated = postgres
+            .migrate_in(&Schema::new("users").unwrap(), &test_migrator().await)
+            .await;
+        check!(let Ok(()) = migrated);
+    }
+
+    async fn migrate_in_refuses_a_schema_named_for_its_role(case: &Case<'_>) {
+        let postgres = connect(
+            case.server,
+            case.missing_database("app").await,
+            &PostgresConfig::default(),
+        )
+        .await;
+        let role = show(&postgres, "SELECT current_user::text").await;
+
+        // `search_path` starts with `"$user"`, so the app's own unqualified tables would go there.
+        let error = postgres
+            .migrate_in(&Schema::new(role.as_str()).unwrap(), &test_migrator().await)
+            .await
+            .unwrap_err();
+        check!(
+            format!("{error:#}").contains(&format!("schema {role} is named for the role")),
+            "{error:#}"
+        );
+        check!(
+            show(
+                &postgres,
+                "SELECT count(*)::text FROM pg_namespace WHERE nspname = current_user"
+            )
+            .await
+                == "0"
+        );
+    }
+
+    async fn migrate_in_puts_the_schema_alone_on_the_search_path(case: &Case<'_>) {
+        let postgres = case.connect("app", &PostgresConfig::default()).await;
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/schema_alone");
+        let migrator = Migrator::new(std::path::Path::new(dir)).await.unwrap();
+
+        // The migration fails when anything else is on `search_path`, as it is for `migrate`.
+        let error = postgres.migrate(&migrator).await.unwrap_err();
+        check!(
+            format!("{error:#}").contains("migrated with search_path"),
+            "{error:#}"
+        );
+        let migrated = postgres
+            .migrate_in(&Schema::new("users").unwrap(), &migrator)
+            .await;
+        check!(let Ok(()) = migrated, "{migrated:?}");
+    }
+
+    async fn migrate_in_works_in_a_schema_named_by_a_keyword(case: &Case<'_>) {
+        let postgres = case.connect("app", &PostgresConfig::default()).await;
+
+        postgres
+            .migrate_in(&Schema::new("user").unwrap(), &test_migrator().await)
+            .await
+            .unwrap();
+        check!(
+            show(&postgres, r#"SELECT to_regclass('"user".users')::text"#).await
+                == r#""user".users"#
+        );
+    }
+
+    /// A client on this case's `app`, as a role that owns the schema `users` but can't make one.
+    async fn as_a_role_that_cant_make_a_schema(case: &Case<'_>) -> PostgresClient {
+        let role = case.role("app");
+        admin(
+            case.server,
+            &format!("CREATE ROLE {role} LOGIN PASSWORD 'app-password'"),
+        )
+        .await;
+        let superuser = case.connect("app", &PostgresConfig::default()).await;
+        sqlx::raw_sql(AssertSqlSafe(format!(
+            "CREATE SCHEMA users AUTHORIZATION {role}"
+        )))
+        .execute(superuser.pool())
+        .await
+        .unwrap();
+        let target = PostgresTarget {
+            url: as_role(case.server, &role, "app-password"),
+            database: case.database("app"),
+        };
+        PostgresClient::connect(&target, &PostgresConfig::default())
+            .await
+            .unwrap()
+    }
+
+    async fn migrate_in_uses_a_schema_made_for_a_role_that_cant_make_one(case: &Case<'_>) {
+        let postgres = as_a_role_that_cant_make_a_schema(case).await;
+
+        let migrated = postgres
+            .migrate_in(&Schema::new("users").unwrap(), &test_migrator().await)
+            .await;
+        check!(let Ok(()) = migrated, "{migrated:?}");
+        check!(show(&postgres, "SELECT to_regclass('users.users')::text").await == "users.users");
+    }
+
+    async fn migrate_in_says_why_it_couldnt_make_the_schema(case: &Case<'_>) {
+        let postgres = as_a_role_that_cant_make_a_schema(case).await;
+
+        let error = postgres
+            .migrate_in(&Schema::new("admins").unwrap(), &test_migrator().await)
+            .await
+            .unwrap_err();
+        let chain = format!("{error:#}");
+        check!(chain.contains("failed to create schema admins"), "{chain}");
+        check!(chain.contains("permission denied for database"), "{chain}");
+    }
+
+    async fn migrate_in_gives_up_on_a_server_that_stalls_migrating(case: &Case<'_>) {
+        case.connect("app", &PostgresConfig::default()).await;
+        // Only the migrating connection sets `search_path`.
+        let target = PostgresTarget {
+            url: stalls_on(case.server, b"search_path").await,
+            database: case.database("app"),
+        };
+        let config = PostgresConfig {
+            acquire_timeout: AcquireTimeout::new(Duration::from_millis(500)).unwrap(),
+            ..PostgresConfig::default()
+        };
+        let postgres = PostgresClient::connect(&target, &config).await.unwrap();
+
+        let migrated = tokio::time::timeout(
+            Duration::from_secs(10),
+            postgres.migrate_in(&Schema::new("users").unwrap(), &test_migrator().await),
+        )
+        .await;
+        check!(let Ok(Err(_)) = migrated);
     }
 
     /// On a server of its own, since it revokes connecting to the `postgres` database from every

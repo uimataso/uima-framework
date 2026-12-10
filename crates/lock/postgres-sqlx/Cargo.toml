@@ -27,6 +27,7 @@ anyhow = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
 uima-client-postgres-sqlx = { workspace = true, features = ["testing"] }
 uima-lock = { workspace = true, features = ["testing"] }
+uima-testing = { workspace = true }
 
 [lints]
 workspace = true

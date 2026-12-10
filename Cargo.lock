@@ -4107,6 +4107,7 @@ dependencies = [
  "uima-client-postgres-sqlx",
  "uima-core",
  "uima-lock",
+ "uima-testing",
 ]
 
 [[package]]

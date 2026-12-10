@@ -68,8 +68,8 @@ impl TestPostgres {
         Self::start_with_migrators(&[migrator]).await
     }
 
-    /// Starts the container and runs each of `migrators` in turn on the template database, such
-    /// as the app's and those of the framework crates that keep tables of their own.
+    /// Starts the container and runs each of `migrators` in turn on the template database. A
+    /// framework crate's migrator runs in its schema with [`PostgresClient::migrate_in`] instead.
     ///
     /// # Panics
     ///
