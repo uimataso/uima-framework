@@ -183,18 +183,19 @@ mod tests {
 
     use uima_client_postgres_sqlx::testing::TestPostgres;
     use uima_lock::contract;
-    use uima_testing::check;
+    use uima_testing::{assert, check};
 
     use super::*;
 
     #[tokio::test]
     async fn it_passes_the_contract() {
-        // Beside an app's migrations, as an app runs them.
+        // Beside another migrator's, as two crates share a schema.
         let app = sqlx::migrate!("./testdata/app-migrations");
         let postgres = TestPostgres::start(&app).await;
         let schema = Schema::new("locks").unwrap();
         contract::run_all(async || {
             let postgres = postgres.isolated().await;
+            postgres.migrate_in(&schema, &app).await.unwrap();
             postgres.migrate_in(&schema, migrator()).await.unwrap();
             PostgresLockProvider::new(postgres, &schema)
         })
@@ -212,9 +213,21 @@ mod tests {
         let key = LockKey::new("nightly").unwrap();
         let ttl = Ttl::new(Duration::from_secs(60)).unwrap();
 
+        let mut held = Vec::new();
         for schema in [&jobs, &mail] {
             let provider = PostgresLockProvider::new(postgres.clone(), schema);
-            check!(let Ok(TryAcquire::Acquired(_)) = provider.try_acquire(&key, ttl).await, "{schema}");
+            let acquired = provider.try_acquire(&key, ttl).await;
+            assert!(let Ok(TryAcquire::Acquired(lease)) = acquired, "{schema}");
+            held.push((provider, lease));
+        }
+        for (provider, lease) in &held {
+            let extended = provider.extend(std::slice::from_ref(lease)).await;
+            check!(extended.unwrap() == [Extended::Held]);
+        }
+        for (provider, lease) in &held {
+            provider.unlock(lease).await.unwrap();
+            let acquired = provider.try_acquire(&key, ttl).await;
+            check!(let Ok(TryAcquire::Acquired(_)) = acquired);
         }
     }
 }
