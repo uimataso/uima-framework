@@ -7,7 +7,7 @@
 //! use std::time::Duration;
 //!
 //! use uima_cancel::CancelToken;
-//! use uima_runtime::Subsystem as _;
+//! use uima_subsystem::Subsystem as _;
 //! use uima_worker::{Job, periodic};
 //!
 //! struct PurgeExpiredSessions;

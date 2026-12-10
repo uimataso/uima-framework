@@ -314,7 +314,7 @@ async fn stopping_while_holding_the_lock_is_no_lost_lock() {
 
 #[tokio::test(start_paused = true)]
 async fn a_runner_on_one_instance_counts_only_the_runs_it_ran() {
-    use uima_runtime::Subsystem as _;
+    use uima_subsystem::Subsystem as _;
 
     use crate::periodic::{Behavior, Config, FirstRun, Period, Runner};
 

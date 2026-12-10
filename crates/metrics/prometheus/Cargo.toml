@@ -12,7 +12,7 @@ role = "wiring"
 # local crates
 uima-cancel = { workspace = true }
 uima-metrics = { workspace = true }
-uima-runtime = { workspace = true }
+uima-subsystem = { workspace = true }
 
 # workspace dependencies
 anyhow = { workspace = true }

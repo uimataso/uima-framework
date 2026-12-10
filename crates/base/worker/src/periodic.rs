@@ -17,7 +17,7 @@ use uima_lock::{Lock, LockKey, Ttl};
 use uima_time::{Clock, SystemClock, TimestampExt as _};
 
 use uima_metrics::{Gauge, metrics};
-use uima_runtime::Subsystem;
+use uima_subsystem::Subsystem;
 
 use crate::{Job, Locked, Measured};
 
