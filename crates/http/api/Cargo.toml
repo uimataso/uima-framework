@@ -5,6 +5,9 @@ rust-version.workspace = true
 edition.workspace = true
 authors.workspace = true
 
+[package.metadata.uima]
+role = "wiring"
+
 [dependencies]
 # local crates
 uima-core = { workspace = true }

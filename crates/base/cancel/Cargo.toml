@@ -5,6 +5,9 @@ rust-version.workspace = true
 edition.workspace = true
 authors.workspace = true
 
+[package.metadata.uima]
+role = "inside"
+
 [dependencies]
 # crate-local: the token type is wrapped, so apps never see tokio-util's
 tokio-util = { version = "0.7.19", default-features = false }

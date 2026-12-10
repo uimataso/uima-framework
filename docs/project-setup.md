@@ -16,8 +16,8 @@ Every project's `justfile` has these recipes, and adds its own (such as `run`) b
 | `test`      | Every test the project has, Rust or not.                                                     |
 | `ci`        | The whole gate, `nix flake check` then `test` with the CI test profile. CI runs this recipe. |
 
-`nix flake check` runs the same checks as `check`, and for a service also builds it; the Rust tests
-stay out of it (see [Tests](#tests)).
+`nix flake check` runs the same checks as `check` and the `test-*` ones, and for a service also
+builds it; the Rust tests stay out of it (see [Tests](#tests)).
 Before a commit, run `just check test`.
 
 ## Flake
@@ -217,7 +217,7 @@ rustc's and Clippy's default lints, plus a few more that the project's `Cargo.to
   doesn't run. Both turn on every feature, so the tests behind one run too.
 - **Outside the sandbox**: the Rust tests run in the dev shell, not in `nix flake check`, so they
   can reach Docker and the project's other tools.
-- **Nix tests**: a flake check named `test-*` is a test of the nix code, and `just test` builds it
+- **Nix tests**: a flake check named `test-*` is a test nix runs, and `just test` builds it
   with the rest.
 - **Nextest config**: copy this repo's [`.config/nextest.toml`](../.config/nextest.toml). Every
   run kills a hung test, and CI runs nextest with the `ci` profile, which also reports every
