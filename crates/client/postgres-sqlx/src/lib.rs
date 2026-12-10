@@ -71,10 +71,8 @@ impl PostgresClient {
     /// Checking the database, creating it and opening the pool each give up after
     /// `acquire_timeout`, so connecting can take up to three times it.
     ///
-    /// Connect directly or through a pooler in session mode. A pooler in transaction mode gives
-    /// each transaction any of its connections, so `lock_timeout` and the migration lock may not
-    /// hold, and the `search_path` of [`migrate_in`](Self::migrate_in) stays on connections the app
-    /// then uses.
+    /// Connect directly or through a pooler in session mode, since one in transaction mode doesn't
+    /// keep session state such as `lock_timeout`.
     pub async fn connect(target: &PostgresTarget, config: &PostgresConfig) -> anyhow::Result<Self> {
         let PostgresTarget { url, database } = target;
         let options = url
@@ -127,8 +125,8 @@ impl PostgresClient {
     ///
     /// Making the schema takes the database's `CREATE`; using one that exists doesn't.
     ///
-    /// Fails for a schema named for the connecting role, which the default `search_path` puts
-    /// before `public`, where the app's own tables would then go.
+    /// Fails for a schema named for the connecting role, since the app's own tables would go there
+    /// instead of `public`.
     pub async fn migrate_in(&self, schema: &Schema, migrator: &Migrator) -> anyhow::Result<()> {
         let pool = self.migrating(Some(schema)).await?;
         let migrated = async {
@@ -143,6 +141,23 @@ impl PostgresClient {
         info!(%schema, "migrated postgres");
 
         Ok(())
+    }
+
+    /// The pool, whose connections carry `lock_timeout` for their whole session. Session state
+    /// stays on a connection for whoever takes it next, so inside a transaction change a setting
+    /// with `SET LOCAL` and take an advisory lock with `pg_advisory_xact_lock`.
+    pub fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    /// A connection from the pool, back in it when dropped, so a repo runs a statement the same
+    /// way here and on a [`PostgresTransaction`]. Session state on it follows the rule on
+    /// [`pool`](Self::pool).
+    pub async fn conn(&self) -> Result<PoolConnection<sqlx::Postgres>, Failure> {
+        self.pool
+            .acquire()
+            .await
+            .pg_context("failed to take a pooled connection")
     }
 
     /// A pool of one connection for migrating, without `lock_timeout`, whose `search_path` is
@@ -164,23 +179,6 @@ impl PostgresClient {
             .connect_with(self.pool.connect_options().as_ref().clone())
             .await
             .context("failed to connect to postgres for migrating")
-    }
-
-    /// The pool, whose connections carry `lock_timeout` for their whole session. Session state
-    /// stays on a connection for whoever takes it next, so inside a transaction change a setting
-    /// with `SET LOCAL` and take an advisory lock with `pg_advisory_xact_lock`.
-    pub fn pool(&self) -> &PgPool {
-        &self.pool
-    }
-
-    /// A connection from the pool, back in it when dropped, so a repo runs a statement the same
-    /// way here and on a [`PostgresTransaction`]. Session state on it follows the rule on
-    /// [`pool`](Self::pool).
-    pub async fn conn(&self) -> Result<PoolConnection<sqlx::Postgres>, Failure> {
-        self.pool
-            .acquire()
-            .await
-            .pg_context("failed to take a pooled connection")
     }
 }
 

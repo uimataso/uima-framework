@@ -3,10 +3,10 @@
 use std::fmt;
 
 uima_core::text!(
-    /// A Postgres schema's name, of 1 to 63 lowercase ASCII letters, digits or `_`, not `public`
-    /// or `information_schema` and not starting with `pg_`. It fits Postgres' identifier limit,
-    /// can be quoted into SQL, and has no uppercase that unquoted SQL would fold. `public` holds
-    /// the app's own unqualified tables, so tables there aren't kept apart from them.
+    /// A Postgres schema's name.
+    ///
+    /// It has 1 to 63 lowercase ASCII letters, digits or `_`, isn't `public` or
+    /// `information_schema`, and doesn't start with `pg_`.
     pub Schema,
     len = 1..=63,
     chars = |c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_',
@@ -18,8 +18,9 @@ uima_core::text!(
 );
 
 impl Schema {
-    /// `table` in this schema, for a statement to name it by. The schema is quoted and `table`
-    /// isn't, so `table` is a name the crate writes, such as `uima_locks`.
+    /// `table` in this schema, for a statement to name it by.
+    ///
+    /// `table` isn't quoted.
     pub fn table(&self, table: &'static str) -> String {
         format!(r#""{self}".{table}"#)
     }

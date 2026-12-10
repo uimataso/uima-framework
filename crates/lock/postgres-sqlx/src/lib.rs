@@ -23,9 +23,10 @@ use uima_client_postgres_sqlx::{PgContext as _, PostgresClient, Schema};
 use uima_core::{PortResult, Uuid};
 use uima_lock::{Extended, Lease, LockKey, LockProvider, TryAcquire, Ttl};
 
-/// The migrations that make the `uima_locks` table, recorded in `_uima_lock_migrations`, which the
-/// app runs with [`PostgresClient::migrate_in`] in a schema of their own or beside another
-/// framework crate's.
+/// The migrations that make the `uima_locks` table.
+///
+/// The app runs them with [`PostgresClient::migrate_in`], in a schema of their own or beside
+/// another framework crate's. They are recorded in `_uima_lock_migrations`.
 ///
 /// A later release adds migrations that the release before keeps working with, as instances of
 /// both run during a rolling deploy.

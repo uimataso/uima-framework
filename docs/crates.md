@@ -91,14 +91,14 @@ Light crates keep an app that needs no database or OpenAPI from building them.
 
 ## Tables
 
-A crate that keeps tables in Postgres puts them in a schema the app gives it, a `Schema` from
-`uima-client-postgres-sqlx`. Its store takes the schema, and the app runs the crate's migrator in
-it with `PostgresClient::migrate_in`. Two stores of one crate, such as refresh tokens for users and
-for admins, then each have tables of their own, and a store given no schema doesn't compile. The
-migrator records what it ran in `_uima_<port>_migrations`, where `<port>` is the port the crate
-implements, such as `lock` for `uima-lock-postgres-sqlx`, so two crates can share a schema. The
-schema alone is on the migrations' `search_path`, so they use only Postgres' built-in types; an
-extension's types, in `public`, aren't found.
+A crate that keeps tables in Postgres puts them in a schema the app gives it, so two stores of one
+crate, such as refresh tokens for users and for admins, each have tables of their own. Its store
+takes a `Schema` from `uima-client-postgres-sqlx`, and the app runs its migrator in that schema with
+`PostgresClient::migrate_in`.
+
+The migrator records what it ran in `_uima_<port>_migrations`, where `<port>` is the port the crate
+implements, such as `lock`, so two crates can share a schema. Migrations use only Postgres' built-in
+types.
 
 A function in a migration takes `SET search_path FROM CURRENT`, since its body otherwise looks names
 up on the app's `search_path`.
