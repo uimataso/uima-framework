@@ -11,6 +11,7 @@ uima_core::text!(
     len = 1..=63,
     chars = |c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_',
     rule: SchemaErrorKind = |s| match s {
+        // `public` is where the app's own tables go, which a `Schema` keeps the crate's apart from.
         "public" | "information_schema" => Err(SchemaErrorKind::Reserved),
         _ if s.starts_with("pg_") => Err(SchemaErrorKind::Reserved),
         _ => Ok(()),
