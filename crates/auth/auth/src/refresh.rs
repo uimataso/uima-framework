@@ -9,8 +9,9 @@
 //! as a client sends two refreshes at once.
 //!
 //! A sign-in expires once it goes [`RefreshIdleTtl`] without a refresh, and [`RefreshMaxTtl`]
-//! after it began however often it is refreshed. The store keeps only each token's SHA-256, so a
-//! leaked row can't be traded in.
+//! after it began however often it is refreshed. It stays in the store until a [`PurgeJob`] deletes
+//! it, which the service runs. The store keeps only each token's SHA-256, so a leaked row can't be
+//! traded in.
 //!
 //! # Examples
 //!
