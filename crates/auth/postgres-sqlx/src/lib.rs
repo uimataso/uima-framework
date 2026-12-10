@@ -6,12 +6,14 @@
 //! # async fn run(postgres: uima_client_postgres_sqlx::PostgresClient) -> anyhow::Result<()> {
 //! use uima_auth::refresh::{RefreshIdleTtl, RefreshMaxTtl, RefreshTokenIssuer};
 //! use uima_auth_postgres_sqlx::{PostgresRefreshTokenStore, migrator};
+//! use uima_client_postgres_sqlx::Schema;
 //! use uima_core::Uuid;
 //!
-//! postgres.migrate(migrator()).await?;
+//! let schema = Schema::new("auth_users")?;
+//! postgres.migrate_in(&schema, migrator()).await?;
 //!
 //! let issuer = RefreshTokenIssuer::<_, Uuid>::new(
-//!     PostgresRefreshTokenStore::new(postgres),
+//!     PostgresRefreshTokenStore::new(postgres, &schema),
 //!     RefreshIdleTtl::from_secs(30 * 24 * 60 * 60),
 //!     RefreshMaxTtl::from_secs(365 * 24 * 60 * 60),
 //! );
@@ -19,13 +21,13 @@
 //! # }
 //! ```
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use sqlx::migrate::Migrator;
 use uima_auth::refresh::{
     Family, FamilyUid, Found, NewFamily, RefreshTokenStore, Rotation, Subject, TokenHash, Written,
 };
-use uima_client_postgres_sqlx::{PgContext as _, PostgresClient};
+use uima_client_postgres_sqlx::{PgContext as _, PostgresClient, Schema};
 use uima_core::{Failure, FailureKind, PortResult, Uuid};
 use uima_time::jiff::Timestamp;
 
@@ -33,9 +35,8 @@ use uima_time::jiff::Timestamp;
 /// than it deletes in one.
 const PURGE_BATCH: u64 = 1000;
 
-/// The migrations that make the `uima_refresh_families` and `uima_refresh_tokens` tables,
-/// recorded in `_uima_auth_migrations` apart from the app's own, so the app runs them with
-/// [`PostgresClient::migrate`] beside its own.
+/// The migrations that make the `uima_refresh_families` and `uima_refresh_tokens` tables, to run
+/// with [`PostgresClient::migrate_in`].
 ///
 /// A later release adds migrations that the release before keeps working with, as instances of
 /// both run during a rolling deploy.
@@ -48,34 +49,41 @@ pub fn migrator() -> &'static Migrator {
     &MIGRATOR
 }
 
-/// A [`RefreshTokenStore`] on the `uima_refresh_families` and `uima_refresh_tokens` tables, which
-/// [`migrator`] makes.
+/// A [`RefreshTokenStore`] on the `uima_refresh_families` and `uima_refresh_tokens` tables of a
+/// schema, which [`migrator`] makes.
 ///
 /// Each write is whole or not at all, but a purge, which deletes 1,000 sign-ins at a
 /// time; one that fails keeps the batches it deleted. A family's row lock orders the writes to it.
 #[derive(Debug, Clone)]
 pub struct PostgresRefreshTokenStore {
     postgres: PostgresClient,
+    tables: Arc<Tables>,
 }
 
 impl PostgresRefreshTokenStore {
-    /// A store on `postgres`, whose database must have run [`migrator`].
-    pub fn new(postgres: PostgresClient) -> Self {
-        Self { postgres }
+    /// A store on `postgres`, in `schema`, where [`migrator`] must have run.
+    pub fn new(postgres: PostgresClient, schema: &Schema) -> Self {
+        Self {
+            postgres,
+            tables: Arc::new(Tables {
+                families: schema.table("uima_refresh_families"),
+                tokens: schema.table("uima_refresh_tokens"),
+            }),
+        }
     }
 }
 
 impl RefreshTokenStore for PostgresRefreshTokenStore {
     async fn create(&self, family: &NewFamily, token: &TokenHash) -> PortResult<()> {
-        query::create(self.postgres.pool(), family, token).await
+        query::create(self.postgres.pool(), &self.tables, family, token).await
     }
 
     async fn find(&self, token: &TokenHash) -> PortResult<Option<Found>> {
-        query::find(self.postgres.pool(), token).await
+        query::find(self.postgres.pool(), &self.tables, token).await
     }
 
     async fn rotate(&self, rotation: &Rotation) -> PortResult<Written> {
-        query::rotate(self.postgres.pool(), rotation).await
+        query::rotate(self.postgres.pool(), &self.tables, rotation).await
     }
 
     async fn add(
@@ -84,21 +92,28 @@ impl RefreshTokenStore for PostgresRefreshTokenStore {
         generation: u32,
         token: &TokenHash,
     ) -> PortResult<Written> {
-        query::add(self.postgres.pool(), family, generation, token).await
+        query::add(
+            self.postgres.pool(),
+            &self.tables,
+            family,
+            generation,
+            token,
+        )
+        .await
     }
 
     async fn revoke(&self, family: FamilyUid) -> PortResult<()> {
-        query::revoke(self.postgres.pool(), family).await
+        query::revoke(self.postgres.pool(), &self.tables, family).await
     }
 
     async fn revoke_subject(&self, subject: &Subject) -> PortResult<u64> {
-        query::revoke_subject(self.postgres.pool(), subject).await
+        query::revoke_subject(self.postgres.pool(), &self.tables, subject).await
     }
 
     async fn purge(&self, now: Timestamp) -> PortResult<u64> {
         let mut purged = 0;
         loop {
-            let batch = query::purge(self.postgres.pool(), now, PURGE_BATCH).await?;
+            let batch = query::purge(self.postgres.pool(), &self.tables, now, PURGE_BATCH).await?;
             purged += batch;
             if batch < PURGE_BATCH {
                 return Ok(purged);
@@ -107,22 +122,33 @@ impl RefreshTokenStore for PostgresRefreshTokenStore {
     }
 }
 
+/// The tables in their schema, for a statement to name them by.
+#[derive(Debug)]
+struct Tables {
+    families: String,
+    tokens: String,
+}
+
 mod query {
-    use indoc::indoc;
-    use sqlx::PgExecutor;
+    use indoc::formatdoc;
     use sqlx::postgres::types::PgInterval;
+    use sqlx::{AssertSqlSafe, PgExecutor};
 
     use super::*;
+
+    // The tables are each a quoted schema and a fixed name, never input.
 
     /// Keeps `family` at generation 0 with `token`.
     pub async fn create<'c>(
         e: impl PgExecutor<'c>,
+        tables: &Tables,
         family: &NewFamily,
         token: &TokenHash,
     ) -> PortResult<()> {
-        sqlx::query(indoc! {"
+        let Tables { families, tokens } = tables;
+        sqlx::query(AssertSqlSafe(formatdoc! {"
             WITH family AS (
-              INSERT INTO uima_refresh_families
+              INSERT INTO {families}
                 (uid, subject, generation, rotated_at, idle_expires_at, expires_at)
               VALUES (
                 $1, $2, 0,
@@ -132,9 +158,9 @@ mod query {
               )
               RETURNING uid
             )
-            INSERT INTO uima_refresh_tokens (hash, family_uid, generation)
+            INSERT INTO {tokens} (hash, family_uid, generation)
             SELECT $6, uid, 0 FROM family
-        "})
+        "}))
         .bind(Uuid::from(family.uid))
         .bind(family.subject.as_str())
         .bind(since_epoch(family.created_at))
@@ -148,8 +174,14 @@ mod query {
     }
 
     /// The family of `token` and the generation it was issued at.
-    pub async fn find<'c>(e: impl PgExecutor<'c>, token: &TokenHash) -> PortResult<Option<Found>> {
-        let row: Option<(Uuid, String, i64, i64, i64, i64, i64)> = sqlx::query_as(indoc! {"
+    pub async fn find<'c>(
+        e: impl PgExecutor<'c>,
+        tables: &Tables,
+        token: &TokenHash,
+    ) -> PortResult<Option<Found>> {
+        let Tables { families, tokens } = tables;
+        let row: Option<(Uuid, String, i64, i64, i64, i64, i64)> =
+            sqlx::query_as(AssertSqlSafe(formatdoc! {"
             SELECT
               family.uid,
               family.subject,
@@ -158,14 +190,14 @@ mod query {
               (extract(epoch FROM family.idle_expires_at) * 1000000)::int8,
               (extract(epoch FROM family.expires_at) * 1000000)::int8,
               token.generation
-            FROM uima_refresh_tokens AS token
-            JOIN uima_refresh_families AS family ON family.uid = token.family_uid
+            FROM {tokens} AS token
+            JOIN {families} AS family ON family.uid = token.family_uid
             WHERE token.hash = $1
-        "})
-        .bind(token.as_bytes().as_slice())
-        .fetch_optional(e)
-        .await
-        .pg_context("failed to find a refresh token")?;
+        "}))
+            .bind(token.as_bytes().as_slice())
+            .fetch_optional(e)
+            .await
+            .pg_context("failed to find a refresh token")?;
 
         let Some((uid, subject, generation, rotated_at, idle_expires_at, expires_at, token)) = row
         else {
@@ -186,19 +218,24 @@ mod query {
     }
 
     /// Moves the family on from `rotation.from`, with its new token.
-    pub async fn rotate<'c>(e: impl PgExecutor<'c>, rotation: &Rotation) -> PortResult<Written> {
-        let written = sqlx::query(indoc! {"
+    pub async fn rotate<'c>(
+        e: impl PgExecutor<'c>,
+        tables: &Tables,
+        rotation: &Rotation,
+    ) -> PortResult<Written> {
+        let Tables { families, tokens } = tables;
+        let written = sqlx::query(AssertSqlSafe(formatdoc! {"
             WITH moved AS (
-              UPDATE uima_refresh_families
+              UPDATE {families}
               SET generation = generation + 1,
                 rotated_at = timestamptz 'epoch' + $2,
                 idle_expires_at = timestamptz 'epoch' + $3
               WHERE uid = $1 AND generation = $4
               RETURNING uid, generation
             )
-            INSERT INTO uima_refresh_tokens (hash, family_uid, generation)
+            INSERT INTO {tokens} (hash, family_uid, generation)
             SELECT $5, uid, generation FROM moved
-        "})
+        "}))
         .bind(Uuid::from(rotation.family))
         .bind(since_epoch(rotation.at))
         .bind(since_epoch(rotation.idle_expires_at))
@@ -214,19 +251,21 @@ mod query {
     /// waits for it.
     pub async fn add<'c>(
         e: impl PgExecutor<'c>,
+        tables: &Tables,
         family: FamilyUid,
         generation: u32,
         token: &TokenHash,
     ) -> PortResult<Written> {
-        let written = sqlx::query(indoc! {"
+        let Tables { families, tokens } = tables;
+        let written = sqlx::query(AssertSqlSafe(formatdoc! {"
             WITH family AS (
-              SELECT uid, generation FROM uima_refresh_families
+              SELECT uid, generation FROM {families}
               WHERE uid = $1 AND generation = $2
               FOR SHARE
             )
-            INSERT INTO uima_refresh_tokens (hash, family_uid, generation)
+            INSERT INTO {tokens} (hash, family_uid, generation)
             SELECT $3, uid, generation FROM family
-        "})
+        "}))
         .bind(Uuid::from(family))
         .bind(i64::from(generation))
         .bind(token.as_bytes().as_slice())
@@ -237,12 +276,19 @@ mod query {
     }
 
     /// Deletes `family` with its tokens.
-    pub async fn revoke<'c>(e: impl PgExecutor<'c>, family: FamilyUid) -> PortResult<()> {
-        sqlx::query("DELETE FROM uima_refresh_families WHERE uid = $1")
-            .bind(Uuid::from(family))
-            .execute(e)
-            .await
-            .pg_context(format!("failed to revoke the sign-in {family}"))?;
+    pub async fn revoke<'c>(
+        e: impl PgExecutor<'c>,
+        tables: &Tables,
+        family: FamilyUid,
+    ) -> PortResult<()> {
+        let Tables { families, .. } = tables;
+        sqlx::query(AssertSqlSafe(format!(
+            "DELETE FROM {families} WHERE uid = $1"
+        )))
+        .bind(Uuid::from(family))
+        .execute(e)
+        .await
+        .pg_context(format!("failed to revoke the sign-in {family}"))?;
         Ok(())
     }
 
@@ -250,16 +296,21 @@ mod query {
     ///
     /// Locks them in the order of their uids, as [`purge`] does, so the two don't deadlock on
     /// the families both delete.
-    pub async fn revoke_subject<'c>(e: impl PgExecutor<'c>, subject: &Subject) -> PortResult<u64> {
-        let deleted = sqlx::query(indoc! {"
-            DELETE FROM uima_refresh_families
+    pub async fn revoke_subject<'c>(
+        e: impl PgExecutor<'c>,
+        tables: &Tables,
+        subject: &Subject,
+    ) -> PortResult<u64> {
+        let Tables { families, .. } = tables;
+        let deleted = sqlx::query(AssertSqlSafe(formatdoc! {"
+            DELETE FROM {families}
             WHERE uid IN (
-              SELECT uid FROM uima_refresh_families
+              SELECT uid FROM {families}
               WHERE subject = $1
               ORDER BY uid
               FOR UPDATE
             )
-        "})
+        "}))
         .bind(subject.as_str())
         .execute(e)
         .await
@@ -271,18 +322,24 @@ mod query {
     /// giving how many.
     ///
     /// Locks them in the order of their uids, as [`revoke_subject`] does.
-    pub async fn purge<'c>(e: impl PgExecutor<'c>, now: Timestamp, limit: u64) -> PortResult<u64> {
-        let deleted = sqlx::query(indoc! {"
-            DELETE FROM uima_refresh_families
+    pub async fn purge<'c>(
+        e: impl PgExecutor<'c>,
+        tables: &Tables,
+        now: Timestamp,
+        limit: u64,
+    ) -> PortResult<u64> {
+        let Tables { families, .. } = tables;
+        let deleted = sqlx::query(AssertSqlSafe(formatdoc! {"
+            DELETE FROM {families}
             WHERE uid IN (
-              SELECT uid FROM uima_refresh_families
+              SELECT uid FROM {families}
               WHERE LEAST(idle_expires_at, expires_at)
                 <= timestamptz 'epoch' + $1
               ORDER BY uid
               LIMIT $2
               FOR UPDATE
             )
-        "})
+        "}))
         .bind(since_epoch(now))
         .bind(i64::try_from(limit).expect("a purge's batch fits in i64"))
         .execute(e)
@@ -346,10 +403,8 @@ mod tests {
 
     #[tokio::test]
     async fn it_passes_the_contract() {
-        // Beside an app's migrations, as an app runs them.
-        let app = sqlx::migrate!("./testdata/app-migrations");
-        let postgres = TestPostgres::start_with_migrators(&[&app, migrator()]).await;
-        contract::run_all(async || PostgresRefreshTokenStore::new(postgres.isolated().await)).await;
+        let postgres = TestPostgres::start(&app()).await;
+        contract::run_all(async || isolated(&postgres).await.1).await;
 
         // The store's own cases, on the server the contract ran on: how its locks order writes
         // at once, and what it gives for a row it didn't write.
@@ -361,14 +416,65 @@ mod tests {
         an_add_waits_for_a_rotation_of_its_family_and_is_stale(&postgres).await;
         a_row_the_store_didn_t_write_fails_as_other(&postgres).await;
         purge_deletes_in_batches_every_sign_in_that_ended(&postgres).await;
+        stores_in_two_schemas_keep_their_sign_ins_apart(&postgres).await;
+    }
+
+    /// An app's migrations.
+    fn app() -> Migrator {
+        sqlx::migrate!("./testdata/app-migrations")
+    }
+
+    /// A store in the schema `auth` of a database of its own.
+    async fn isolated(postgres: &TestPostgres) -> (PostgresClient, PostgresRefreshTokenStore) {
+        let postgres = postgres.isolated().await;
+        let schema = Schema::new("auth").unwrap();
+        // Beside another migrator's, as two crates share a schema.
+        postgres.migrate_in(&schema, &app()).await.unwrap();
+        postgres.migrate_in(&schema, migrator()).await.unwrap();
+        let store = PostgresRefreshTokenStore::new(postgres.clone(), &schema);
+        (postgres, store)
+    }
+
+    async fn stores_in_two_schemas_keep_their_sign_ins_apart(postgres: &TestPostgres) {
+        let postgres = postgres.isolated().await;
+        let mut stores = Vec::new();
+        for schema in ["users", "admins"] {
+            let schema = Schema::new(schema).unwrap();
+            postgres.migrate_in(&schema, migrator()).await.unwrap();
+            stores.push(PostgresRefreshTokenStore::new(postgres.clone(), &schema));
+        }
+        let [users, admins] = &stores[..] else {
+            unreachable!("two schemas make two stores")
+        };
+        let subject = Subject::new("user-7").unwrap();
+
+        // The same sign-in in both, which one table would refuse.
+        let (uid, now) = created(users).await;
+        created(admins).await;
+        for store in [users, admins] {
+            let rotated = store.rotate(&rotation(uid, now)).await;
+            check!(rotated.unwrap() == Written::Done);
+            let again = token(FamilyUid::from(Uuid::from_u128(3)));
+            check!(store.add(uid, 1, &again).await.unwrap() == Written::Done);
+        }
+
+        check!(users.revoke_subject(&subject).await.unwrap() == 1);
+        check!(let Ok(Some(_)) = admins.find(&token(uid)).await);
+
+        created(users).await;
+        admins.revoke(uid).await.unwrap();
+        check!(let Ok(Some(_)) = users.find(&token(uid)).await);
+
+        created(admins).await;
+        check!(users.purge(now + Duration::from_secs(60)).await.unwrap() == 1);
+        check!(let Ok(Some(_)) = admins.find(&token(uid)).await);
     }
 
     async fn purge_deletes_in_batches_every_sign_in_that_ended(postgres: &TestPostgres) {
-        let postgres = postgres.isolated().await;
-        let store = PostgresRefreshTokenStore::new(postgres.clone());
+        let (postgres, store) = isolated(postgres).await;
         let ended = 2 * PURGE_BATCH + 1;
         sqlx::query(indoc::indoc! {"
-            INSERT INTO uima_refresh_families
+            INSERT INTO auth.uima_refresh_families
             SELECT gen_random_uuid(), 'user-' || i, 0, '2000-01-01', '2000-01-01', '2000-01-01'
             FROM generate_series(1, $1) AS i
         "})
@@ -385,7 +491,7 @@ mod tests {
                 == ended
         );
 
-        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM uima_refresh_families")
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.uima_refresh_families")
             .fetch_one(postgres.pool())
             .await
             .unwrap();
@@ -393,14 +499,13 @@ mod tests {
     }
 
     async fn a_row_the_store_didn_t_write_fails_as_other(postgres: &TestPostgres) {
-        let postgres = postgres.isolated().await;
-        let store = PostgresRefreshTokenStore::new(postgres.clone());
+        let (postgres, store) = isolated(postgres).await;
         let (uid, _) = created(&store).await;
         for wrong in [
-            "UPDATE uima_refresh_families SET subject = ''",
-            "UPDATE uima_refresh_families SET subject = 'user-7', generation = 4294967296",
-            "UPDATE uima_refresh_families SET generation = 0;
-             UPDATE uima_refresh_tokens SET generation = -1",
+            "UPDATE auth.uima_refresh_families SET subject = ''",
+            "UPDATE auth.uima_refresh_families SET subject = 'user-7', generation = 4294967296",
+            "UPDATE auth.uima_refresh_families SET generation = 0;
+             UPDATE auth.uima_refresh_tokens SET generation = -1",
         ] {
             sqlx::raw_sql(wrong).execute(postgres.pool()).await.unwrap();
 
@@ -438,13 +543,17 @@ mod tests {
     }
 
     async fn an_add_waits_for_a_rotation_of_its_family_and_is_stale(postgres: &TestPostgres) {
-        let postgres = postgres.isolated().await;
-        let store = PostgresRefreshTokenStore::new(postgres.clone());
+        let (postgres, store) = isolated(postgres).await;
         let (uid, now) = created(&store).await;
         let rotation = rotation(uid, now);
         // A rotation that moved the family and hasn't committed yet.
         let rotating = postgres.begin().await.unwrap();
-        let rotated = query::rotate(&mut *rotating.conn().await.unwrap(), &rotation).await;
+        let rotated = query::rotate(
+            &mut *rotating.conn().await.unwrap(),
+            &store.tables,
+            &rotation,
+        )
+        .await;
         check!(rotated.unwrap() == Written::Done);
         let again = token(FamilyUid::from(Uuid::from_u128(3)));
 
@@ -466,8 +575,7 @@ mod tests {
         postgres: &TestPostgres,
         uids: [u128; 4],
     ) {
-        let postgres = postgres.isolated().await;
-        let store = PostgresRefreshTokenStore::new(postgres.clone());
+        let (postgres, store) = isolated(postgres).await;
         let now = Timestamp::from_second(1_798_761_600).unwrap();
         let ago = |hours: u64| now - Duration::from_secs(hours * 60 * 60);
         let later = now + Duration::from_secs(60 * 60);
@@ -489,18 +597,18 @@ mod tests {
             store.create(&family, &token(uid)).await.unwrap();
         }
         sqlx::raw_sql(indoc::indoc! {"
-            INSERT INTO uima_refresh_families
+            INSERT INTO auth.uima_refresh_families
             SELECT gen_random_uuid(), 'user-' || i % 2000, 0, '2100-01-01', '2100-01-01',
               '2100-01-01'
             FROM generate_series(1, 5000) AS i;
-            ANALYZE uima_refresh_families;
+            ANALYZE auth.uima_refresh_families;
         "})
         .execute(postgres.pool())
         .await
         .unwrap();
 
         let mut holding = postgres.pool().begin().await.unwrap();
-        sqlx::query("DELETE FROM uima_refresh_families WHERE uid = $1")
+        sqlx::query("DELETE FROM auth.uima_refresh_families WHERE uid = $1")
             .bind(Uuid::from(held))
             .execute(&mut *holding)
             .await
