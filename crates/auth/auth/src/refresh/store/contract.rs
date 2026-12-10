@@ -33,6 +33,7 @@ pub async fn run_all<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) {
     run_case(&isolated, families_are_kept_apart).await;
     run_case(&isolated, subjects_are_kept_as_given).await;
     run_case(&isolated, rotate_and_revoke_at_once_leave_no_token).await;
+    run_case(&isolated, rotate_and_revoke_subject_at_once_leave_no_token).await;
     run_case(&isolated, rotate_and_purge_at_once_leave_no_token).await;
 }
 
@@ -447,6 +448,26 @@ pub async fn rotate_and_revoke_at_once_leave_no_token(
         let (rotated, revoked) = tokio::join!(store.rotate(&rotation), store.revoke(family.uid));
         rotated?;
         revoked?;
+
+        check!(store.find(&first).await? == None);
+        check!(store.find(&rotation.token).await? == None);
+    }
+    Ok(())
+}
+
+pub async fn rotate_and_revoke_subject_at_once_leave_no_token(
+    store: &impl RefreshTokenStore,
+) -> anyhow::Result<()> {
+    for _ in 0..AT_ONCE {
+        let (family, first) = created(store, "user-7").await?;
+        let rotation = rotation(&family, 0);
+
+        let (rotated, revoked) = tokio::join!(
+            store.rotate(&rotation),
+            store.revoke_subject(&family.subject)
+        );
+        rotated?;
+        check!(revoked? == 1);
 
         check!(store.find(&first).await? == None);
         check!(store.find(&rotation.token).await? == None);
