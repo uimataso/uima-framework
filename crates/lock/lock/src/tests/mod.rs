@@ -8,6 +8,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use uima_cancel::CancelToken;
 use uima_core::{Failure, FailureKind, PortError, PortResult};
+use uima_subsystem::Subsystem as _;
 use uima_testing::check;
 
 use crate::testing::MemoryLockProvider;
@@ -148,7 +149,13 @@ fn down() -> PortError<!> {
 }
 
 /// A client over `store`, with its driver running until the token is cancelled.
-fn start(store: &Faulty) -> (LockClient<Faulty>, CancelToken, JoinHandle<()>) {
+fn start(
+    store: &Faulty,
+) -> (
+    LockClient<Faulty>,
+    CancelToken,
+    JoinHandle<anyhow::Result<()>>,
+) {
     let (client, driver) = new(store.clone());
     let cancel = CancelToken::new();
     let driving = tokio::spawn(driver.run(cancel.clone()));
@@ -181,10 +188,11 @@ async fn lost(guard: &LockGuard) {
 }
 
 /// Waits until the driver has ended.
-async fn ended(driving: JoinHandle<()>) {
+async fn ended(driving: JoinHandle<anyhow::Result<()>>) {
     tokio::time::timeout(GIVE_UP, driving)
         .await
         .expect("the driver ends")
+        .unwrap()
         .unwrap();
 }
 

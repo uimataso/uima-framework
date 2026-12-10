@@ -8,6 +8,7 @@ use tokio::task::JoinError;
 use tokio::time::Instant;
 use uima_cancel::CancelToken;
 use uima_core::PortResult;
+use uima_subsystem::Subsystem;
 
 use crate::{Lease, LockProvider};
 use driving::Driving;
@@ -17,9 +18,9 @@ pub(crate) use kept::Kept;
 mod driving;
 mod kept;
 
-/// Keeps the locks its [`LockClient`](crate::LockClient) took, extending the held ones, letting
-/// go of those dropped or released, and cancelling a guard's [`lost`](crate::LockGuard::lost)
-/// once its lease is lost.
+/// A [`Subsystem`] that keeps the locks its [`LockClient`](crate::LockClient) took, extending the
+/// held ones, letting go of those dropped or released, and cancelling a guard's
+/// [`lost`](crate::LockGuard::lost) once its lease is lost.
 ///
 /// A lease counts as lost once the store says it was let go or taken, or once it goes unextended
 /// for four fifths of its `ttl`, however slow the store is, so a holder that stops within the
@@ -48,6 +49,12 @@ impl<P: LockProvider> LockDriver<P> {
         };
         (lock_driver, driver)
     }
+}
+
+impl<P: LockProvider> Subsystem for LockDriver<P> {
+    fn name(&self) -> &str {
+        "lock"
+    }
 
     /// Keeps the locks until `cancel`, then cancels every guard's
     /// [`lost`](crate::LockGuard::lost), lets go of each lock once its guard is dropped or
@@ -60,7 +67,9 @@ impl<P: LockProvider> LockDriver<P> {
     /// Locks taken before it starts are kept too, when it starts within four fifths of their
     /// `ttl`. Until it starts, nothing cancels their `lost`, and a `release` waits. Dropping it,
     /// run or not, cancels the guards' `lost` as well, but leaves their locks to expire.
-    pub async fn run(mut self, cancel: CancelToken) {
+    ///
+    /// It never fails.
+    async fn run(mut self, cancel: CancelToken) -> anyhow::Result<()> {
         let mut driving = Driving::new(self.provider);
 
         loop {
@@ -115,6 +124,7 @@ impl<P: LockProvider> LockDriver<P> {
         while let Some(reply) = driving.unlocks.join_next().await {
             joined(reply).answer();
         }
+        Ok(())
     }
 }
 

@@ -7,6 +7,7 @@ use uima_core::{Failure, FailureKind, PortResult};
 use uima_lock::testing::MemoryLockProvider;
 use uima_lock::{Extended, Lease, LockClient, LockProvider, TryAcquire};
 use uima_metrics::testing::{MetricsCapture, Series, Value};
+use uima_subsystem::Subsystem as _;
 use uima_testing::{assert, check};
 
 use super::*;
@@ -155,7 +156,7 @@ async fn run_once(
     let cancel = CancelToken::new();
     let mut one = Locked::new(Measured::new(job), locks.clone(), KEY, TTL);
 
-    let ((ended, let_go), ()) = tokio::join!(
+    let ((ended, let_go), driven) = tokio::join!(
         async {
             // Yields first, so `meanwhile` can take the lock before the run.
             tokio::task::yield_now().await;
@@ -171,9 +172,11 @@ async fn run_once(
                     cancel.cancel();
                 },
                 driver.run(cancel.clone()),
-            );
+            )
+            .1
         },
     );
+    driven.unwrap();
     Ran {
         ended,
         let_go,
@@ -314,8 +317,6 @@ async fn stopping_while_holding_the_lock_is_no_lost_lock() {
 
 #[tokio::test(start_paused = true)]
 async fn a_runner_on_one_instance_counts_only_the_runs_it_ran() {
-    use uima_subsystem::Subsystem as _;
-
     use crate::periodic::{Behavior, Config, FirstRun, Period, Runner};
 
     let metrics = MetricsCapture::new();
@@ -332,7 +333,7 @@ async fn a_runner_on_one_instance_counts_only_the_runs_it_ran() {
     let runner = Runner::new(job.clone(), config).on_one_instance(locks.clone(), KEY, TTL);
 
     // The holder first, so it takes the lock before the first run.
-    let ((), ended, ()) = tokio::join!(
+    let ((), ended, driven) = tokio::join!(
         async {
             let TryLock::Locked(guard) = locks.try_lock(&KEY, TTL).await.unwrap() else {
                 panic!("the key is free before the first run");
@@ -349,6 +350,7 @@ async fn a_runner_on_one_instance_counts_only_the_runs_it_ran() {
     );
 
     check!(ended.is_ok());
+    check!(driven.is_ok());
     check!(job.ran.load(Ordering::SeqCst) == 1);
     let seen = seen_in(&metrics);
     check!(
