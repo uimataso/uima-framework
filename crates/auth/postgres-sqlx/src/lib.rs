@@ -38,8 +38,8 @@ const PURGE_BATCH: u64 = 10;
 /// The migrations that make the `uima_refresh_families` and `uima_refresh_tokens` tables, to run
 /// with [`PostgresClient::migrate_in`].
 ///
-/// A later release adds migrations that the release before keeps working with, as instances of
-/// both run during a rolling deploy.
+/// A later release adds migrations that running instances of the release before keep working with.
+/// One that starts after they ran fails to migrate.
 pub fn migrator() -> &'static Migrator {
     static MIGRATOR: LazyLock<Migrator> = LazyLock::new(|| {
         let mut migrator = sqlx::migrate!("./migrations");
@@ -49,11 +49,9 @@ pub fn migrator() -> &'static Migrator {
     &MIGRATOR
 }
 
-/// A [`RefreshTokenStore`] on the `uima_refresh_families` and `uima_refresh_tokens` tables of a
-/// schema, which [`migrator`] makes.
+/// A [`RefreshTokenStore`] on the tables that [`migrator`] makes in a schema.
 ///
-/// Each write is whole or not at all, but a purge, which deletes 10 sign-ins at a time; one that
-/// fails keeps the batches it deleted. A family's row lock orders the writes to it.
+/// A purge that fails keeps what it deleted before.
 #[derive(Debug, Clone)]
 pub struct PostgresRefreshTokenStore {
     postgres: PostgresClient,
@@ -180,41 +178,54 @@ mod query {
         token: &TokenHash,
     ) -> PortResult<Option<Found>> {
         let Tables { families, tokens } = tables;
-        let row: Option<(Uuid, String, i64, i64, i64, i64, i64)> =
-            sqlx::query_as(AssertSqlSafe(formatdoc! {"
+        let row: Option<FoundRow> = sqlx::query_as(AssertSqlSafe(formatdoc! {"
             SELECT
               family.uid,
               family.subject,
               family.generation,
-              (extract(epoch FROM family.rotated_at) * 1000000)::int8,
-              (extract(epoch FROM family.idle_expires_at) * 1000000)::int8,
-              (extract(epoch FROM family.expires_at) * 1000000)::int8,
-              token.generation
+              (extract(epoch FROM family.rotated_at) * 1000000)::int8 AS rotated_at,
+              (extract(epoch FROM family.idle_expires_at) * 1000000)::int8 AS idle_expires_at,
+              (extract(epoch FROM family.expires_at) * 1000000)::int8 AS expires_at,
+              token.generation AS token_generation
             FROM {tokens} AS token
             JOIN {families} AS family ON family.uid = token.family_uid
             WHERE token.hash = $1
         "}))
-            .bind(token.as_bytes().as_slice())
-            .fetch_optional(e)
-            .await
-            .pg_context("failed to find a refresh token")?;
+        .bind(token.as_bytes().as_slice())
+        .fetch_optional(e)
+        .await
+        .pg_context("failed to find a refresh token")?;
 
-        let Some((uid, subject, generation, rotated_at, idle_expires_at, expires_at, token)) = row
-        else {
-            return Ok(None);
-        };
-        let family = Family {
-            uid: uid.into(),
-            subject: Subject::new(subject).map_err(kept_wrong)?,
-            generation: generation_of(generation)?,
-            rotated_at: timestamp(rotated_at)?,
-            idle_expires_at: timestamp(idle_expires_at)?,
-            expires_at: timestamp(expires_at)?,
-        };
-        Ok(Some(Found {
-            family,
-            generation: generation_of(token)?,
-        }))
+        row.map(FoundRow::found).transpose()
+    }
+
+    /// What [`find`] reads, each time in microseconds since the Unix epoch.
+    #[derive(sqlx::FromRow)]
+    struct FoundRow {
+        uid: Uuid,
+        subject: String,
+        generation: i64,
+        rotated_at: i64,
+        idle_expires_at: i64,
+        expires_at: i64,
+        token_generation: i64,
+    }
+
+    impl FoundRow {
+        fn found(self) -> PortResult<Found> {
+            let family = Family {
+                uid: self.uid.into(),
+                subject: Subject::new(self.subject).map_err(kept_wrong)?,
+                generation: generation_of(self.generation)?,
+                rotated_at: timestamp(self.rotated_at)?,
+                idle_expires_at: timestamp(self.idle_expires_at)?,
+                expires_at: timestamp(self.expires_at)?,
+            };
+            Ok(Found {
+                family,
+                generation: generation_of(self.token_generation)?,
+            })
+        }
     }
 
     /// Moves the family on from `rotation.from`, with its new token.
@@ -369,15 +380,6 @@ mod query {
         })
     }
 
-    /// Whether a write of `rows` rows wrote; a stale one writes none.
-    fn written_by(rows: u64) -> Written {
-        if rows == 0 {
-            Written::Stale
-        } else {
-            Written::Done
-        }
-    }
-
     /// The time from the Unix epoch to `at`, in the whole microseconds a `timestamptz` keeps.
     ///
     /// An interval, since Postgres multiplies one by a number only as a float, which counts
@@ -390,16 +392,6 @@ mod query {
         }
     }
 
-    /// The time `micros` microseconds after the Unix epoch.
-    fn timestamp(micros: i64) -> Result<Timestamp, Failure> {
-        Timestamp::from_microsecond(micros).map_err(kept_wrong)
-    }
-
-    /// A generation as the store keeps it.
-    fn generation_of(kept: i64) -> Result<u32, Failure> {
-        u32::try_from(kept).map_err(kept_wrong)
-    }
-
     /// The failure of a row that doesn't hold what the store writes.
     fn kept_wrong(error: impl Into<anyhow::Error>) -> Failure {
         Failure::new(
@@ -408,6 +400,25 @@ mod query {
                 .into()
                 .context("a sign-in's row holds what the store doesn't write"),
         )
+    }
+
+    /// A generation as the store keeps it.
+    fn generation_of(kept: i64) -> Result<u32, Failure> {
+        u32::try_from(kept).map_err(kept_wrong)
+    }
+
+    /// The time `micros` microseconds after the Unix epoch.
+    fn timestamp(micros: i64) -> Result<Timestamp, Failure> {
+        Timestamp::from_microsecond(micros).map_err(kept_wrong)
+    }
+
+    /// Whether a write of `rows` rows wrote; a stale one writes none.
+    fn written_by(rows: u64) -> Written {
+        if rows == 0 {
+            Written::Stale
+        } else {
+            Written::Done
+        }
     }
 }
 
@@ -427,8 +438,7 @@ mod tests {
         let postgres = TestPostgres::start(&app()).await;
         contract::run_all(async || isolated(&postgres).await.1).await;
 
-        // The store's own cases, on the server the contract ran on: how its locks order writes
-        // at once, and what it gives for a row it didn't write.
+        // The store's own cases, on the server the contract ran on.
 
         // The purge would lock the families by when they end, and the revoke by where they lie.
         revoke_subject_and_purge_at_once_on_a_big_table_both_delete(&postgres, [1, 3, 2, 4]).await;
@@ -437,6 +447,7 @@ mod tests {
         an_add_waits_for_a_rotation_of_its_family_and_is_stale(&postgres).await;
         a_purge_waits_for_a_rotation_of_an_ended_family_and_keeps_it(&postgres).await;
         a_row_the_store_didn_t_write_fails_as_other(&postgres).await;
+        create_with_a_token_kept_already_keeps_no_family(&postgres).await;
         purge_deletes_in_batches_every_sign_in_that_ended(&postgres).await;
         a_purge_goes_on_when_another_write_deletes_its_batch_first(&postgres).await;
         stores_in_two_schemas_keep_their_sign_ins_apart(&postgres).await;
@@ -458,39 +469,163 @@ mod tests {
         (postgres, store)
     }
 
-    async fn stores_in_two_schemas_keep_their_sign_ins_apart(postgres: &TestPostgres) {
-        let postgres = postgres.isolated().await;
-        let mut stores = Vec::new();
-        for schema in ["users", "admins"] {
-            let schema = Schema::new(schema).unwrap();
-            postgres.migrate_in(&schema, migrator()).await.unwrap();
-            stores.push(PostgresRefreshTokenStore::new(postgres.clone(), &schema));
+    /// On a table big enough that a purge goes by when each sign-in ends, while a subject's
+    /// revoke goes by where its rows lie, the two meet on families of the subject, which each
+    /// would lock in another order.
+    async fn revoke_subject_and_purge_at_once_on_a_big_table_both_delete(
+        postgres: &TestPostgres,
+        uids: [u128; 4],
+    ) {
+        let (postgres, store) = isolated(postgres).await;
+        let now = Timestamp::from_second(1_798_761_600).unwrap();
+        let ago = |hours: u64| now - Duration::from_secs(hours * 60 * 60);
+        let later = now + Duration::from_secs(60 * 60);
+        // Kept in this order. The purge finds them by when they end, so oldest, held, then old.
+        let [old, live, oldest, held] = uids.map(|uid| FamilyUid::from(Uuid::from_u128(uid)));
+        for (uid, subject, idle_expires_at) in [
+            (old, "user-7", ago(1)),
+            (live, "user-7", later),
+            (oldest, "user-7", ago(3)),
+            (held, "user-8", ago(2)),
+        ] {
+            let family = NewFamily {
+                uid,
+                subject: Subject::new(subject).unwrap(),
+                created_at: ago(10),
+                idle_expires_at,
+                expires_at: later,
+            };
+            store.create(&family, &token(uid)).await.unwrap();
         }
-        let [users, admins] = &stores[..] else {
-            unreachable!("two schemas make two stores")
+        sqlx::raw_sql(indoc::indoc! {"
+            INSERT INTO auth.uima_refresh_families
+            SELECT gen_random_uuid(), 'user-' || i % 2000, 0, '2100-01-01', '2100-01-01',
+              '2100-01-01'
+            FROM generate_series(1, 5000) AS i;
+            ANALYZE auth.uima_refresh_families;
+        "})
+        .execute(postgres.pool())
+        .await
+        .unwrap();
+
+        let mut holding = postgres.pool().begin().await.unwrap();
+        sqlx::query("DELETE FROM auth.uima_refresh_families WHERE uid = $1")
+            .bind(Uuid::from(held))
+            .execute(&mut *holding)
+            .await
+            .unwrap();
+        let purge = tokio::spawn({
+            let store = store.clone();
+            async move { store.purge(now).await }
+        });
+        waiting(&postgres, 1).await;
+        let revoke = tokio::spawn({
+            let store = store.clone();
+            async move { store.revoke_subject(&Subject::new("user-7").unwrap()).await }
+        });
+        waiting(&postgres, 2).await;
+        holding.commit().await.unwrap();
+
+        let purged = purge.await.unwrap();
+        let revoked = revoke.await.unwrap();
+
+        check!(purged.is_ok(), "{purged:?}");
+        check!(revoked.is_ok(), "{revoked:?}");
+        for uid in [old, live, oldest] {
+            check!(store.find(&token(uid)).await.unwrap() == None, "{uid}");
+        }
+    }
+
+    async fn an_add_waits_for_a_rotation_of_its_family_and_is_stale(postgres: &TestPostgres) {
+        let (postgres, store) = isolated(postgres).await;
+        let (uid, now) = created(&store).await;
+        let rotation = rotation(uid, now);
+        // A rotation that moved the family and hasn't committed yet.
+        let rotating = postgres.begin().await.unwrap();
+        let rotated = query::rotate(
+            &mut *rotating.conn().await.unwrap(),
+            &store.tables,
+            &rotation,
+        )
+        .await;
+        check!(rotated.unwrap() == Written::Done);
+        let again = token(FamilyUid::from(Uuid::from_u128(3)));
+
+        let add = tokio::spawn({
+            let store = store.clone();
+            async move { store.add(uid, 0, &again).await }
+        });
+        waiting(&postgres, 1).await;
+        rotating.commit().await.unwrap();
+
+        check!(add.await.unwrap().unwrap() == Written::Stale);
+        check!(store.find(&again).await.unwrap() == None);
+    }
+
+    async fn a_purge_waits_for_a_rotation_of_an_ended_family_and_keeps_it(postgres: &TestPostgres) {
+        let (postgres, store) = isolated(postgres).await;
+        let (uid, now) = created(&store).await;
+        let ended = now + Duration::from_secs(60);
+        // A rotation that moved the family's end past the purge's time and hasn't committed yet.
+        let rotation = Rotation {
+            idle_expires_at: ended + Duration::from_secs(60),
+            ..rotation(uid, now)
         };
-        let subject = Subject::new("user-7").unwrap();
+        let rotating = postgres.begin().await.unwrap();
+        let rotated = query::rotate(
+            &mut *rotating.conn().await.unwrap(),
+            &store.tables,
+            &rotation,
+        )
+        .await;
+        check!(rotated.unwrap() == Written::Done);
 
-        // The same sign-in in both, which one table would refuse.
-        let (uid, now) = created(users).await;
-        created(admins).await;
-        for store in [users, admins] {
-            let rotated = store.rotate(&rotation(uid, now)).await;
-            check!(rotated.unwrap() == Written::Done);
-            let again = token(FamilyUid::from(Uuid::from_u128(3)));
-            check!(store.add(uid, 1, &again).await.unwrap() == Written::Done);
+        let purge = tokio::spawn({
+            let store = store.clone();
+            async move { store.purge(ended).await }
+        });
+        waiting(&postgres, 1).await;
+        rotating.commit().await.unwrap();
+
+        check!(purge.await.unwrap().unwrap() == 0);
+        check!(let Ok(Some(_)) = store.find(&token(uid)).await);
+        check!(let Ok(Some(_)) = store.find(&rotation.token).await);
+    }
+
+    async fn a_row_the_store_didn_t_write_fails_as_other(postgres: &TestPostgres) {
+        let (postgres, store) = isolated(postgres).await;
+        let (uid, _) = created(&store).await;
+        for wrong in [
+            "UPDATE auth.uima_refresh_families SET subject = ''",
+            "UPDATE auth.uima_refresh_families SET subject = 'user-7', generation = 4294967296",
+            "UPDATE auth.uima_refresh_families SET generation = 0;
+             UPDATE auth.uima_refresh_tokens SET generation = -1",
+            "UPDATE auth.uima_refresh_tokens SET generation = 0;
+             UPDATE auth.uima_refresh_families SET rotated_at = '20000-01-01'",
+        ] {
+            sqlx::raw_sql(wrong).execute(postgres.pool()).await.unwrap();
+
+            let found = store.find(&token(uid)).await;
+
+            assert!(let Err(error) = found, "{wrong}");
+            check!(Failure::from(error).kind() == FailureKind::Other, "{wrong}");
         }
+    }
 
-        check!(users.revoke_subject(&subject).await.unwrap() == 1);
-        check!(let Ok(Some(_)) = admins.find(&token(uid)).await);
+    async fn create_with_a_token_kept_already_keeps_no_family(postgres: &TestPostgres) {
+        let (postgres, store) = isolated(postgres).await;
+        let (uid, now) = created(&store).await;
+        let family = NewFamily {
+            uid: FamilyUid::generate(),
+            subject: Subject::new("user-8").unwrap(),
+            created_at: now,
+            idle_expires_at: now + Duration::from_secs(60),
+            expires_at: now + Duration::from_secs(60),
+        };
 
-        created(users).await;
-        admins.revoke(uid).await.unwrap();
-        check!(let Ok(Some(_)) = users.find(&token(uid)).await);
+        check!(store.create(&family, &token(uid)).await.is_err());
 
-        created(admins).await;
-        check!(users.purge(now + Duration::from_secs(60)).await.unwrap() == 1);
-        check!(let Ok(Some(_)) = admins.find(&token(uid)).await);
+        check!(kept(&postgres).await == 1);
     }
 
     async fn purge_deletes_in_batches_every_sign_in_that_ended(postgres: &TestPostgres) {
@@ -567,30 +702,63 @@ mod tests {
         check!(kept(&postgres).await == 0);
     }
 
-    /// How many sign-ins the store in `postgres`'s `auth` keeps.
-    async fn kept(postgres: &PostgresClient) -> i64 {
-        sqlx::query_scalar("SELECT count(*) FROM auth.uima_refresh_families")
-            .fetch_one(postgres.pool())
-            .await
-            .unwrap()
+    async fn stores_in_two_schemas_keep_their_sign_ins_apart(postgres: &TestPostgres) {
+        let postgres = postgres.isolated().await;
+        let mut stores = Vec::new();
+        for schema in ["users", "admins"] {
+            let schema = Schema::new(schema).unwrap();
+            postgres.migrate_in(&schema, migrator()).await.unwrap();
+            stores.push(PostgresRefreshTokenStore::new(postgres.clone(), &schema));
+        }
+        let [users, admins] = &stores[..] else {
+            unreachable!("two schemas make two stores")
+        };
+        let subject = Subject::new("user-7").unwrap();
+
+        // The same sign-in in both, which one table would refuse.
+        let (uid, now) = created(users).await;
+        created(admins).await;
+        for store in [users, admins] {
+            let rotated = store.rotate(&rotation(uid, now)).await;
+            check!(rotated.unwrap() == Written::Done);
+            let again = token(FamilyUid::from(Uuid::from_u128(3)));
+            check!(store.add(uid, 1, &again).await.unwrap() == Written::Done);
+        }
+
+        check!(users.revoke_subject(&subject).await.unwrap() == 1);
+        check!(let Ok(Some(_)) = admins.find(&token(uid)).await);
+
+        created(users).await;
+        admins.revoke(uid).await.unwrap();
+        check!(let Ok(Some(_)) = users.find(&token(uid)).await);
+
+        created(admins).await;
+        check!(users.purge(now + Duration::from_secs(60)).await.unwrap() == 1);
+        check!(let Ok(Some(_)) = admins.find(&token(uid)).await);
     }
 
-    async fn a_row_the_store_didn_t_write_fails_as_other(postgres: &TestPostgres) {
-        let (postgres, store) = isolated(postgres).await;
-        let (uid, _) = created(&store).await;
-        for wrong in [
-            "UPDATE auth.uima_refresh_families SET subject = ''",
-            "UPDATE auth.uima_refresh_families SET subject = 'user-7', generation = 4294967296",
-            "UPDATE auth.uima_refresh_families SET generation = 0;
-             UPDATE auth.uima_refresh_tokens SET generation = -1",
-        ] {
-            sqlx::raw_sql(wrong).execute(postgres.pool()).await.unwrap();
+    /// The token of the family `uid`.
+    fn token(uid: FamilyUid) -> TokenHash {
+        let token = format!("{:064x}", Uuid::from(uid).as_u128());
+        TokenHash::of(&RefreshToken::new(token).unwrap())
+    }
 
-            let found = store.find(&token(uid)).await;
-
-            assert!(let Err(error) = found, "{wrong}");
-            check!(Failure::from(error).kind() == FailureKind::Other, "{wrong}");
+    /// Waits until `count` statements wait on a lock in `postgres`'s database.
+    async fn waiting(postgres: &PostgresClient, count: i64) {
+        for _ in 0..1000 {
+            let waiting: i64 = sqlx::query_scalar(indoc::indoc! {"
+                SELECT count(*) FROM pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock'
+            "})
+            .fetch_one(postgres.pool())
+            .await
+            .unwrap();
+            if waiting == count {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        panic!("{count} statements never waited on a lock");
     }
 
     /// A family kept in `store` at generation 0, and the time it was created at.
@@ -619,150 +787,11 @@ mod tests {
         }
     }
 
-    async fn an_add_waits_for_a_rotation_of_its_family_and_is_stale(postgres: &TestPostgres) {
-        let (postgres, store) = isolated(postgres).await;
-        let (uid, now) = created(&store).await;
-        let rotation = rotation(uid, now);
-        // A rotation that moved the family and hasn't committed yet.
-        let rotating = postgres.begin().await.unwrap();
-        let rotated = query::rotate(
-            &mut *rotating.conn().await.unwrap(),
-            &store.tables,
-            &rotation,
-        )
-        .await;
-        check!(rotated.unwrap() == Written::Done);
-        let again = token(FamilyUid::from(Uuid::from_u128(3)));
-
-        let add = tokio::spawn({
-            let store = store.clone();
-            async move { store.add(uid, 0, &again).await }
-        });
-        waiting(&postgres, 1).await;
-        rotating.commit().await.unwrap();
-
-        check!(add.await.unwrap().unwrap() == Written::Stale);
-        check!(store.find(&again).await.unwrap() == None);
-    }
-
-    async fn a_purge_waits_for_a_rotation_of_an_ended_family_and_keeps_it(postgres: &TestPostgres) {
-        let (postgres, store) = isolated(postgres).await;
-        let (uid, now) = created(&store).await;
-        let ended = now + Duration::from_secs(60);
-        // A rotation that moved the family past its end and hasn't committed yet.
-        let rotation = Rotation {
-            idle_expires_at: ended + Duration::from_secs(60),
-            ..rotation(uid, now)
-        };
-        let rotating = postgres.begin().await.unwrap();
-        let rotated = query::rotate(
-            &mut *rotating.conn().await.unwrap(),
-            &store.tables,
-            &rotation,
-        )
-        .await;
-        check!(rotated.unwrap() == Written::Done);
-
-        let purge = tokio::spawn({
-            let store = store.clone();
-            async move { store.purge(ended).await }
-        });
-        waiting(&postgres, 1).await;
-        rotating.commit().await.unwrap();
-
-        check!(purge.await.unwrap().unwrap() == 0);
-        check!(let Ok(Some(_)) = store.find(&token(uid)).await);
-        check!(let Ok(Some(_)) = store.find(&rotation.token).await);
-    }
-
-    /// On a table big enough that a purge goes by when each sign-in ends, while a subject's
-    /// revoke goes by where its rows lie, the two meet on families of the subject, which each
-    /// would lock in another order.
-    async fn revoke_subject_and_purge_at_once_on_a_big_table_both_delete(
-        postgres: &TestPostgres,
-        uids: [u128; 4],
-    ) {
-        let (postgres, store) = isolated(postgres).await;
-        let now = Timestamp::from_second(1_798_761_600).unwrap();
-        let ago = |hours: u64| now - Duration::from_secs(hours * 60 * 60);
-        let later = now + Duration::from_secs(60 * 60);
-        // Kept in this order; the purge finds them by when they end: oldest, held, then old.
-        let [old, live, oldest, held] = uids.map(|uid| FamilyUid::from(Uuid::from_u128(uid)));
-        for (uid, subject, idle_expires_at) in [
-            (old, "user-7", ago(1)),
-            (live, "user-7", later),
-            (oldest, "user-7", ago(3)),
-            (held, "user-8", ago(2)),
-        ] {
-            let family = NewFamily {
-                uid,
-                subject: Subject::new(subject).unwrap(),
-                created_at: ago(10),
-                idle_expires_at,
-                expires_at: later,
-            };
-            store.create(&family, &token(uid)).await.unwrap();
-        }
-        sqlx::raw_sql(indoc::indoc! {"
-            INSERT INTO auth.uima_refresh_families
-            SELECT gen_random_uuid(), 'user-' || i % 2000, 0, '2100-01-01', '2100-01-01',
-              '2100-01-01'
-            FROM generate_series(1, 5000) AS i;
-            ANALYZE auth.uima_refresh_families;
-        "})
-        .execute(postgres.pool())
-        .await
-        .unwrap();
-
-        let mut holding = postgres.pool().begin().await.unwrap();
-        sqlx::query("DELETE FROM auth.uima_refresh_families WHERE uid = $1")
-            .bind(Uuid::from(held))
-            .execute(&mut *holding)
-            .await
-            .unwrap();
-        let purge = tokio::spawn({
-            let store = store.clone();
-            async move { store.purge(now).await }
-        });
-        waiting(&postgres, 1).await;
-        let revoke = tokio::spawn({
-            let store = store.clone();
-            async move { store.revoke_subject(&Subject::new("user-7").unwrap()).await }
-        });
-        waiting(&postgres, 2).await;
-        holding.commit().await.unwrap();
-
-        let purged = purge.await.unwrap();
-        let revoked = revoke.await.unwrap();
-
-        check!(purged.is_ok(), "{purged:?}");
-        check!(revoked.is_ok(), "{revoked:?}");
-        for uid in [old, live, oldest] {
-            check!(store.find(&token(uid)).await.unwrap() == None, "{uid}");
-        }
-    }
-
-    /// The token of the family `uid`.
-    fn token(uid: FamilyUid) -> TokenHash {
-        let token = format!("{:064x}", Uuid::from(uid).as_u128());
-        TokenHash::of(&RefreshToken::new(token).unwrap())
-    }
-
-    /// Waits until `count` statements wait on a lock in `postgres`'s database.
-    async fn waiting(postgres: &PostgresClient, count: i64) {
-        for _ in 0..1000 {
-            let waiting: i64 = sqlx::query_scalar(indoc::indoc! {"
-                SELECT count(*) FROM pg_stat_activity
-                WHERE datname = current_database() AND wait_event_type = 'Lock'
-            "})
+    /// How many sign-ins the store in `postgres`'s `auth` keeps.
+    async fn kept(postgres: &PostgresClient) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM auth.uima_refresh_families")
             .fetch_one(postgres.pool())
             .await
-            .unwrap();
-            if waiting == count {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("{count} statements never waited on a lock");
+            .unwrap()
     }
 }

@@ -20,4 +20,4 @@ CREATE TABLE uima_refresh_tokens (
   generation BIGINT NOT NULL
 );
 
-CREATE INDEX uima_refresh_tokens_family ON uima_refresh_tokens (family_uid, generation);
+CREATE INDEX uima_refresh_tokens_family ON uima_refresh_tokens (family_uid);
