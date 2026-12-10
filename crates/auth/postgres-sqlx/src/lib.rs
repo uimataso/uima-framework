@@ -114,10 +114,10 @@ impl RefreshTokenStore for PostgresRefreshTokenStore {
         let mut purged = 0;
         loop {
             let batch = query::purge(self.postgres.pool(), &self.tables, now, PURGE_BATCH).await?;
-            if batch == 0 {
+            if batch.found == 0 {
                 return Ok(purged);
             }
-            purged += batch;
+            purged += batch.deleted;
         }
     }
 }
@@ -318,8 +318,15 @@ mod query {
         Ok(deleted.rows_affected())
     }
 
-    /// Deletes up to `limit` of the families that ended at or before `now`, with their tokens,
-    /// giving how many.
+    /// What [`purge`] did.
+    pub struct Purged {
+        /// How many families it found ended.
+        pub found: u64,
+        /// How many of them it deleted; another write may have deleted or rotated the rest since.
+        pub deleted: u64,
+    }
+
+    /// Deletes up to `limit` of the families that ended at or before `now`, with their tokens.
     ///
     /// Finds them by when they end, as the index has them, and locks them in the order of their
     /// uids, as [`revoke_subject`] does. Checks again when each ended, as a rotation may have moved
@@ -329,29 +336,37 @@ mod query {
         tables: &Tables,
         now: Timestamp,
         limit: u64,
-    ) -> PortResult<u64> {
+    ) -> PortResult<Purged> {
         let Tables { families, .. } = tables;
-        let deleted = sqlx::query(AssertSqlSafe(formatdoc! {"
-            DELETE FROM {families}
-            WHERE uid IN (
+        let (found, deleted): (i64, i64) = sqlx::query_as(AssertSqlSafe(formatdoc! {"
+            WITH found AS (
               SELECT uid FROM {families}
+              WHERE LEAST(idle_expires_at, expires_at) <= timestamptz 'epoch' + $1
+              ORDER BY LEAST(idle_expires_at, expires_at)
+              LIMIT $2
+            ),
+            deleted AS (
+              DELETE FROM {families}
               WHERE uid IN (
                 SELECT uid FROM {families}
-                WHERE LEAST(idle_expires_at, expires_at) <= timestamptz 'epoch' + $1
-                ORDER BY LEAST(idle_expires_at, expires_at)
-                LIMIT $2
+                WHERE uid IN (SELECT uid FROM found)
+                  AND LEAST(idle_expires_at, expires_at) <= timestamptz 'epoch' + $1
+                ORDER BY uid
+                FOR UPDATE
               )
-              AND LEAST(idle_expires_at, expires_at) <= timestamptz 'epoch' + $1
-              ORDER BY uid
-              FOR UPDATE
+              RETURNING uid
             )
+            SELECT (SELECT count(*) FROM found), (SELECT count(*) FROM deleted)
         "}))
         .bind(since_epoch(now))
         .bind(i64::try_from(limit).expect("a purge's batch fits in i64"))
-        .execute(e)
+        .fetch_one(e)
         .await
         .pg_context("failed to purge the sign-ins that ended")?;
-        Ok(deleted.rows_affected())
+        Ok(Purged {
+            found: found.unsigned_abs(),
+            deleted: deleted.unsigned_abs(),
+        })
     }
 
     /// Whether a write of `rows` rows wrote; a stale one writes none.
@@ -423,6 +438,7 @@ mod tests {
         a_purge_waits_for_a_rotation_of_an_ended_family_and_keeps_it(&postgres).await;
         a_row_the_store_didn_t_write_fails_as_other(&postgres).await;
         purge_deletes_in_batches_every_sign_in_that_ended(&postgres).await;
+        a_purge_goes_on_when_another_write_deletes_its_batch_first(&postgres).await;
         stores_in_two_schemas_keep_their_sign_ins_apart(&postgres).await;
     }
 
@@ -479,30 +495,84 @@ mod tests {
 
     async fn purge_deletes_in_batches_every_sign_in_that_ended(postgres: &TestPostgres) {
         let (postgres, store) = isolated(postgres).await;
+        let now = Timestamp::from_second(1_798_761_600).unwrap();
         let ended = 2 * PURGE_BATCH + 1;
+        // Before them in the table, sign-ins that haven't ended.
         sqlx::query(indoc::indoc! {"
             INSERT INTO auth.uima_refresh_families
-            SELECT gen_random_uuid(), 'user-' || i, 0, '2000-01-01', '2000-01-01', '2000-01-01'
-            FROM generate_series(1, $1) AS i
+            SELECT gen_random_uuid(), 'live', 0, '2100-01-01', '2100-01-01', '2100-01-01'
+            FROM generate_series(1, 20)
+        "})
+        .execute(postgres.pool())
+        .await
+        .unwrap();
+        sqlx::query(indoc::indoc! {"
+            INSERT INTO auth.uima_refresh_families
+            SELECT gen_random_uuid(), 'ended-' || i, 0, ends_at, ends_at, ends_at
+            FROM generate_series(1, $1) AS i,
+              LATERAL (SELECT timestamptz '2000-01-01' + i * interval '1 day') AS ended (ends_at)
         "})
         .bind(i64::try_from(ended).unwrap())
         .execute(postgres.pool())
         .await
         .unwrap();
 
-        check!(
-            store
-                .purge(Timestamp::from_second(1_798_761_600).unwrap())
-                .await
-                .unwrap()
-                == ended
-        );
-
-        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.uima_refresh_families")
-            .fetch_one(postgres.pool())
+        // The last to end is held, so the batch it is in fails, and those before it stay deleted.
+        let mut holding = postgres.pool().begin().await.unwrap();
+        sqlx::query("SELECT FROM auth.uima_refresh_families WHERE subject = $1 FOR UPDATE")
+            .bind(format!("ended-{ended}"))
+            .execute(&mut *holding)
             .await
             .unwrap();
-        check!(left == 0);
+        check!(store.purge(now).await.is_err());
+        check!(kept(&postgres).await == 20 + 1);
+
+        holding.rollback().await.unwrap();
+        check!(store.purge(now).await.unwrap() == 1);
+        check!(kept(&postgres).await == 20);
+    }
+
+    async fn a_purge_goes_on_when_another_write_deletes_its_batch_first(postgres: &TestPostgres) {
+        let (postgres, store) = isolated(postgres).await;
+        let now = Timestamp::from_second(1_798_761_600).unwrap();
+        let batch = i64::try_from(PURGE_BATCH).unwrap();
+        sqlx::query(indoc::indoc! {"
+            INSERT INTO auth.uima_refresh_families
+            SELECT gen_random_uuid(), CASE WHEN i <= $1 THEN 'user-7' ELSE 'user-8' END, 0,
+              ends_at, ends_at, ends_at
+            FROM generate_series(1, $1 + 1) AS i,
+              LATERAL (SELECT timestamptz '2000-01-01' + i * interval '1 day') AS ended (ends_at)
+        "})
+        .bind(batch)
+        .execute(postgres.pool())
+        .await
+        .unwrap();
+        let revoking = postgres.begin().await.unwrap();
+        let revoked = query::revoke_subject(
+            &mut *revoking.conn().await.unwrap(),
+            &store.tables,
+            &Subject::new("user-7").unwrap(),
+        )
+        .await;
+        check!(revoked.unwrap() == PURGE_BATCH);
+
+        let purge = tokio::spawn({
+            let store = store.clone();
+            async move { store.purge(now).await }
+        });
+        waiting(&postgres, 1).await;
+        revoking.commit().await.unwrap();
+
+        check!(purge.await.unwrap().unwrap() == 1);
+        check!(kept(&postgres).await == 0);
+    }
+
+    /// How many sign-ins the store in `postgres`'s `auth` keeps.
+    async fn kept(postgres: &PostgresClient) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM auth.uima_refresh_families")
+            .fetch_one(postgres.pool())
+            .await
+            .unwrap()
     }
 
     async fn a_row_the_store_didn_t_write_fails_as_other(postgres: &TestPostgres) {
