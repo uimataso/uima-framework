@@ -36,6 +36,7 @@ testcontainers = { version = "0.28", optional = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
+tempfile = "3"
 tokio = { workspace = true, features = [
   "io-util",
   "macros",
