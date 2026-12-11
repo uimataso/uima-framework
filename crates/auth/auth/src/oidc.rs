@@ -60,7 +60,8 @@ pub struct InvalidIdToken;
 /// A user as a provider knows them, whom `issuer` and `subject` together identify.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedUser {
-    /// Who issued the token, as its `iss`, or one form of it where the provider uses several.
+    /// Who issued the token, as its `iss`, in the same form for every token of one user where the
+    /// provider uses several.
     pub issuer: String,
     pub subject: OidcSubject,
     /// `None` unless the provider says that the user has verified it. It can change, so it doesn't
@@ -86,6 +87,7 @@ uima_core::text!(
 pub enum SignInProvider {
     Google,
     Apple,
-    /// Another, by the name the token has for it, such as `password`.
+    /// Another, by the name the token has for it, such as `password`, and never one that has a
+    /// variant of its own.
     Other(String),
 }
