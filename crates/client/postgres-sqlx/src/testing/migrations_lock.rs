@@ -14,8 +14,8 @@ const UPDATE: &str = "UPDATE_MIGRATIONS_LOCK";
 ///
 /// With the lock file committed:
 ///
-/// - A locked migration can't change or go away, since a database that ran it would then refuse to
-///   migrate. It keeps its name too, which the lock file has.
+/// - A locked migration can't change, go away or be renamed unless its line does too, which shows
+///   in review. A database that ran a migration refuses to migrate once it changes or goes away.
 /// - A new migration's number is above every locked one's, so every database runs them in the same
 ///   order.
 /// - Two branches that each add a migration conflict in git, so the later one to merge rebases
@@ -222,8 +222,8 @@ fn new_migrations(locked: &[Entry], mut files: BTreeMap<i64, Entry>) -> Result<V
         };
         problems.push(format!(
             "{} {problem}.\n{restore}\n\
-             Only if it was never on main, delete its line from {LOCK} instead and lock your \
-             migrations again.",
+             Only if it was never on main, delete its line and every line after it from {LOCK} \
+             instead, and lock your migrations again.",
             entry.name,
         ));
     }
@@ -419,6 +419,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_migration_never_on_main_can_be_locked_again() {
+        let project = Project::locked(TWO).await;
+        project.write("0001_users.sql", "CREATE TABLE users (id int);");
+        let problem = project.problem().await;
+        check!(
+            problem.contains("delete its line and every line after it"),
+            "{problem}"
+        );
+
+        project.write_lock("");
+        check!(check_dir(&project.dir(), true).await == Ok(()));
+        check!(check_dir(&project.dir(), false).await == Ok(()));
+    }
+
+    #[tokio::test]
     async fn a_name_can_have_a_space() {
         let project = Project::locked(&[("1_two words.sql", "")]).await;
 
@@ -490,6 +505,15 @@ mod tests {
             let problem = project.problem().await;
             check!(problem.contains("the numbers must go up"), "{problem}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_lock_file_that_cant_be_read_fails() {
+        let project = Project::locked(TWO).await;
+        fs::write(project.dir().join(LOCK), [0xff]).unwrap();
+
+        let problem = check_dir(&project.dir(), true).await.unwrap_err();
+        check!(problem.starts_with("failed to read "), "{problem}");
     }
 
     #[tokio::test]
