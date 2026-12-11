@@ -141,13 +141,6 @@ pub struct TaskJob<S, H> {
     shared: Arc<Shared<S, H>>,
 }
 
-/// What each of a [`TaskJob`]'s tasks runs with.
-struct Shared<S, H> {
-    store: S,
-    handler: H,
-    config: TaskConfig,
-}
-
 impl<S: TaskStore, H: TaskHandler> TaskJob<S, H> {
     /// A job running the tasks of `handler` from `store`, on `config`.
     pub fn new(store: S, handler: H, config: TaskConfig) -> Self {
@@ -196,9 +189,18 @@ impl<S: TaskStore, H: TaskHandler> Job for TaskJob<S, H> {
                 }
                 continue;
             }
-            // An error only once the runtime is shutting down, which aborts its tasks.
-            if running.join_next().await.is_none() {
-                break;
+            match running.join_next().await {
+                Some(Err(error)) if error.is_panic() => {
+                    let error = panic_error(error.into_panic());
+                    error!(
+                        task_kind = kind.as_str(),
+                        error = &*error,
+                        "settling a task panicked"
+                    );
+                }
+                // Cancelled, which happens only once the runtime is shutting down.
+                Some(_) => {}
+                None => break,
             }
         }
 
@@ -222,6 +224,13 @@ impl<S: TaskStore, H: TaskHandler> Job for TaskJob<S, H> {
     }
 }
 
+/// What each of a [`TaskJob`]'s tasks runs with.
+struct Shared<S, H> {
+    store: S,
+    handler: H,
+    config: TaskConfig,
+}
+
 impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
     /// Runs `task` and writes what came of it, or settles it without running when it can't run.
     async fn settle(self: Arc<Self>, task: ClaimedTask) {
@@ -235,11 +244,17 @@ impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
             self.write(&claim, Write::GiveUp).await;
             return;
         }
-        let task = match payload.read::<H::Task>() {
-            Ok(task) => task,
-            Err(unreadable) => {
+        // The task's `Deserialize` may panic too.
+        let read = std::panic::catch_unwind(AssertUnwindSafe(|| payload.read::<H::Task>()));
+        let task = match read {
+            Ok(Ok(task)) => task,
+            Ok(Err(unreadable)) => {
                 self.fail(claim, Failed::Unreadable(unreadable.into()))
                     .await;
+                return;
+            }
+            Err(panic) => {
+                self.fail(claim, Failed::Panicked(panic_error(panic))).await;
                 return;
             }
         };
@@ -293,7 +308,8 @@ impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
         self.write(&claim, Write::Retry(delay)).await;
     }
 
-    /// Makes `write` to the task of `claim` while its claim lasts, and logs it when it isn't made.
+    /// Makes `write` to the task of `claim` within the claim's margin, and logs it when it isn't
+    /// made.
     async fn write(&self, claim: &Claim, write: Write) {
         let store = &self.store;
         let (what, written) = match write {
@@ -371,7 +387,7 @@ enum Failed {
     Unreadable(anyhow::Error),
 }
 
-/// The wait a [`Failure`] in `error` asks for, if longer than none.
+/// The wait a [`Failure`] in `error` asks for, unless it is zero.
 fn asked_wait(error: &anyhow::Error) -> Option<Duration> {
     let asked = error.chain().find_map(|cause| {
         if let Some(failure) = cause.downcast_ref::<Failure>() {
