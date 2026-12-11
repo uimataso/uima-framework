@@ -55,8 +55,8 @@ impl IdTokenVerifier {
         token: &str,
         now: Timestamp,
     ) -> PortResult<Claims, InvalidIdToken> {
-        // The claims are checked before the signature that proves them, so a token that fails anyway
-        // doesn't fetch the keys.
+        // The claims are checked before the signature that proves them, so a token that fails
+        // anyway doesn't fetch the keys.
         let unverified = insecure_decode::<Claims>(token)
             .map_err(|_| refuse("isn't an ID token with the claims it needs"))?;
         if unverified.header.alg != Algorithm::RS256 {
