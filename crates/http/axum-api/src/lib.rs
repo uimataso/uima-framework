@@ -78,7 +78,11 @@ pub fn error_response(error: &(impl ApiError + fmt::Debug + ?Sized)) -> Response
     response
 }
 
-/// The `error_code` of an error response, in its extensions for a middleware to log.
+/// The `error_code` of a response [`error_response`] built, in its extensions for a middleware to
+/// log.
+///
+/// An error response built elsewhere has none, such as axum's own extractors' rejections and the
+/// 403 of `uima_http_axum`'s layers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ErrorCode(&'static str);
 
