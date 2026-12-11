@@ -258,7 +258,7 @@ struct Ran {
 }
 
 /// A panic as an error, with the message it was raised with when it has one.
-fn panic_error(panic: Box<dyn Any + Send>) -> anyhow::Error {
+pub(crate) fn panic_error(panic: Box<dyn Any + Send>) -> anyhow::Error {
     let message = panic
         .downcast::<String>()
         .map(|message| *message)

@@ -1,4 +1,5 @@
-//! Background work in a service, such as a job that runs on a schedule.
+//! Background work in a service, such as a job that runs on a schedule, or one that runs the
+//! tasks of a queue.
 //!
 //! # Examples
 //!
@@ -37,6 +38,8 @@
 mod job;
 mod locked;
 pub mod periodic;
+mod task;
 
 pub use job::{Job, JobMetrics, Measured};
 pub use locked::{Locked, LockedMetrics};
+pub use task::{TaskConfig, TaskHandler, TaskJob, TaskMetrics};
