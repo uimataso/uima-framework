@@ -79,8 +79,8 @@ impl IdTokenVerifier {
     /// Fails with the reason when `claims` aren't for this issuer and audience, at `now`, or are an
     /// anonymous user's.
     fn check(&self, claims: &Claims, now: Timestamp) -> Result<(), &'static str> {
-        let earliest = (now - Self::CLOCK_SKEW).as_second();
-        let latest = (now + Self::CLOCK_SKEW).as_second();
+        let earliest = now - Self::CLOCK_SKEW;
+        let latest = now + Self::CLOCK_SKEW;
         if claims.iss != self.issuer {
             Err("is from another issuer")
         } else if claims.aud != self.audience {
@@ -104,9 +104,12 @@ pub(crate) struct Claims {
     #[serde(deserialize_with = "subject")]
     pub(crate) sub: OidcSubject,
     aud: String,
-    exp: i64,
-    iat: i64,
-    auth_time: i64,
+    #[serde(with = "uima_time::jiff::fmt::serde::timestamp::second::required")]
+    exp: Timestamp,
+    #[serde(with = "uima_time::jiff::fmt::serde::timestamp::second::required")]
+    iat: Timestamp,
+    #[serde(with = "uima_time::jiff::fmt::serde::timestamp::second::required")]
+    auth_time: Timestamp,
     pub(crate) email: Option<String>,
     #[serde(default)]
     pub(crate) email_verified: bool,

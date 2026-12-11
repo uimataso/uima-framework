@@ -13,7 +13,7 @@ role = "impl"
 uima-auth = { workspace = true }
 uima-client-http-reqwest = { workspace = true }
 uima-core = { workspace = true }
-uima-time = { workspace = true }
+uima-time = { workspace = true, features = ["serde"] }
 
 # workspace dependencies
 anyhow = { workspace = true }
