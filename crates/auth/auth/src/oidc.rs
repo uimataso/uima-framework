@@ -60,9 +60,10 @@ pub struct InvalidIdToken;
 /// A user as a provider knows them, whom `issuer` and `subject` together identify.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedUser {
-    /// Who issued the token, as its `iss`, in the same form for every token of one user where the
-    /// provider uses several.
+    /// Who issued the token, in the same form for every token of one user where the provider uses
+    /// several.
     pub issuer: OidcIssuer,
+    /// Whom the provider issued the token to.
     pub subject: OidcSubject,
     /// `None` unless the provider says that the user has verified it. It can change, so it doesn't
     /// identify the user.
@@ -74,7 +75,7 @@ pub struct VerifiedUser {
 }
 
 uima_core::text!(
-    /// Who issued a token, as its `iss` has it, of 1 to 255 printable ASCII characters.
+    /// Who issued a token, its `iss` as the token has it, of 1 to 255 printable ASCII characters.
     pub OidcIssuer,
     len = 1..=255,
     chars = |c| c.is_ascii_graphic(),
@@ -82,8 +83,8 @@ uima_core::text!(
 );
 
 uima_core::text!(
-    /// The provider's id of a user, a token's `sub`, of 1 to 255 characters without a NUL and kept
-    /// with the whitespace around it.
+    /// Whom a provider issued a token to, its `sub` as the token has it, whitespace included, of 1
+    /// to 255 characters without a NUL.
     pub OidcSubject,
     len = 1..=255,
     chars = |c| c != '\0',
