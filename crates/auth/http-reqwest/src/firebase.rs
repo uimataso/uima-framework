@@ -14,7 +14,7 @@ use crate::id_token::IdTokenVerifier;
 /// fails with a [`Failure`](uima_core::Failure).
 ///
 /// It logs why it refuses a token at `DEBUG`, such as another issuer when the project id is
-/// another project's. It refuses the unsigned tokens of Firebase's emulator.
+/// another project's. It refuses anonymous users, and the unsigned tokens of Firebase's emulator.
 #[derive(Clone)]
 pub struct FirebaseOidcVerifier {
     id_tokens: IdTokenVerifier,

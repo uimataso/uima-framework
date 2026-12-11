@@ -76,7 +76,8 @@ impl IdTokenVerifier {
         Ok(verified.claims)
     }
 
-    /// Fails with the reason when `claims` aren't for this issuer and audience, at `now`.
+    /// Fails with the reason when `claims` aren't for this issuer and audience, at `now`, or are an
+    /// anonymous user's.
     fn check(&self, claims: &Claims, now: Timestamp) -> Result<(), &'static str> {
         let earliest = (now - Self::CLOCK_SKEW).as_second();
         let latest = (now + Self::CLOCK_SKEW).as_second();
@@ -88,6 +89,8 @@ impl IdTokenVerifier {
             Err("has expired")
         } else if claims.iat > latest || claims.auth_time > latest {
             Err("is from the future")
+        } else if claims.sign_in_provider() == Some("anonymous") {
+            Err("is an anonymous user's")
         } else {
             Ok(())
         }
@@ -109,6 +112,12 @@ pub(crate) struct Claims {
     pub(crate) email_verified: bool,
     pub(crate) name: Option<String>,
     pub(crate) firebase: Option<FirebaseClaim>,
+}
+
+impl Claims {
+    fn sign_in_provider(&self) -> Option<&str> {
+        self.firebase.as_ref()?.sign_in_provider.as_deref()
+    }
 }
 
 /// What Firebase adds.

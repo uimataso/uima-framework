@@ -52,6 +52,16 @@ async fn leaves_out_what_the_token_doesnt_say_or_the_user_hasnt_verified() {
 }
 
 #[tokio::test]
+async fn refuses_an_anonymous_user_without_fetching_the_keys() {
+    let issuer = TestIssuer::start().await;
+    let verifier = issuer.verifier();
+
+    let anonymous = with("firebase", json!({ "sign_in_provider": "anonymous" }));
+    check!(is_invalid(&verifier, &anonymous, at(0)).await);
+    check!(issuer.fetches() == 0);
+}
+
+#[tokio::test]
 async fn refuses_a_token_that_isnt_the_issuers_for_this_project() {
     let issuer = TestIssuer::start().await;
     let verifier = issuer.verifier();
