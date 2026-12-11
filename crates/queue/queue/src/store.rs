@@ -15,10 +15,12 @@ pub mod contract;
 /// A worker calls it to run the tasks a [`TaskQueue`](crate::TaskQueue) added. Times are by the
 /// store's clock, not the instance's.
 pub trait TaskStore: Send + Sync + 'static {
-    /// Takes up to `limit` due tasks of `kind`, those due longest first, counting an attempt on
-    /// each. No other claim takes them until `lease` ends, when they are due again.
+    /// Takes up to `limit` due tasks of `kind`, counting an attempt on each.
     ///
-    /// Gives them in no set order. A claim that fails or is cancelled may have taken them.
+    /// Takes those due longest first, and gives them in no set order. No other claim takes them
+    /// until `lease` ends, when they are due again.
+    ///
+    /// A claim that fails or is cancelled may still have taken them.
     fn claim(
         &self,
         kind: TaskKind,
