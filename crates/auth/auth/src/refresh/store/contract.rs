@@ -393,7 +393,7 @@ pub async fn purge_deletes_each_family_that_ended_with_its_tokens(
         unrotated(now + tick).await?,
     ];
 
-    check!(store.purge(now).await? == 4);
+    check!(purge_all(store, now).await? == 4);
 
     for token in ended.iter().flatten() {
         check!(store.find(token).await? == None);
@@ -490,6 +490,17 @@ pub async fn rotate_and_purge_at_once_leave_no_token(
         check!(store.find(&rotation.token).await? == None);
     }
     Ok(())
+}
+
+/// Purges `store` until none is left, and gives how many it deleted.
+async fn purge_all(store: &impl RefreshTokenStore, now: Timestamp) -> anyhow::Result<u64> {
+    let mut purged = 0;
+    loop {
+        match store.purge(now).await? {
+            0 => return Ok(purged),
+            batch => purged += batch,
+        }
+    }
 }
 
 /// A new family of `subject`, kept in `store`, and its first token.

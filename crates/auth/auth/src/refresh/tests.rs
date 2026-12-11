@@ -663,6 +663,7 @@ impl RefreshTokenStore for Paused {
     }
 
     async fn purge(&self, now: Timestamp) -> PortResult<u64> {
+        self.reach("purge").await;
         self.store.purge(now).await
     }
 }
@@ -759,6 +760,7 @@ async fn the_purge_job_deletes_the_sign_ins_that_ended_by_its_clock() {
     let _recording = metrics.start();
     let ended = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
     issuer.refresh(&ended.token, at(1)).await.unwrap();
+    issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
     let live = issuer.issue(&UserUid::generate(), at(2)).await.unwrap();
     let mut job = PurgeJob::on(
         "purge-user-sign-ins",
@@ -772,7 +774,7 @@ async fn the_purge_job_deletes_the_sign_ins_that_ended_by_its_clock() {
     let events = logs.events();
     check!(events.len() == 1);
     check!(events[0].level == tracing::Level::DEBUG);
-    check!(events[0].fields["purged"] == "1");
+    check!(events[0].fields["purged"] == "2");
     assert!(
         let Err(RefreshError::Invalid) = issuer.refresh(&ended.token, at(3700)).await,
         "a spent token of a purged sign-in is only invalid"
@@ -788,6 +790,37 @@ async fn the_purge_job_deletes_the_sign_ins_that_ended_by_its_clock() {
             .await
             .unwrap()
             .is_some()
+    );
+}
+
+#[tokio::test]
+async fn the_purge_job_stops_after_the_batch_it_is_cancelled_in() {
+    let store = Paused::default();
+    let issuer = RefreshTokenIssuer::<_, UserUid>::new(store.clone(), IDLE, MAX);
+    for _ in 0..3 {
+        issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+    }
+    let clock = SimulatedClock::new_at(at(3601));
+    let mut job = PurgeJob::on("purge-user-sign-ins", store.clone(), clock);
+    let cancel = CancelToken::new();
+
+    let (at_purge, go) = store.pause("purge");
+    let run = tokio::spawn({
+        let cancel = cancel.clone();
+        async move { job.run_once(&cancel).await }
+    });
+    soon(at_purge).await.unwrap();
+    cancel.cancel();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    check!(!run.is_finished(), "it waits for the batch");
+    go.send(()).unwrap();
+
+    check!(let Ok(()) = soon(run).await.unwrap());
+    check!(store.purge(at(3601)).await.unwrap() == 1, "the second");
+    check!(store.purge(at(3601)).await.unwrap() == 1, "the third");
+    check!(
+        store.purge(at(3601)).await.unwrap() == 0,
+        "the first is gone"
     );
 }
 
