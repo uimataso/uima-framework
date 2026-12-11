@@ -18,7 +18,10 @@ const CENTURY: Duration = Duration::from_secs(100 * 365 * 24 * 60 * 60);
 ///
 /// `samples` holds the JSON of a `T` from each release that changed it, so a change adds one and
 /// leaves the others as they are. Each must read as a `T`, which must be written with everything
-/// the sample had. The [crate's doc](crate#changing-a-task) says what this can't tell.
+/// the sample had.
+///
+/// It misses a value only the new release writes, such as a new enum variant or a null, and a new
+/// meaning, such as seconds for milliseconds.
 ///
 /// ```
 /// # use serde::{Deserialize, Serialize};
