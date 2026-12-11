@@ -195,6 +195,7 @@ async fn a_failed_claim_fails_the_run_once_its_tasks_end_unless_it_lost_to_anoth
         let (store, mut job, handled) = setup(config);
         store.add("wait").await;
         store.add("wait").await;
+        let logs = LogCapture::start();
 
         let cancel = CancelToken::new();
         let (ran, ()) = tokio::join!(job.run_once(&cancel), async {
@@ -207,6 +208,8 @@ async fn a_failed_claim_fails_the_run_once_its_tasks_end_unless_it_lost_to_anoth
             check!(format!("{error:#}") == "failed to claim tasks of kind note: store down");
         }
         check!(handled.texts() == ["wait"], "{kind:?}");
+        let lost = logs.has_message(Level::DEBUG, "claim lost to another");
+        check!(lost == !fails, "{kind:?}");
         check!(
             store.stats_now().await.pending == 1,
             "the task it ran is completed"
@@ -304,6 +307,33 @@ async fn a_run_on_a_busy_queue_ends_after_claiming_for_a_minute() {
     check!(handled.texts().len() == 12);
     let pending = metrics.gauge("task_queue_pending_tasks", &[("task_kind", "note")]);
     check!(pending == Some(8.0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_panic_reading_a_task_or_writing_it_is_logged() {
+    let store = Store::default();
+    store.tasks.enqueue(&Bomb).await.unwrap();
+    let mut job = TaskJob::new(store.clone(), Bombs, CONFIG);
+    let logs = LogCapture::start();
+
+    job.run_once(&CancelToken::new()).await.unwrap();
+
+    let failed = logged(&logs, Level::ERROR, "task failed");
+    assert!(let [failed] = &failed[..]);
+    check!(failed.fields["error"] == "bad bomb");
+    check!(store.tasks.stats(Bomb::KIND).await.unwrap().pending == 1);
+
+    let (store, mut job, _) = setup(CONFIG);
+    store.add("ok").await;
+    store.writes_panic.store(true, Ordering::SeqCst);
+    let logs = LogCapture::start();
+
+    job.run_once(&CancelToken::new()).await.unwrap();
+
+    let panicked = logged(&logs, Level::ERROR, "settling a task panicked");
+    assert!(let [panicked] = &panicked[..]);
+    check!(panicked.fields["error"] == "store broken");
+    check!(panicked.fields["task_kind"] == "note");
 }
 
 #[test]
@@ -423,6 +453,31 @@ impl Task for Secret {
     const KIND: TaskKind = Note::KIND;
 }
 
+/// A task whose reading panics.
+#[derive(Serialize)]
+struct Bomb;
+
+impl<'de> Deserialize<'de> for Bomb {
+    fn deserialize<D: serde::Deserializer<'de>>(_: D) -> Result<Self, D::Error> {
+        panic!("bad bomb");
+    }
+}
+
+impl Task for Bomb {
+    const KIND: TaskKind = TaskKind::from_static("bomb");
+}
+
+/// Never runs a [`Bomb`], which can't be read.
+struct Bombs;
+
+impl TaskHandler for Bombs {
+    type Task = Bomb;
+
+    async fn handle(&self, _: Bomb) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
 /// A note's text says what handling it does.
 struct Handler {
     handled: Handled,
@@ -509,6 +564,7 @@ struct Inner {
     claims_fail: Mutex<Option<FailureKind>>,
     writes_fail: AtomicBool,
     writes_take: Mutex<Duration>,
+    writes_panic: AtomicBool,
 }
 
 impl Inner {
@@ -526,6 +582,9 @@ impl Inner {
     async fn write(&self) -> PortResult<()> {
         let takes = *self.writes_take.lock().unwrap();
         tokio::time::sleep(takes).await;
+        if self.writes_panic.load(Ordering::SeqCst) {
+            panic!("store broken");
+        }
         match self.writes_fail.load(Ordering::SeqCst) {
             true => Err(down(FailureKind::Unavailable)),
             false => Ok(()),
