@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use futures_util::FutureExt as _;
 use tokio::task::JoinSet;
-use tracing::{error, warn};
+use tokio::time::Instant;
+use tracing::{debug, error, warn};
 use uima_cancel::CancelToken;
 use uima_core::{Failure, FailureKind, PortError, PortResult};
 use uima_metrics::{Gauge, metrics};
@@ -22,20 +23,24 @@ mod tests;
 
 /// How long past a run's timeout its claim lasts, for writing what came of it.
 const LEASE_MARGIN: Duration = Duration::from_secs(30);
-/// The delay before a task's second attempt, which doubles with each attempt after.
+/// How long a run claims tasks, so on a busy queue it still ends, with its metrics.
+const CLAIM_FOR: Duration = Duration::from_secs(60);
+/// The longest delay before a task's second attempt, which doubles with each attempt after.
 const FIRST_DELAY: Duration = Duration::from_secs(30);
-/// The longest a task waits for its next attempt, unless the error asks for longer.
+/// The longest delay before any attempt.
 const LONGEST_DELAY: Duration = Duration::from_secs(60 * 60);
 
-/// Runs the tasks of one kind, its [`Task`].
+/// Runs the tasks of one kind.
 pub trait TaskHandler: Send + Sync + 'static {
     type Task: Task;
 
     /// Runs `task`.
     ///
-    /// An error retries the task, after the wait a [`Failure`] in it asks for, as a
-    /// [`PortError`] or anywhere in its chain. A task can run again after it succeeded, so running
-    /// it twice must do no harm.
+    /// An error retries the task, after the wait a [`Failure`] in its chain asks for. `?` keeps
+    /// the wait of a port without a contract error. Turn another port's error into a [`Failure`]
+    /// with [`failure_context`](uima_core::FailureContext::failure_context) to keep it.
+    ///
+    /// A task can run again after it succeeded, so running it twice must do no harm.
     fn handle(&self, task: Self::Task) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
 
@@ -45,10 +50,15 @@ pub struct TaskConfig {
     /// How many times a task runs before it is given up.
     pub max_attempts: NonZeroU32,
     /// How long a run may take, after which it is dropped and counts as failed.
-    pub timeout: Duration,
-    /// How many tasks run at once on an instance.
+    pub timeout: TaskTimeout,
+    /// How many tasks the job runs at once.
     pub concurrency: NonZeroUsize,
 }
+
+uima_core::duration!(
+    /// How long a task's run may take, from a second to a day.
+    pub TaskTimeout, range = Duration::from_secs(1)..=Duration::from_secs(24 * 60 * 60)
+);
 
 /// The metrics of a [`TaskJob`]'s tasks, with their kind as their `task_kind` label, from the
 /// store at the end of each run.
@@ -72,13 +82,12 @@ pub struct TaskMetrics {
 ///
 /// ```
 /// use std::num::{NonZeroU32, NonZeroUsize};
-/// use std::time::Duration;
 ///
 /// use serde::{Deserialize, Serialize};
 /// use uima_queue::{Task, TaskKind, TaskStore};
 /// use uima_subsystem::Subsystem;
 /// use uima_worker::periodic::{Behavior, Config, FirstRun, Period, Runner};
-/// use uima_worker::{TaskConfig, TaskHandler, TaskJob};
+/// use uima_worker::{TaskConfig, TaskHandler, TaskJob, TaskTimeout};
 ///
 /// #[derive(Serialize, Deserialize)]
 /// struct DeleteFile {
@@ -102,7 +111,7 @@ pub struct TaskMetrics {
 /// fn delete_files(store: impl TaskStore) -> impl Subsystem {
 ///     let config = TaskConfig {
 ///         max_attempts: NonZeroU32::new(10).unwrap(),
-///         timeout: Duration::from_secs(60),
+///         timeout: TaskTimeout::from_secs(60),
 ///         concurrency: NonZeroUsize::new(4).unwrap(),
 ///     };
 ///     let every = Config {
@@ -113,33 +122,42 @@ pub struct TaskMetrics {
 /// }
 /// ```
 ///
-/// Each run claims tasks while it has room for them and runs them, each on its own tokio task,
-/// until none is due. A task that succeeds is completed. One that fails, times out or panics is
-/// retried, and given up with an error log after its last attempt. Its first retry is 15 to 30
-/// seconds later, the delay doubling with each attempt up to an hour, unless the error asks for
-/// another wait. A task that can't be read as its kind fails too, with an error log that leaves its
-/// payload out. One claimed past its last attempt, as when the instances running it keep stopping
-/// during its run, is given up without running.
+/// Each run claims the tasks that are due while it has room for them, for up to a minute, and
+/// ends when the tasks it claimed do. Each task runs on its own tokio task. One that succeeds is
+/// completed. One that fails, times out or panics is retried, and given up with an error log after
+/// its last attempt. Its first retry is 15 to 30 seconds later, the delay doubling with each
+/// attempt up to an hour, unless the error asks for another wait. A task that can't be read as its
+/// kind fails too, with an error log that leaves its payload out. One claimed past its last
+/// attempt, as when the instances running it keep stopping during its run, is given up without
+/// running.
 ///
-/// Once cancelled, it claims no more and ends when the tasks it runs do, at most
-/// [`TaskConfig::timeout`] later. A task whose run is dropped, as when the process stops, runs
-/// again once its claim ends, 30 seconds past its timeout.
+/// Once cancelled, it claims no more and ends when the tasks it runs do, at most 30 seconds past
+/// [`TaskConfig::timeout`]. A task whose run is dropped, as when the process stops, runs again
+/// once its claim ends, its timeout plus 30 seconds after it was claimed.
 ///
 /// A run fails when a claim does, after the tasks it runs end, unless the claim lost to another
 /// one, which the next run tries again.
 pub struct TaskJob<S, H> {
+    shared: Arc<Shared<S, H>>,
+}
+
+/// What each of a [`TaskJob`]'s tasks runs with.
+struct Shared<S, H> {
     store: S,
-    handler: Arc<H>,
+    handler: H,
     config: TaskConfig,
 }
 
 impl<S: TaskStore, H: TaskHandler> TaskJob<S, H> {
     /// A job running the tasks of `handler` from `store`, on `config`.
     pub fn new(store: S, handler: H, config: TaskConfig) -> Self {
-        Self {
+        let shared = Shared {
             store,
-            handler: Arc::new(handler),
+            handler,
             config,
+        };
+        Self {
+            shared: Arc::new(shared),
         }
     }
 }
@@ -151,21 +169,24 @@ impl<S: TaskStore, H: TaskHandler> Job for TaskJob<S, H> {
 
     async fn run_once(&mut self, cancel: &CancelToken) -> anyhow::Result<()> {
         let kind = H::Task::KIND;
-        let lease = self.config.timeout.saturating_add(LEASE_MARGIN);
+        let config = self.shared.config;
+        let lease = config.timeout.get() + LEASE_MARGIN;
+        let started = Instant::now();
         let mut running = JoinSet::new();
         let mut claiming = true;
         let mut claim_failed = None;
 
         loop {
-            let room = self.config.concurrency.get() - running.len();
-            if claiming && room > 0 && !cancel.is_cancelled() {
+            let room = config.concurrency.get() - running.len();
+            claiming &= !cancel.is_cancelled() && started.elapsed() < CLAIM_FOR;
+            if claiming && room > 0 {
                 let limit = u32::try_from(room).unwrap_or(u32::MAX);
-                match self.store.claim(kind, limit, lease).await {
+                match self.shared.store.claim(kind, limit, lease).await {
                     Ok(claimed) => {
-                        // Fewer than it had room for, so none is left due.
+                        // Fewer than it had room for, so none was left due.
                         claiming = claimed.len() == limit as usize;
                         for task in claimed {
-                            self.start(&mut running, task).await;
+                            running.spawn(Arc::clone(&self.shared).settle(task));
                         }
                     }
                     Err(error) => {
@@ -175,17 +196,23 @@ impl<S: TaskStore, H: TaskHandler> Job for TaskJob<S, H> {
                 }
                 continue;
             }
-            match running.join_next().await {
-                Some(Ok((claim, ran))) => self.finish(claim, ran).await,
-                // Its task was aborted, as the runtime is shutting down.
-                Some(Err(_)) => {}
-                None => break,
+            // An error only once the runtime is shutting down, which aborts its tasks.
+            if running.join_next().await.is_none() {
+                break;
             }
         }
 
-        self.record_stats().await;
+        self.shared.record_stats().await;
         match claim_failed {
-            Some(PortError::Failed(failure)) if failure.kind() == FailureKind::Conflict => Ok(()),
+            Some(PortError::Failed(failure)) if failure.kind() == FailureKind::Conflict => {
+                let error = anyhow::Error::from(failure);
+                debug!(
+                    task_kind = kind.as_str(),
+                    error = &*error,
+                    "claim lost to another, left to the next run"
+                );
+                Ok(())
+            }
             Some(error) => {
                 Err(anyhow::Error::from(error)
                     .context(format!("failed to claim tasks of kind {kind}")))
@@ -195,12 +222,9 @@ impl<S: TaskStore, H: TaskHandler> Job for TaskJob<S, H> {
     }
 }
 
-/// How a task's run ended: its result, `None` when it timed out, or its panic as an error.
-type Ran = Result<Option<anyhow::Result<()>>, anyhow::Error>;
-
-impl<S: TaskStore, H: TaskHandler> TaskJob<S, H> {
-    /// Starts running `task` in `running`, or settles it at once when it can't run.
-    async fn start(&self, running: &mut JoinSet<(Claim, Ran)>, task: ClaimedTask) {
+impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
+    /// Runs `task` and writes what came of it, or settles it without running when it can't run.
+    async fn settle(self: Arc<Self>, task: ClaimedTask) {
         let ClaimedTask { claim, payload } = task;
         if claim.attempt > self.config.max_attempts.get() {
             let (task_kind, task_id, attempt) = fields(H::Task::KIND, &claim);
@@ -208,8 +232,7 @@ impl<S: TaskStore, H: TaskHandler> TaskJob<S, H> {
                 task_kind,
                 task_id, attempt, "task given up, as its last attempt never ended"
             );
-            let given_up = self.store.give_up(&claim).await;
-            check_written(H::Task::KIND, &claim, "give up", given_up);
+            self.write(&claim, Write::GiveUp).await;
             return;
         }
         let task = match payload.read::<H::Task>() {
@@ -221,34 +244,22 @@ impl<S: TaskStore, H: TaskHandler> TaskJob<S, H> {
             }
         };
 
-        let handler = Arc::clone(&self.handler);
-        let timeout = self.config.timeout;
-        running.spawn(async move {
-            // Called inside the caught future, so a panic before `handle` gives its future is
-            // caught too.
-            let ran = AssertUnwindSafe(async {
-                tokio::time::timeout(timeout, handler.handle(task))
-                    .await
-                    .ok()
-            })
-            .catch_unwind()
-            .await
-            .map_err(panic_error);
-            (claim, ran)
-        });
-    }
-
-    /// Writes what came of the run of the task of `claim`.
-    async fn finish(&self, claim: Claim, ran: Ran) {
+        let timeout = self.config.timeout.get();
+        // Called inside the caught future, so a panic before `handle` gives its future is caught
+        // too.
+        let ran = AssertUnwindSafe(async {
+            tokio::time::timeout(timeout, self.handler.handle(task)).await
+        })
+        .catch_unwind()
+        .await;
         let failed = match ran {
-            Ok(Some(Ok(()))) => {
-                let completed = self.store.complete(&claim).await;
-                check_written(H::Task::KIND, &claim, "complete", completed);
+            Ok(Ok(Ok(()))) => {
+                self.write(&claim, Write::Complete).await;
                 return;
             }
-            Ok(Some(Err(error))) => Failed::Error(error),
-            Ok(None) => Failed::Error(anyhow::anyhow!("timed out after {:?}", self.config.timeout)),
-            Err(panic) => Failed::Panicked(panic),
+            Ok(Ok(Err(error))) => Failed::Error(error),
+            Ok(Err(_)) => Failed::Error(anyhow::anyhow!("timed out after {timeout:?}")),
+            Err(panic) => Failed::Panicked(panic_error(panic)),
         };
         self.fail(claim, failed).await;
     }
@@ -269,8 +280,7 @@ impl<S: TaskStore, H: TaskHandler> TaskJob<S, H> {
                 error = &*error,
                 "task given up after its last attempt"
             );
-            let given_up = self.store.give_up(&claim).await;
-            check_written(H::Task::KIND, &claim, "give up", given_up);
+            self.write(&claim, Write::GiveUp).await;
             return;
         }
 
@@ -280,8 +290,43 @@ impl<S: TaskStore, H: TaskHandler> TaskJob<S, H> {
         } else {
             warn!(task_kind, task_id, attempt, error = &*error, retry_in = ?delay, "task failed");
         }
-        let retried = self.store.retry(&claim, delay).await;
-        check_written(H::Task::KIND, &claim, "retry", retried);
+        self.write(&claim, Write::Retry(delay)).await;
+    }
+
+    /// Makes `write` to the task of `claim` while its claim lasts, and logs it when it isn't made.
+    async fn write(&self, claim: &Claim, write: Write) {
+        let store = &self.store;
+        let (what, written) = match write {
+            Write::Complete => ("complete", in_time(store.complete(claim)).await),
+            Write::Retry(delay) => ("retry", in_time(store.retry(claim, delay)).await),
+            Write::GiveUp => ("give up", in_time(store.give_up(claim)).await),
+        };
+        let (task_kind, task_id, attempt) = fields(H::Task::KIND, claim);
+        match written {
+            Some(Ok(Written::Done)) => {}
+            Some(Ok(Written::LostClaim)) => {
+                warn!(
+                    task_kind,
+                    task_id, attempt, "failed to {what} a task, as its claim was lost"
+                );
+            }
+            Some(Err(error)) => {
+                let error = anyhow::Error::from(error);
+                warn!(
+                    task_kind,
+                    task_id,
+                    attempt,
+                    error = &*error,
+                    "failed to {what} a task"
+                );
+            }
+            None => {
+                warn!(
+                    task_kind,
+                    task_id, attempt, "failed to {what} a task in time"
+                );
+            }
+        }
     }
 
     /// Sets the [`TaskMetrics`] from the store's stats.
@@ -307,6 +352,18 @@ impl<S: TaskStore, H: TaskHandler> TaskJob<S, H> {
     }
 }
 
+/// The log fields of the task of `claim`, of kind `kind`.
+fn fields(kind: TaskKind, claim: &Claim) -> (&'static str, i64, u32) {
+    (kind.as_str(), claim.id.get(), claim.attempt)
+}
+
+/// A write to a claimed task.
+enum Write {
+    Complete,
+    Retry(Duration),
+    GiveUp,
+}
+
 /// Why a task's run failed.
 enum Failed {
     Error(anyhow::Error),
@@ -314,38 +371,9 @@ enum Failed {
     Unreadable(anyhow::Error),
 }
 
-/// The log fields of the task of `claim`, of kind `kind`.
-fn fields(kind: TaskKind, claim: &Claim) -> (&'static str, i64, u32) {
-    (kind.as_str(), claim.id.get(), claim.attempt)
-}
-
-/// Logs a write to the task of `claim`, of kind `kind`, that wasn't made.
-fn check_written(kind: TaskKind, claim: &Claim, write: &str, written: PortResult<Written>) {
-    let (task_kind, task_id, attempt) = fields(kind, claim);
-    match written {
-        Ok(Written::Done) => {}
-        Ok(Written::LostClaim) => {
-            warn!(
-                task_kind,
-                task_id, attempt, "failed to {write} a task, as its claim was lost"
-            );
-        }
-        Err(error) => {
-            let error = anyhow::Error::from(error);
-            warn!(
-                task_kind,
-                task_id,
-                attempt,
-                error = &*error,
-                "failed to {write} a task"
-            );
-        }
-    }
-}
-
-/// The wait a [`Failure`] in `error` asks for, if any.
+/// The wait a [`Failure`] in `error` asks for, if longer than none.
 fn asked_wait(error: &anyhow::Error) -> Option<Duration> {
-    error.chain().find_map(|cause| {
+    let asked = error.chain().find_map(|cause| {
         if let Some(failure) = cause.downcast_ref::<Failure>() {
             return failure.retry_after();
         }
@@ -353,7 +381,9 @@ fn asked_wait(error: &anyhow::Error) -> Option<Duration> {
             Some(PortError::Failed(failure)) => failure.retry_after(),
             _ => None,
         }
-    })
+    });
+    // A wait of nothing would use up every attempt at once.
+    asked.filter(|asked| !asked.is_zero())
 }
 
 /// The delay before the attempt after `claim`'s, between half and all of [`FIRST_DELAY`]
@@ -377,4 +407,11 @@ fn spread(claim: &Claim) -> f64 {
     x ^= x >> 31;
     // The top 53 bits, as many as an `f64` holds exactly.
     (x >> 11) as f64 / (1_u64 << 53) as f64
+}
+
+/// `written`, unless it outlasts the claim's margin past the run.
+async fn in_time(
+    written: impl Future<Output = PortResult<Written>>,
+) -> Option<PortResult<Written>> {
+    tokio::time::timeout(LEASE_MARGIN, written).await.ok()
 }
