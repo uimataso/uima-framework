@@ -50,8 +50,6 @@ pub fn migrator() -> &'static Migrator {
 }
 
 /// A [`RefreshTokenStore`] on the tables that [`migrator`] makes in a schema.
-///
-/// A purge that fails keeps what it deleted before.
 #[derive(Debug, Clone)]
 pub struct PostgresRefreshTokenStore {
     postgres: PostgresClient,
@@ -59,7 +57,7 @@ pub struct PostgresRefreshTokenStore {
 }
 
 impl PostgresRefreshTokenStore {
-    /// How many sign-ins a purge deletes in each statement. Few, since a sign-in has any number of
+    /// How many sign-ins a purge deletes at most. Few, since a sign-in has any number of
     /// tokens, and the statement holds the sign-ins' rows until their tokens are deleted too.
     const PURGE_BATCH: u64 = 10;
 
@@ -113,14 +111,13 @@ impl RefreshTokenStore for PostgresRefreshTokenStore {
     }
 
     async fn purge(&self, now: Timestamp) -> PortResult<u64> {
-        let mut purged = 0;
         loop {
             let batch =
                 query::purge(self.postgres.pool(), &self.tables, now, Self::PURGE_BATCH).await?;
-            if batch.found == 0 {
-                return Ok(purged);
+            // Goes on when other writes took the whole batch first, as more may be left.
+            if batch.deleted > 0 || batch.found == 0 {
+                return Ok(batch.deleted);
             }
-            purged += batch.deleted;
         }
     }
 }
@@ -664,11 +661,14 @@ mod tests {
             .execute(&mut *holding)
             .await
             .unwrap();
+        check!(store.purge(now).await.unwrap() == PostgresRefreshTokenStore::PURGE_BATCH);
+        check!(store.purge(now).await.unwrap() == PostgresRefreshTokenStore::PURGE_BATCH);
         check!(store.purge(now).await.is_err());
         check!(kept(&postgres).await == 20 + 1);
 
         holding.rollback().await.unwrap();
         check!(store.purge(now).await.unwrap() == 1);
+        check!(store.purge(now).await.unwrap() == 0);
         check!(kept(&postgres).await == 20);
     }
 
@@ -703,8 +703,8 @@ mod tests {
         waiting(&postgres, 1).await;
         revoking.commit().await.unwrap();
 
-        check!(purge.await.unwrap().unwrap() == PostgresRefreshTokenStore::PURGE_BATCH + 1);
-        check!(kept(&postgres).await == 0);
+        check!(purge.await.unwrap().unwrap() == PostgresRefreshTokenStore::PURGE_BATCH);
+        check!(kept(&postgres).await == 1);
     }
 
     async fn stores_in_two_schemas_keep_their_sign_ins_apart(postgres: &TestPostgres) {

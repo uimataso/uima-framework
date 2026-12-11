@@ -55,9 +55,10 @@ pub trait RefreshTokenStore: Send + Sync + 'static {
     /// Gives how many it deleted.
     fn revoke_subject(&self, subject: &Subject) -> impl Future<Output = PortResult<u64>> + Send;
 
-    /// Deletes each family, with its tokens, that expired at or before `now`.
+    /// Deletes a batch of the families that expired at or before `now`, with their tokens, small
+    /// enough for a service that is stopping to wait for.
     ///
-    /// Gives how many it deleted.
+    /// Gives how many it deleted, 0 only once none is left.
     fn purge(&self, now: Timestamp) -> impl Future<Output = PortResult<u64>> + Send;
 }
 

@@ -111,8 +111,13 @@ impl RefreshTokenStore for MemoryRefreshTokenStore {
     }
 
     async fn purge(&self, now: Timestamp) -> PortResult<u64> {
-        Ok(self
-            .kept()
-            .delete(|family| family.idle_expires_at <= now || family.expires_at <= now))
+        // One at a time, as a caller must go on until none is left.
+        let mut kept = self.kept();
+        let ended = kept
+            .families
+            .values()
+            .find(|family| family.idle_expires_at <= now || family.expires_at <= now)
+            .map(|family| family.uid);
+        Ok(kept.delete(|family| Some(family.uid) == ended))
     }
 }
