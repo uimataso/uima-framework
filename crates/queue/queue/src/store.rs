@@ -20,7 +20,8 @@ pub trait TaskStore: Send + Sync + 'static {
     /// Takes those due longest first, and gives them in no set order. No other claim takes them
     /// until `lease` ends, when they are due again.
     ///
-    /// A claim that fails or is cancelled may still have taken them.
+    /// If this call fails or its future is dropped, the store may still have taken them, which
+    /// then wait for the lease to end.
     fn claim(
         &self,
         kind: TaskKind,
