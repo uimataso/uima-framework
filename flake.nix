@@ -44,8 +44,9 @@
           inherit self system;
           name = "uima-framework";
           root = ./.;
-          # `sqlx::migrate!` reads these at compile time.
+          # Read at compile time.
           extraSrc = [
+            ./crates/auth/http-reqwest/testdata
             ./crates/auth/postgres-sqlx/migrations
             ./crates/auth/postgres-sqlx/testdata
             ./crates/lock/postgres-sqlx/migrations
