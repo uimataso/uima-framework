@@ -313,7 +313,7 @@ mod query {
 #[cfg(test)]
 mod tests {
     use serde::{Deserialize, Serialize};
-    use uima_client_postgres_sqlx::testing::TestPostgres;
+    use uima_client_postgres_sqlx::testing::{TestPostgres, check_migrations_lock};
     use uima_core::{HasUnitOfWork as _, UnitOfWork as _};
     use uima_queue::contract;
     use uima_testing::check;
@@ -329,6 +329,11 @@ mod tests {
 
     impl Task for DeleteFile {
         const KIND: TaskKind = TaskKind::from_static("delete-file");
+    }
+
+    #[tokio::test]
+    async fn migrations_are_locked() {
+        check_migrations_lock(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations")).await;
     }
 
     #[tokio::test]
