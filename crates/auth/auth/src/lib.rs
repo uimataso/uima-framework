@@ -1,5 +1,5 @@
 //! Authenticates a service's users, with the access tokens it issues them, the refresh tokens they
-//! trade for new ones, and the passwords they sign in with.
+//! trade for new ones, and the passwords or OpenID Connect providers they sign in with.
 //!
 //! # Examples
 //!
@@ -33,8 +33,10 @@
 //!
 //! # Features
 //!
-//! - `testing`: adds `password::testing`, `refresh::testing` and `refresh::contract`.
+//! - `testing`: adds `oidc::testing`, `password::testing`, `refresh::testing` and
+//!   `refresh::contract`.
 
 pub mod jwt;
+pub mod oidc;
 pub mod password;
 pub mod refresh;
