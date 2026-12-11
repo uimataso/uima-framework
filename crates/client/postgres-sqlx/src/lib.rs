@@ -77,7 +77,7 @@ impl PostgresClient {
         let PostgresTarget { url, database } = target;
         let options = url
             .connect_options(database)
-            .with_context(|| format!("invalid postgres url {url}"))?;
+            .with_context(|| format!("failed to connect to database {database} on {url}"))?;
         let acquire_timeout = config.acquire_timeout.get();
 
         if !database_exists(target, &options, acquire_timeout).await? {
