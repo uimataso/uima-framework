@@ -1,5 +1,6 @@
 //! [`PostgresUrl`], a Postgres server's URL.
 
+use std::ffi::OsString;
 use std::fmt;
 use std::str::FromStr;
 
@@ -79,7 +80,8 @@ impl PostgresUrl {
     pub(crate) fn connect_options(
         &self,
         database: &DatabaseName,
-    ) -> Result<PgConnectOptions, sqlx::Error> {
+    ) -> anyhow::Result<PgConnectOptions> {
+        refuse_hostaddr(std::env::var_os("PGHOSTADDR"))?;
         let options = PgConnectOptions::from_url(self.with_database(database).expose())?;
         // sqlx keeps an IPv6 host's brackets, which no resolver takes.
         Ok(match self.0.host() {
@@ -105,6 +107,15 @@ impl PostgresUrl {
         url.set_path("");
         url.into()
     }
+}
+
+/// Fails unless `value`, `PGHOSTADDR`'s, is unset or empty.
+fn refuse_hostaddr(value: Option<OsString>) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        value.is_none_or(|value| value.is_empty()),
+        "PGHOSTADDR is set, which sqlx would connect to instead of the URL's host"
+    );
+    Ok(())
 }
 
 impl FromStr for PostgresUrl {
@@ -255,6 +266,18 @@ mod tests {
             .unwrap();
         check!(options.get_host() == "::1");
         check!(options.get_port() == 5432);
+    }
+
+    #[test]
+    fn refuses_a_hostaddr_that_overrides_the_url() {
+        check!(
+            refuse_hostaddr(Some("192.0.2.1".into()))
+                .unwrap_err()
+                .to_string()
+                == "PGHOSTADDR is set, which sqlx would connect to instead of the URL's host"
+        );
+        assert!(let Ok(()) = refuse_hostaddr(Some("".into())), "sqlx ignores an empty one");
+        assert!(let Ok(()) = refuse_hostaddr(None));
     }
 
     #[test]
