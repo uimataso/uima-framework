@@ -179,11 +179,16 @@ mod query {
 mod tests {
     use std::time::Duration;
 
-    use uima_client_postgres_sqlx::testing::TestPostgres;
+    use uima_client_postgres_sqlx::testing::{TestPostgres, check_migrations_lock};
     use uima_lock::contract;
     use uima_testing::{assert, check};
 
     use super::*;
+
+    #[tokio::test]
+    async fn migrations_are_locked() {
+        check_migrations_lock(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations")).await;
+    }
 
     #[tokio::test]
     async fn it_passes_the_contract() {

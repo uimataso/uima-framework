@@ -429,11 +429,16 @@ mod tests {
     use std::time::Duration;
 
     use uima_auth::refresh::{RefreshToken, contract};
-    use uima_client_postgres_sqlx::testing::TestPostgres;
+    use uima_client_postgres_sqlx::testing::{TestPostgres, check_migrations_lock};
     use uima_core::{HasUnitOfWork as _, UnitOfWork as _};
     use uima_testing::{assert, check};
 
     use super::*;
+
+    #[tokio::test]
+    async fn migrations_are_locked() {
+        check_migrations_lock(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations")).await;
+    }
 
     #[tokio::test]
     async fn it_passes_the_contract() {

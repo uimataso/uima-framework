@@ -46,5 +46,8 @@ tokio = { workspace = true, features = [
 uima-core = { workspace = true, features = ["testing"] }
 uima-testing = { workspace = true }
 
+# crate-local dependencies
+tempfile = "3"
+
 [lints]
 workspace = true

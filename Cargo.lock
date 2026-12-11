@@ -3968,6 +3968,7 @@ dependencies = [
  "anyhow",
  "proptest",
  "sqlx",
+ "tempfile",
  "testcontainers",
  "tokio",
  "tracing",

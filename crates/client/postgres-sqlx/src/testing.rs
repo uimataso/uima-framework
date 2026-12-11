@@ -17,6 +17,10 @@ use uima_core::Uuid;
 
 use crate::{DatabaseName, PostgresClient, PostgresConfig, PostgresTarget, PostgresUrl};
 
+mod migrations_lock;
+
+pub use migrations_lock::check_migrations_lock;
+
 /// The superuser's password, distinct so a test can check it isn't shown.
 pub(crate) const PASSWORD: &str = "pg-test-password";
 
