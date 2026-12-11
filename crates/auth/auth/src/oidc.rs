@@ -108,21 +108,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn subject_is_up_to_255_characters_kept_as_the_token_has_it() {
-        for subject in [" alice ".to_owned(), "é".repeat(255)] {
-            assert!(let Ok(parsed) = OidcSubject::new(subject.as_str()));
-            check!(parsed.as_str() == subject);
-        }
-        check!(OidcSubject::new("é".repeat(256)).is_err());
-    }
-
-    #[test]
-    fn issuer_is_a_url_as_the_token_has_it() {
-        for issuer in ["https://accounts.google.com", "accounts.google.com"] {
+    fn issuer_is_up_to_255_printable_ascii_characters_kept_as_the_token_has_it() {
+        let longest = format!("https://{}", "a".repeat(247));
+        for issuer in [
+            "https://accounts.google.com",
+            "accounts.google.com",
+            &longest,
+        ] {
             assert!(let Ok(parsed) = OidcIssuer::new(issuer));
             check!(parsed.as_str() == issuer);
         }
-        let too_long = format!("https://{}", "a".repeat(248));
+        let too_long = format!("{longest}a");
         for invalid in [
             "",
             " https://a",
@@ -133,5 +129,14 @@ mod tests {
         ] {
             check!(OidcIssuer::new(invalid).is_err(), "{invalid:?}");
         }
+    }
+
+    #[test]
+    fn subject_is_up_to_255_characters_kept_as_the_token_has_it() {
+        for subject in [" alice ".to_owned(), "é".repeat(255)] {
+            assert!(let Ok(parsed) = OidcSubject::new(subject.as_str()));
+            check!(parsed.as_str() == subject);
+        }
+        check!(OidcSubject::new("é".repeat(256)).is_err());
     }
 }
