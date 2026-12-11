@@ -61,17 +61,31 @@ use uima_http_axum::LoggedError;
 pub use extract::{ApiJson, ApiPath, ApiQuery, ApiRejection};
 pub use uima_http_axum_api_macro::IntoResponse;
 
-/// The response to `error`: its status and its [`ErrorResponse`]. A 5xx response also carries
-/// the error's `{:?}` as a [`LoggedError`], for `uima_http_axum::Trace` to log.
+/// The response to `error`: its status and its [`ErrorResponse`], with its [`ErrorCode`]. A 5xx
+/// response also carries the error's `{:?}` as a [`LoggedError`], for `uima_http_axum::Trace` to
+/// log.
 ///
 /// [`IntoResponse`](macro@IntoResponse) derives an `IntoResponse` that calls it.
 pub fn error_response(error: &(impl ApiError + fmt::Debug + ?Sized)) -> Response {
     let status = error.status();
     let mut response = (status, axum::Json(ErrorResponse::new(error))).into_response();
+    response
+        .extensions_mut()
+        .insert(ErrorCode(error.error_code()));
     if status.is_server_error() {
         response.extensions_mut().insert(LoggedError::new(error));
     }
     response
+}
+
+/// The `error_code` of an error response, in its extensions for a middleware to log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ErrorCode(&'static str);
+
+impl ErrorCode {
+    pub fn as_str(&self) -> &'static str {
+        self.0
+    }
 }
 
 /// `router` with a path it has no route for answering `not-found`, and a method its path doesn't
