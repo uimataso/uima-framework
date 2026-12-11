@@ -100,7 +100,7 @@ impl IdTokenVerifier {
 /// What an ID token says, where a claim that is neither an `Option` nor defaulted must be there.
 #[derive(Deserialize)]
 pub(crate) struct Claims {
-    pub(crate) iss: String,
+    iss: String,
     #[serde(deserialize_with = "subject")]
     pub(crate) sub: OidcSubject,
     aud: String,

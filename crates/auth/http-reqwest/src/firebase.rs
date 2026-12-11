@@ -1,6 +1,6 @@
 //! [`FirebaseOidcVerifier`], for users who signed in with Firebase.
 
-use uima_auth::oidc::{InvalidIdToken, OidcVerifier, SignInProvider, VerifiedUser};
+use uima_auth::oidc::{InvalidIdToken, OidcIssuer, OidcVerifier, SignInProvider, VerifiedUser};
 use uima_client_http_reqwest::HttpClient;
 use uima_core::PortResult;
 use uima_time::jiff::Timestamp;
@@ -18,6 +18,7 @@ use crate::id_token::IdTokenVerifier;
 #[derive(Clone)]
 pub struct FirebaseOidcVerifier {
     id_tokens: IdTokenVerifier,
+    issuer: OidcIssuer,
 }
 
 impl FirebaseOidcVerifier {
@@ -35,9 +36,16 @@ impl FirebaseOidcVerifier {
         project: &FirebaseProjectId,
         keys_url: impl Into<String>,
     ) -> Self {
-        let issuer = format!("https://securetoken.google.com/{project}");
+        let issuer = OidcIssuer::new(format!("https://securetoken.google.com/{project}"))
+            .expect("a project id makes a valid issuer");
         Self {
-            id_tokens: IdTokenVerifier::new(http, issuer, project.to_string(), keys_url.into()),
+            id_tokens: IdTokenVerifier::new(
+                http,
+                issuer.to_string(),
+                project.to_string(),
+                keys_url.into(),
+            ),
+            issuer,
         }
     }
 }
@@ -50,7 +58,7 @@ impl OidcVerifier for FirebaseOidcVerifier {
     ) -> PortResult<VerifiedUser, InvalidIdToken> {
         let claims = self.id_tokens.verify(token, now).await?;
         Ok(VerifiedUser {
-            issuer: claims.iss,
+            issuer: self.issuer.clone(),
             subject: claims.sub,
             email: claims.email.filter(|_| claims.email_verified),
             name: claims.name,

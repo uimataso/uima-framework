@@ -17,7 +17,7 @@ async fn gives_the_user_a_token_was_issued_to() {
     let verifier = TestIssuer::start().await.verifier();
 
     assert!(let Ok(user) = verifier.verify(&token(&claims()), at(0)).await);
-    check!(user.issuer == format!("https://securetoken.google.com/{PROJECT}"));
+    check!(user.issuer.as_str() == format!("https://securetoken.google.com/{PROJECT}"));
     check!(user.subject.as_str() == "amy");
     check!(user.email.as_deref() == Some("amy@example.com"));
     check!(user.name.as_deref() == Some("Amy"));
