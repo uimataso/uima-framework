@@ -14,6 +14,8 @@ use super::RefreshTokenStore;
 /// A token of a deleted sign-in is as invalid as one of an expired sign-in, but trading it in no
 /// longer revokes anything or counts as a reuse.
 ///
+/// A cancelled run ends after the batch in progress, and the next run deletes the rest.
+///
 /// Its name is the service's, as [`Job::name`] asks each job of a service to have its own, such as
 /// one for the users' sign-ins and one for the admins'.
 #[derive(Debug)]
@@ -51,7 +53,7 @@ impl<S: RefreshTokenStore, C: Clock> Job for PurgeJob<S, C> {
                 batch => purged += batch,
             }
         }
-        debug!(purged, "purged the sign-ins that ended");
+        debug!(purged, "purged sign-ins that ended");
         Ok(())
     }
 }
