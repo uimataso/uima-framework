@@ -62,7 +62,7 @@ pub struct InvalidIdToken;
 pub struct VerifiedUser {
     /// Who issued the token, as its `iss`, in the same form for every token of one user where the
     /// provider uses several.
-    pub issuer: String,
+    pub issuer: OidcIssuer,
     pub subject: OidcSubject,
     /// `None` unless the provider says that the user has verified it. It can change, so it doesn't
     /// identify the user.
@@ -72,6 +72,14 @@ pub struct VerifiedUser {
     /// What the user signed in with this time, or `None` when the verifier can't tell.
     pub provider: Option<SignInProvider>,
 }
+
+uima_core::text!(
+    /// Who issued a token, as its `iss` has it, of 1 to 255 printable ASCII characters.
+    pub OidcIssuer,
+    len = 1..=255,
+    chars = |c| c.is_ascii_graphic(),
+    trim = false,
+);
 
 uima_core::text!(
     /// The provider's id of a user, a token's `sub`, of 1 to 255 characters without a NUL and kept
@@ -90,4 +98,30 @@ pub enum SignInProvider {
     /// Another, by the name the token has for it, such as `password`, and never one that has a
     /// variant of its own.
     Other(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use uima_testing::{assert, check};
+
+    use super::*;
+
+    #[test]
+    fn issuer_is_a_url_as_the_token_has_it() {
+        for issuer in ["https://accounts.google.com", "accounts.google.com"] {
+            assert!(let Ok(parsed) = OidcIssuer::new(issuer));
+            check!(parsed.as_str() == issuer);
+        }
+        let too_long = format!("https://{}", "a".repeat(248));
+        for invalid in [
+            "",
+            " https://a",
+            "https://a b",
+            "https://ä",
+            "https://a\0",
+            &too_long,
+        ] {
+            check!(OidcIssuer::new(invalid).is_err(), "{invalid:?}");
+        }
+    }
 }

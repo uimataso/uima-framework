@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use uima_core::{PortError, PortResult};
 use uima_time::jiff::Timestamp;
 
-use super::{InvalidIdToken, OidcSubject, OidcVerifier, VerifiedUser};
+use super::{InvalidIdToken, OidcIssuer, OidcSubject, OidcVerifier, VerifiedUser};
 
 /// An [`OidcVerifier`] that takes any token as the subject of a user, so `alice` signs alice in.
 /// Never use it outside tests.
@@ -47,7 +47,7 @@ impl OidcVerifier for FakeOidcVerifier {
         let user = match self.tokens.get(token) {
             Some(user) => user.clone(),
             None => OidcSubject::new(token).ok().map(|subject| VerifiedUser {
-                issuer: Self::ISSUER.to_owned(),
+                issuer: OidcIssuer::new(Self::ISSUER).expect("ISSUER is a valid issuer"),
                 subject,
                 email: None,
                 name: None,
@@ -68,7 +68,7 @@ mod tests {
     #[tokio::test]
     async fn the_fake_takes_a_token_as_the_subject_unless_told_otherwise() {
         let amy = VerifiedUser {
-            issuer: "https://securetoken.google.com/demo".to_owned(),
+            issuer: OidcIssuer::new("https://securetoken.google.com/demo").unwrap(),
             subject: OidcSubject::new("x1Vb3QxZ").unwrap(),
             email: Some("amy@example.com".to_owned()),
             name: Some("Amy".to_owned()),
@@ -80,7 +80,7 @@ mod tests {
         let verify = async |token| verifier.verify(token, Timestamp::UNIX_EPOCH).await;
 
         assert!(let Ok(alice) = verify("alice").await);
-        check!(alice.issuer == FakeOidcVerifier::ISSUER);
+        check!(alice.issuer.as_str() == FakeOidcVerifier::ISSUER);
         check!(alice.subject.as_str() == "alice");
         check!((alice.email, alice.name, alice.provider) == (None, None, None));
 
