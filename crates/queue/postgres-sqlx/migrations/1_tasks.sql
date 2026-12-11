@@ -1,6 +1,7 @@
 CREATE TABLE uima_tasks (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  kind TEXT NOT NULL,
+  -- `TaskKind`'s rule, so a trigger can't add a task no worker can claim.
+  kind TEXT NOT NULL CHECK (kind ~ '^[a-z0-9.-]{1,63}$'),
   -- JSON, not JSONB, which can't hold the `\u0000` a string may.
   payload JSON NOT NULL,
   -- How many times it was claimed.

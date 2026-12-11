@@ -347,6 +347,7 @@ mod tests {
         a_trigger_adds_a_task_in_its_transaction(&postgres).await;
         claims_skip_a_task_another_is_taking(&postgres).await;
         a_trigger_s_task_is_kept_from_a_temporary_table(&postgres).await;
+        a_trigger_s_task_of_an_invalid_kind_fails(&postgres).await;
         stores_in_two_schemas_keep_their_tasks_apart(&postgres).await;
     }
 
@@ -426,14 +427,7 @@ mod tests {
         store.enqueue(&file("free")).await.unwrap();
 
         let mut tx = postgres.pool().begin().await.unwrap();
-        let taken = query::claim(
-            &mut *tx,
-            r#""queue"."uima_tasks""#,
-            DeleteFile::KIND,
-            1,
-            LEASE,
-        )
-        .await;
+        let taken = query::claim(&mut *tx, &store.table, DeleteFile::KIND, 1, LEASE).await;
         check!(taken.unwrap().len() == 1);
 
         check!(claim(&store).await == [file("free")]);
@@ -453,6 +447,27 @@ mod tests {
         .unwrap();
 
         check!(claim(&store).await == [file("a")]);
+    }
+
+    /// As no [`TaskKind`] could claim it.
+    async fn a_trigger_s_task_of_an_invalid_kind_fails(postgres: &TestPostgres) {
+        let (postgres, store) = isolated(postgres).await;
+
+        for kind in ["Delete_File", "", &"a".repeat(TaskKind::MAX_LEN + 1)] {
+            let added = sqlx::query("SELECT queue.uima_enqueue_task($1, '{}')")
+                .bind(kind)
+                .execute(postgres.pool())
+                .await;
+            check!(added.is_err(), "{kind:?}");
+        }
+        let longest = "a".repeat(TaskKind::MAX_LEN);
+        sqlx::query("SELECT queue.uima_enqueue_task($1, '{}')")
+            .bind(&longest)
+            .execute(postgres.pool())
+            .await
+            .unwrap();
+
+        check!(store.stats(DeleteFile::KIND).await.unwrap().pending == 0);
     }
 
     async fn stores_in_two_schemas_keep_their_tasks_apart(postgres: &TestPostgres) {
