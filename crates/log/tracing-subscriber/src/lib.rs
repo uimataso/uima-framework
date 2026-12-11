@@ -46,10 +46,12 @@ use std::backtrace::{Backtrace, BacktraceStatus};
 use std::io::IsTerminal as _;
 use std::panic::PanicHookInfo;
 
-use tracing::Subscriber;
+use tracing::{Event, Subscriber};
 use tracing_subscriber::filter::ParseError;
-use tracing_subscriber::fmt::MakeWriter;
+use tracing_subscriber::fmt::format::Writer;
+use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields, MakeWriter};
 use tracing_subscriber::layer::SubscriberExt as _;
+use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::util::SubscriberInitExt as _;
 use tracing_subscriber::{EnvFilter, Layer, Registry};
 
@@ -72,6 +74,7 @@ pub fn init(default_filter: impl Into<String>) {
 pub struct Builder {
     default_filter: String,
     layers: Vec<BoxedLayer>,
+    one_line: bool,
 }
 
 impl Builder {
@@ -79,7 +82,26 @@ impl Builder {
         Self {
             default_filter: default_filter.into(),
             layers: Vec::new(),
+            one_line: false,
         }
+    }
+
+    /// Whether to print each event on stdout as one line, with every newline in it as `\n`. Off by
+    /// default.
+    ///
+    /// For a log collector that reads line by line, which takes each line of a panic's message or
+    /// an error's `Debug` as an event of its own.
+    ///
+    /// ```no_run
+    /// use std::io::IsTerminal as _;
+    ///
+    /// uima_log_tracing_subscriber::Builder::new("info")
+    ///     .one_line(!std::io::stdout().is_terminal())
+    ///     .init();
+    /// ```
+    pub fn one_line(mut self, one_line: bool) -> Self {
+        self.one_line = one_line;
+        self
     }
 
     /// Adds a layer next to the stdout one, behind the same filter.
@@ -102,7 +124,11 @@ impl Builder {
         let ansi = ColorChoice::from_env(|name| std::env::var(name).ok())
             .use_color(std::io::stdout().is_terminal());
 
-        subscriber(filter, self.layers, std::io::stdout, ansi).init();
+        let options = FormatOptions {
+            ansi,
+            one_line: self.one_line,
+        };
+        subscriber(filter, self.layers, std::io::stdout, options).init();
         std::panic::set_hook(Box::new(|info| log_panic(info, &Backtrace::capture())));
 
         // Only now is there a subscriber to report it to.
@@ -120,15 +146,20 @@ fn subscriber<W>(
     filter: EnvFilter,
     layers: Vec<BoxedLayer>,
     writer: W,
-    ansi: bool,
+    options: FormatOptions,
 ) -> impl Subscriber + Send + Sync + 'static
 where
     W: for<'w> MakeWriter<'w> + Send + Sync + 'static,
 {
     let fmt_layer = tracing_subscriber::fmt::layer()
         .with_line_number(true)
-        .with_ansi(ansi)
-        .with_writer(writer);
+        .with_ansi(options.ansi)
+        .with_writer(writer)
+        .map_event_format(|format| EventFormat {
+            // `EventFormat` can't pass on whether to color through the `Writer` it makes.
+            format: format.with_ansi(options.ansi),
+            one_line: options.one_line,
+        });
 
     // Last, so it wins over any directive for `panic`, as a panic is never noise.
     let filter = filter.add_directive("panic=error".parse().expect("a valid directive"));
@@ -139,6 +170,43 @@ where
         .with((!layers.is_empty()).then_some(layers))
         .with(fmt_layer)
         .with(filter)
+}
+
+/// How [`subscriber`] prints each event.
+#[derive(Debug, Clone, Copy, Default)]
+struct FormatOptions {
+    ansi: bool,
+    one_line: bool,
+}
+
+/// `format`, with each event on one line when `one_line`.
+struct EventFormat<F> {
+    format: F,
+    one_line: bool,
+}
+
+impl<S, N, F> FormatEvent<S, N> for EventFormat<F>
+where
+    S: Subscriber + for<'a> LookupSpan<'a>,
+    N: for<'a> FormatFields<'a> + 'static,
+    F: FormatEvent<S, N>,
+{
+    fn format_event(
+        &self,
+        ctx: &FmtContext<'_, S, N>,
+        mut writer: Writer<'_>,
+        event: &Event<'_>,
+    ) -> std::fmt::Result {
+        if !self.one_line {
+            return self.format.format_event(ctx, writer, event);
+        }
+
+        let mut text = String::new();
+        self.format
+            .format_event(ctx, Writer::new(&mut text), event)?;
+        let text = text.strip_suffix('\n').unwrap_or(&text);
+        writeln!(writer, "{}", text.replace('\n', r"\n"))
+    }
 }
 
 /// Logs a panic as one error event, with `backtrace` when it was captured.
@@ -212,7 +280,7 @@ mod tests {
     use std::io::Write;
     use std::sync::{Arc, Mutex};
 
-    use uima_testing::check;
+    use uima_testing::{assert, check};
 
     use super::*;
 
@@ -244,7 +312,7 @@ mod tests {
             EnvFilter::new(filter),
             Vec::new(),
             move || writer.clone(),
-            false,
+            FormatOptions::default(),
         );
         tracing::subscriber::with_default(subscriber, || {
             check!(std::panic::catch_unwind(panicking).is_err());
@@ -397,7 +465,7 @@ mod tests {
             EnvFilter::new("info"),
             Vec::new(),
             move || writer.clone(),
-            false,
+            FormatOptions::default(),
         ));
 
         check!(stdout.text().contains("shown"));
@@ -417,7 +485,7 @@ mod tests {
             EnvFilter::new("info"),
             layers,
             move || writer.clone(),
-            false,
+            FormatOptions::default(),
         ));
 
         for captured in [stdout, first, second] {
@@ -452,5 +520,56 @@ mod tests {
         let (filter, invalid) = env_filter(Some("info,=["), "info");
         check!(filter.to_string() == "info");
         check!(invalid.is_some());
+    }
+
+    /// What an event whose message, field and span field each hold a newline prints, and one more
+    /// event after it.
+    fn printed(options: FormatOptions) -> String {
+        let stdout = Captured::default();
+        let writer = stdout.clone();
+        let subscriber = subscriber(
+            EnvFilter::new("info"),
+            Vec::new(),
+            move || writer.clone(),
+            options,
+        );
+        tracing::subscriber::with_default(subscriber, || {
+            let _span = tracing::info_span!("job", input = %"e\nf").entered();
+            tracing::error!(error = %"c\nd", "a\nb");
+            tracing::info!("next");
+        });
+        stdout.text()
+    }
+
+    #[test]
+    fn one_line_prints_each_event_as_one_line() {
+        let one_line = FormatOptions {
+            one_line: true,
+            ..Default::default()
+        };
+        let text = printed(one_line);
+
+        check!(text.ends_with('\n'), "{text}");
+        let lines = text.lines().collect::<Vec<_>>();
+        assert!(lines.len() == 2, "{text}");
+        for part in [r"a\nb", r"c\nd", r"e\nf"] {
+            check!(lines[0].contains(part), "{part}: {text}");
+        }
+        check!(lines[1].ends_with("next"), "{text}");
+
+        let colored = printed(FormatOptions {
+            ansi: true,
+            ..one_line
+        });
+        check!(colored.contains("\x1b[31mERROR"), "{colored}");
+    }
+
+    #[test]
+    fn newlines_are_kept_without_one_line() {
+        let text = printed(FormatOptions::default());
+
+        for part in ["a\nb", "c\nd", "e\nf"] {
+            check!(text.contains(part), "{part}: {text}");
+        }
     }
 }
