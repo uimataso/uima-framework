@@ -18,7 +18,7 @@ pub trait TaskStore: Send + Sync + 'static {
     /// Takes up to `limit` due tasks of `kind`, those due longest first, counting an attempt on
     /// each. No other claim takes them until `lease` ends, when they are due again.
     ///
-    /// Gives them in no set order. One that fails or is cancelled may have taken them.
+    /// Gives them in no set order. A claim that fails or is cancelled may have taken them.
     fn claim(
         &self,
         kind: TaskKind,
@@ -55,8 +55,7 @@ pub struct ClaimedTask {
     pub payload: Payload,
 }
 
-/// A worker's hold on a task. A later claim of the task ends it, but the end of the lease alone
-/// doesn't.
+/// A worker's hold on a task, until another claim takes the task, also past the end of the lease.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Claim {
     pub id: TaskId,

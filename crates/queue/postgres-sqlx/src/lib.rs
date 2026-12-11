@@ -31,8 +31,8 @@
 //!
 //! # Triggers
 //!
-//! A trigger adds a task with the function `uima_enqueue_task(kind, payload)` in the schema, whose
-//! payload is `JSON`, not `JSONB`. It isn't checked against the [`Task`] it names.
+//! A trigger adds a task with the schema's function `uima_enqueue_task(kind, payload)`. The payload
+//! is `JSON`, not `JSONB`, and isn't checked against the [`Task`] of that kind.
 //!
 //! ```sql
 //! CREATE FUNCTION photo_deleted() RETURNS TRIGGER LANGUAGE plpgsql AS $$
@@ -73,8 +73,8 @@ pub fn migrator() -> &'static Migrator {
 
 /// A [`TaskStore`] on the `uima_tasks` table of a schema, which [`migrator`] makes.
 ///
-/// As a [`TaskQueue`] it adds a task at once, also when called inside a transaction, which
-/// [`enqueue_on`](Self::enqueue_on) adds it in instead.
+/// As a [`TaskQueue`] it adds a task on a connection of its own, outside any transaction. For one
+/// inside, use [`enqueue_on`](Self::enqueue_on).
 #[derive(Debug, Clone)]
 pub struct PostgresTaskStore {
     postgres: PostgresClient,

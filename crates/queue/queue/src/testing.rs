@@ -11,12 +11,14 @@ use crate::{
     Claim, ClaimedTask, Payload, Task, TaskId, TaskKind, TaskQueue, TaskStats, TaskStore, Written,
 };
 
-/// Checks that this release and the ones before read each other's `T`, on `samples`, the JSON of
-/// a `T` from each release that changed it. A change adds a sample and leaves the others as they
-/// are.
+/// The longest a task is leased or delayed, as an [`Instant`] can be too late to hold.
+const CENTURY: Duration = Duration::from_secs(100 * 365 * 24 * 60 * 60);
+
+/// Checks that this release and older ones can read each other's `T`.
 ///
-/// Each sample must read as a `T`, and that `T` must be written with everything the sample had.
-/// The [crate's doc](crate#changing-a-task) says what this can't tell.
+/// `samples` holds the JSON of a `T` from each release that changed it, so a change adds one and
+/// leaves the others as they are. Each must read as a `T`, which must be written with everything
+/// the sample had. The [crate's doc](crate#changing-a-task) says what this can't tell.
 ///
 /// ```
 /// # use serde::{Deserialize, Serialize};
@@ -38,7 +40,9 @@ use crate::{
 #[track_caller]
 pub fn check_task_samples<T: Task>(samples: &[&str]) {
     let kind = T::KIND;
-    assert!(!samples.is_empty(), "a {kind} task has no samples");
+    if samples.is_empty() {
+        panic!("a {kind} task has no samples");
+    }
     for sample in samples {
         // `panic!` outside a closure, so it points at the caller.
         let old: Value = match serde_json::from_str(sample) {
@@ -69,53 +73,10 @@ pub fn check_task_samples<T: Task>(samples: &[&str]) {
     }
 }
 
-/// The JSON pointer of what `new` doesn't have as `old` does, if any.
-fn lost(old: &Value, new: &Value) -> Option<String> {
-    match (old, new) {
-        (Value::Object(old), Value::Object(new)) => old.iter().find_map(|(key, old)| {
-            let lost = match new.get(key) {
-                Some(new) => lost(old, new)?,
-                None => String::new(),
-            };
-            Some(format!("/{key}{lost}"))
-        }),
-        (Value::Array(old), Value::Array(new)) if old.len() == new.len() => old
-            .iter()
-            .zip(new)
-            .enumerate()
-            .find_map(|(at, (old, new))| {
-                let lost = lost(old, new)?;
-                Some(format!("/{at}{lost}"))
-            }),
-        _ if old == new => None,
-        _ => Some(String::new()),
-    }
-}
-
-/// The longest a task is leased or delayed, as an [`Instant`] can be too late to hold.
-const CENTURY: Duration = Duration::from_secs(100 * 365 * 24 * 60 * 60);
-
 /// A [`TaskQueue`] and [`TaskStore`] in memory, on tokio's clock, so a test can pause it.
 #[derive(Debug, Default)]
 pub struct MemoryTaskStore {
     tasks: Mutex<Tasks>,
-}
-
-#[derive(Debug, Default)]
-struct Tasks {
-    added: i64,
-    kept: Vec<Kept>,
-}
-
-#[derive(Debug)]
-struct Kept {
-    id: TaskId,
-    kind: TaskKind,
-    payload: Payload,
-    attempt: u32,
-    added_at: Instant,
-    due_at: Instant,
-    given_up: bool,
 }
 
 impl MemoryTaskStore {
@@ -216,6 +177,46 @@ impl TaskStore for MemoryTaskStore {
             oldest_age: pending.iter().map(|task| task.added_at.elapsed()).max(),
             given_up: given_up.len() as u64,
         })
+    }
+}
+
+#[derive(Debug, Default)]
+struct Tasks {
+    added: i64,
+    kept: Vec<Kept>,
+}
+
+#[derive(Debug)]
+struct Kept {
+    id: TaskId,
+    kind: TaskKind,
+    payload: Payload,
+    attempt: u32,
+    added_at: Instant,
+    due_at: Instant,
+    given_up: bool,
+}
+
+/// The JSON pointer of what `new` doesn't have as `old` does, if any.
+fn lost(old: &Value, new: &Value) -> Option<String> {
+    match (old, new) {
+        (Value::Object(old), Value::Object(new)) => old.iter().find_map(|(key, old)| {
+            let lost = match new.get(key) {
+                Some(new) => lost(old, new)?,
+                None => String::new(),
+            };
+            Some(format!("/{key}{lost}"))
+        }),
+        (Value::Array(old), Value::Array(new)) if old.len() == new.len() => old
+            .iter()
+            .zip(new)
+            .enumerate()
+            .find_map(|(at, (old, new))| {
+                let lost = lost(old, new)?;
+                Some(format!("/{at}{lost}"))
+            }),
+        _ if old == new => None,
+        _ => Some(String::new()),
     }
 }
 

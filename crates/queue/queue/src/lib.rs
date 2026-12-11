@@ -1,5 +1,5 @@
-//! A queue of tasks a service does in the background, retried until done, such as deleting a file
-//! once the row that named it is gone.
+//! A queue of tasks a service does in the background, such as deleting a file once the row that
+//! named it is gone, retried until done or given up.
 //!
 //! # Examples
 //!

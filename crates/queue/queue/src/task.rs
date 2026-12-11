@@ -17,7 +17,7 @@ pub trait TaskQueue: Send + Sync {
     fn enqueue<T: Task>(&self, task: &T) -> impl Future<Output = PortResult<()>> + Send;
 }
 
-/// What a service does in the background, kept as JSON until it is done.
+/// What a service does in the background, kept in the queue as JSON.
 ///
 /// Changing one follows the rule in the [crate's doc](crate#changing-a-task).
 pub trait Task: Serialize + DeserializeOwned + Send + Sync + 'static {
@@ -27,6 +27,7 @@ pub trait Task: Serialize + DeserializeOwned + Send + Sync + 'static {
 
 /// The name of a [`Task`] in the queue, 1 to [`TaskKind::MAX_LEN`] lowercase ASCII letters,
 /// digits, `-` and `.`.
+// Written by hand, not with `uima_core::text!`, so it is `Copy` and `from_static` can be `const`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TaskKind(&'static str);
 
@@ -107,7 +108,7 @@ impl fmt::Debug for Payload {
     }
 }
 
-/// A [`Payload`] that isn't JSON of its task.
+/// A [`Payload`] that can't be read as its task.
 ///
 /// It doesn't say why, since the reason can hold what the payload does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,7 +118,11 @@ pub struct UnreadablePayload {
 
 impl fmt::Display for UnreadablePayload {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "the payload isn't one of a task of kind {}", self.kind)
+        write!(
+            f,
+            "the payload can't be read as a task of kind {}",
+            self.kind
+        )
     }
 }
 
@@ -182,7 +187,7 @@ mod tests {
         for json in ["", "{", "{}", r#"{"token":"hunter2"}"#] {
             let payload = Payload::from_json(json.to_owned());
             assert!(let Err(error) = payload.read::<Charge>(), "{json}");
-            check!(error.to_string() == "the payload isn't one of a task of kind charge.v2");
+            check!(error.to_string() == "the payload can't be read as a task of kind charge.v2");
             check!(!format!("{payload:?} {error:?}").contains("hunter2"));
         }
     }
