@@ -100,7 +100,8 @@ crate, such as refresh tokens for users and for admins, each have tables of thei
 takes a `Schema`, and the app runs its migrator there with `PostgresClient::migrate_in`.
 
 The migrator records what it ran in `_uima_<port>_migrations`, such as `_uima_lock_migrations`, so
-two crates can share a schema. Migrations use only Postgres' built-in types.
+two crates can share a schema. Migrations use only Postgres' built-in types, and are locked as
+[a service's are](project-setup.md#tests).
 
 ## Test helpers
 

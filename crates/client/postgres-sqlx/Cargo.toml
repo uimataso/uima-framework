@@ -36,7 +36,6 @@ testcontainers = { version = "0.28", optional = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
-tempfile = "3"
 tokio = { workspace = true, features = [
   "io-util",
   "macros",
@@ -46,6 +45,9 @@ tokio = { workspace = true, features = [
 ] }
 uima-core = { workspace = true, features = ["testing"] }
 uima-testing = { workspace = true }
+
+# crate-local dependencies
+tempfile = "3"
 
 [lints]
 workspace = true

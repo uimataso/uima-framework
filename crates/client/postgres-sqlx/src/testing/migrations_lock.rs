@@ -12,10 +12,10 @@ const UPDATE: &str = "UPDATE_MIGRATIONS_LOCK";
 /// Checks the migrations in `dir` against the `migrations.lock` there, which has a line per
 /// migration with its name and checksum.
 ///
-/// Every service commits its lock file, which keeps the migrations safe to run:
+/// With the lock file committed:
 ///
 /// - A locked migration can't change or go away, since a database that ran it would then refuse to
-///   migrate. It can't be renamed either, so the lock file names the files there are.
+///   migrate. It keeps its name too, which the lock file has.
 /// - A new migration's number is above every locked one's, so every database runs them in the same
 ///   order.
 /// - Two branches that each add a migration conflict in git, so the later one to merge rebases
@@ -40,23 +40,13 @@ const UPDATE: &str = "UPDATE_MIGRATIONS_LOCK";
 /// If a migration breaks a rule above or isn't locked, or a file can't be read or written.
 pub async fn check_migrations_lock(dir: impl AsRef<Path>) {
     let update = env::var_os(UPDATE).is_some();
-    if let Err(problem) = check(dir.as_ref(), update).await {
+    if let Err(problem) = check_dir(dir.as_ref(), update).await {
         panic!("{problem}");
     }
 }
 
-/// A migration, as a line of the lock file has it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Entry {
-    /// The file's name up to `.sql` or `.up.sql`.
-    name: String,
-    /// The number `name` starts with.
-    version: i64,
-    checksum: String,
-}
-
 /// Checks `dir` against its lock file, which gets the new migrations when `update`.
-async fn check(dir: &Path, update: bool) -> Result<(), String> {
+async fn check_dir(dir: &Path, update: bool) -> Result<(), String> {
     let path = dir.join(LOCK);
     let lock = match fs::read_to_string(&path) {
         Ok(lock) => lock,
@@ -80,6 +70,16 @@ async fn check(dir: &Path, update: bool) -> Result<(), String> {
     }
     fs::write(&path, with_lines(lock, &new))
         .map_err(|error| format!("failed to write {}: {error}", path.display()))
+}
+
+/// A migration, as a line of the lock file has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Entry {
+    /// The file's name up to `.sql` or `.up.sql`.
+    name: String,
+    /// The number `name` starts with.
+    version: i64,
+    checksum: String,
 }
 
 /// The migrations in `dir` by number, down migrations left out.
@@ -114,6 +114,7 @@ async fn migrations(dir: &Path) -> Result<BTreeMap<i64, Entry>, String> {
     let mut migrations: BTreeMap<i64, Entry> = BTreeMap::new();
     let mut problems = Vec::new();
     for name in names {
+        // sqlx runs no file it has no checksum for.
         let Some((version, checksum)) =
             version(&name).and_then(|version| Some((version, checksums.get(&version)?.clone())))
         else {
@@ -142,6 +143,10 @@ async fn migrations(dir: &Path) -> Result<BTreeMap<i64, Entry>, String> {
     } else {
         Err(problems.join("\n\n"))
     }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// The name an entry has for `file`, if it is an up migration.
@@ -239,17 +244,6 @@ fn new_migrations(locked: &[Entry], mut files: BTreeMap<i64, Entry>) -> Result<V
     }
 }
 
-/// `lock` with a line for each of `new` at its end.
-fn with_lines(mut lock: String, new: &[Entry]) -> String {
-    if !lock.is_empty() && !lock.ends_with('\n') {
-        lock.push('\n');
-    }
-    for Entry { name, checksum, .. } in new {
-        lock.push_str(&format!("{name} {checksum}\n"));
-    }
-    lock
-}
-
 /// The command that runs this test again and locks the new migrations.
 fn update_command() -> String {
     let package = env::var("CARGO_PKG_NAME").unwrap_or_default();
@@ -259,8 +253,15 @@ fn update_command() -> String {
     format!("{UPDATE}=1 cargo test -p {package} --all-features -- --exact {test}")
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+/// `lock` with a line for each of `new` at its end.
+fn with_lines(mut lock: String, new: &[Entry]) -> String {
+    if !lock.is_empty() && !lock.ends_with('\n') {
+        lock.push('\n');
+    }
+    for Entry { name, checksum, .. } in new {
+        lock.push_str(&format!("{name} {checksum}\n"));
+    }
+    lock
 }
 
 #[cfg(test)]
@@ -286,7 +287,7 @@ mod tests {
             for (name, sql) in files {
                 project.write(name, sql);
             }
-            check(&project.dir(), true).await.unwrap();
+            check_dir(&project.dir(), true).await.unwrap();
             project
         }
 
@@ -313,8 +314,8 @@ mod tests {
         /// The problem the check finds, the same when updating, which leaves the lock file alone.
         async fn problem(&self) -> String {
             let lock = self.lock();
-            let problem = check(&self.dir(), false).await.unwrap_err();
-            check!(check(&self.dir(), true).await == Err(problem.clone()));
+            let problem = check_dir(&self.dir(), false).await.unwrap_err();
+            check!(check_dir(&self.dir(), true).await == Err(problem.clone()));
             check!(self.lock() == lock);
             problem
         }
@@ -329,7 +330,7 @@ mod tests {
     async fn locked_migrations_pass() {
         let project = Project::locked(TWO).await;
 
-        check!(check(&project.dir(), false).await == Ok(()));
+        check!(check_dir(&project.dir(), false).await == Ok(()));
     }
 
     #[tokio::test]
@@ -353,7 +354,7 @@ mod tests {
         let before = project.lock();
         project.write("0003_tags.sql", "CREATE TABLE tags ();");
 
-        let problem = check(&project.dir(), false).await.unwrap_err();
+        let problem = check_dir(&project.dir(), false).await.unwrap_err();
         check!(
             problem.contains("migrations.lock: 0003_tags\n"),
             "{problem}"
@@ -368,8 +369,8 @@ mod tests {
         );
         check!(project.lock() == before);
 
-        check!(check(&project.dir(), true).await == Ok(()));
-        check!(check(&project.dir(), false).await == Ok(()));
+        check!(check_dir(&project.dir(), true).await == Ok(()));
+        check!(check_dir(&project.dir(), false).await == Ok(()));
         let after = project.lock();
         assert!(let Some(added) = after.strip_prefix(&before));
         check!(added.starts_with("0003_tags "));
@@ -382,42 +383,34 @@ mod tests {
         project.write_lock(project.lock().trim_end());
         project.write("0003_tags.sql", "CREATE TABLE tags ();");
 
-        check!(check(&project.dir(), true).await == Ok(()));
-        check!(check(&project.dir(), false).await == Ok(()));
+        check!(check_dir(&project.dir(), true).await == Ok(()));
+        check!(check_dir(&project.dir(), false).await == Ok(()));
         check!(project.lock().lines().count() == 3);
     }
 
     #[tokio::test]
-    async fn a_locked_migration_cant_change() {
+    async fn a_locked_migration_cant_change_go_away_or_be_renamed() {
         let project = Project::locked(TWO).await;
         project.write("0001_users.sql", "CREATE TABLE users (id int);");
-
         let problem = project.problem().await;
         check!(
             problem.starts_with("0001_users changed since it was locked."),
             "{problem}"
         );
         check!(!problem.contains(UPDATE));
-    }
 
-    #[tokio::test]
-    async fn a_locked_migration_cant_go_away() {
-        let project = Project::locked(TWO).await;
+        // Every migration at fault is reported.
         project.remove("0002_posts.sql");
-
         let problem = project.problem().await;
+        check!(problem.contains("0001_users changed"), "{problem}");
         check!(
-            problem.starts_with("0002_posts is locked, but its file is gone."),
+            problem.contains("0002_posts is locked, but its file is gone."),
             "{problem}"
         );
-    }
 
-    #[tokio::test]
-    async fn a_locked_migration_cant_be_renamed() {
         let project = Project::locked(TWO).await;
         project.remove("0002_posts.sql");
         project.write("0002_notes.sql", TWO[1].1);
-
         let problem = project.problem().await;
         check!(
             problem.starts_with("0002_posts is locked, but its file is now 0002_notes."),
@@ -429,7 +422,7 @@ mod tests {
     async fn a_name_can_have_a_space() {
         let project = Project::locked(&[("1_two words.sql", "")]).await;
 
-        check!(check(&project.dir(), false).await == Ok(()));
+        check!(check_dir(&project.dir(), false).await == Ok(()));
         check!(project.lock().starts_with("1_two words "));
     }
 
@@ -468,37 +461,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_broken_migration_is_reported() {
-        let project = Project::locked(TWO).await;
-        project.write("0001_users.sql", "CREATE TABLE users (id int);");
-        project.remove("0002_posts.sql");
-
-        let problem = project.problem().await;
-        check!(problem.contains("0001_users changed"), "{problem}");
-        check!(problem.contains("0002_posts is locked"), "{problem}");
-    }
-
-    #[tokio::test]
-    async fn numbers_in_the_lock_file_must_go_up() {
+    async fn a_malformed_lock_file_fails() {
         let project = Project::locked(TWO).await;
         let lock = project.lock();
         let (first, second) = lock.split_once('\n').unwrap();
-
-        // As when a merge conflict keeps both sides' lines.
-        for lock in [
-            format!("{first}\n{second}{second}"),
-            format!("{second}{first}\n"),
-        ] {
-            project.write_lock(&lock);
-            let problem = project.problem().await;
-            check!(problem.contains("the numbers must go up"), "{problem}");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_line_that_isnt_a_migration_fails() {
-        let project = Project::locked(TWO).await;
-        let lock = project.lock();
 
         for line in [
             "<<<<<<< HEAD",
@@ -514,6 +480,16 @@ mod tests {
             let problem = project.problem().await;
             check!(problem.contains(&format!("{line:?}")), "{problem}");
         }
+
+        // As when a merge conflict keeps both sides' lines.
+        for lock in [
+            format!("{first}\n{second}{second}"),
+            format!("{second}{first}\n"),
+        ] {
+            project.write_lock(&lock);
+            let problem = project.problem().await;
+            check!(problem.contains("the numbers must go up"), "{problem}");
+        }
     }
 
     #[tokio::test]
@@ -521,7 +497,7 @@ mod tests {
         let project = Project::locked(&[("1_users.up.sql", ""), ("1_users.down.sql", "")]).await;
         project.write("1_users.down.sql", "DROP TABLE users;");
 
-        check!(check(&project.dir(), false).await == Ok(()));
+        check!(check_dir(&project.dir(), false).await == Ok(()));
         check!(project.lock().lines().count() == 1);
     }
 
@@ -529,7 +505,7 @@ mod tests {
     async fn a_directory_that_isnt_there_fails() {
         let project = Project::locked(TWO).await;
 
-        let problem = check(&project.root.path().join("none"), true).await;
+        let problem = check_dir(&project.root.path().join("none"), true).await;
         check!(let Err(_) = problem);
     }
 

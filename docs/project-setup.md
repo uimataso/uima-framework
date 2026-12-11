@@ -224,9 +224,9 @@ rustc's and Clippy's default lints, plus a few more that the project's `Cargo.to
   failure.
 - **External services**: a test that needs a service, such as Postgres, starts it with
   [testcontainers]; see the [style guide](style-guide/testing.md#test-harness).
-- **Migrations**: a service with a database commits `migrations/migrations.lock`, which a test
-  checks with `uima-client-postgres-sqlx`'s `testing::check_migrations_lock`. Its failures say what
-  to do.
+- **Migrations**: a project with migrations commits `migrations/migrations.lock`, and a test checks
+  it with `uima-client-postgres-sqlx`'s `testing::check_migrations_lock`, so a merged migration
+  can't change and two branches can't merge migrations with the same number.
 - **Proptest**: commit the `proptest-regressions/` files, so a case that once failed runs every
   time.
 
