@@ -35,6 +35,7 @@ uima-macro-util = { path = "./crates/base/macro-util", version = "0.0.0" }
 uima-metrics = { path = "./crates/metrics/metrics", version = "0.0.0" }
 uima-metrics-macro = { path = "./crates/metrics/macro", version = "0.0.0" }
 uima-port-macro = { path = "./crates/base/port-macro", version = "0.0.0" }
+uima-queue = { path = "./crates/queue/queue", version = "0.0.0" }
 uima-runtime = { path = "./crates/base/runtime", version = "0.0.0" }
 uima-subsystem = { path = "./crates/base/subsystem", version = "0.0.0" }
 uima-testing = { path = "./crates/base/testing", version = "0.0.0" }

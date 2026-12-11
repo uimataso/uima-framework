@@ -1,0 +1,32 @@
+[package]
+name = "uima-queue-postgres-sqlx"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[package.metadata.uima]
+role = "impl"
+
+[dependencies]
+# local crates
+uima-client-postgres-sqlx = { workspace = true }
+uima-core = { workspace = true }
+uima-queue = { workspace = true }
+
+# workspace dependencies
+anyhow = { workspace = true }
+sqlx = { workspace = true, features = ["macros", "migrate", "postgres"] }
+
+# crate-local dependencies
+indoc = "2"
+
+[dev-dependencies]
+serde = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
+uima-client-postgres-sqlx = { workspace = true, features = ["testing"] }
+uima-queue = { workspace = true, features = ["testing"] }
+uima-testing = { workspace = true }
+
+[lints]
+workspace = true
