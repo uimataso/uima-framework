@@ -20,7 +20,6 @@ use crate::DatabaseName;
 ///
 /// sqlx fills what the URL leaves out from the `PG*` variables, such as `PGSSLMODE`, `PGPASSWORD`
 /// or `PGOPTIONS`, and from `~/.pgpass`, so set them only when the URL should take them.
-/// Connecting fails with `PGHOSTADDR` set, as sqlx would take it over the URL's host.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PostgresUrl(url::Url);
 

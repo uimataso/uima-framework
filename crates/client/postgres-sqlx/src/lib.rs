@@ -71,6 +71,8 @@ impl PostgresClient {
     /// Checking the database, creating it and opening the pool each give up after
     /// `acquire_timeout`, so connecting can take up to three times it.
     ///
+    /// Fails with `PGHOSTADDR` set, as sqlx would take it over the URL's host.
+    ///
     /// Connect directly or through a pooler in session mode, since one in transaction mode doesn't
     /// keep session state such as `lock_timeout`.
     pub async fn connect(target: &PostgresTarget, config: &PostgresConfig) -> anyhow::Result<Self> {
