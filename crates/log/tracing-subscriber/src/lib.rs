@@ -36,19 +36,6 @@
 //! `RUST_BACKTRACE` set, the event carries the backtrace too. A panic before the subscriber is
 //! installed still goes to the default hook.
 //!
-//! # One line per event
-//!
-//! A panic's message or an error's `Debug` can hold newlines, and a log collector that reads line
-//! by line takes each line as an event of its own. [`Builder::one_line`] keeps every event on one:
-//!
-//! ```no_run
-//! use std::io::IsTerminal as _;
-//!
-//! uima_log_tracing_subscriber::Builder::new("info")
-//!     .one_line(!std::io::stdout().is_terminal())
-//!     .init();
-//! ```
-//!
 //! # Features
 //!
 //! - `testing`: adds the `testing` module, with `LogCapture` to check what a test logged.
@@ -101,6 +88,17 @@ impl Builder {
 
     /// Whether to print each event on stdout as one line, with every newline in it as `\n`. Off by
     /// default.
+    ///
+    /// For a log collector that reads line by line, which takes each line of a panic's message or
+    /// an error's `Debug` as an event of its own.
+    ///
+    /// ```no_run
+    /// use std::io::IsTerminal as _;
+    ///
+    /// uima_log_tracing_subscriber::Builder::new("info")
+    ///     .one_line(!std::io::stdout().is_terminal())
+    ///     .init();
+    /// ```
     pub fn one_line(mut self, one_line: bool) -> Self {
         self.one_line = one_line;
         self
@@ -155,7 +153,7 @@ where
         .with_ansi(ansi)
         .with_writer(writer)
         .map_event_format(|format| EventFormat {
-            // The `Writer` that `EventFormat` gives it doesn't know whether to color.
+            // `EventFormat` can't pass on whether to color through the `Writer` it makes.
             format: format.with_ansi(ansi),
             one_line,
         });
@@ -272,7 +270,7 @@ mod tests {
     use std::io::Write;
     use std::sync::{Arc, Mutex};
 
-    use uima_testing::check;
+    use uima_testing::{assert, check};
 
     use super::*;
 
@@ -543,11 +541,11 @@ mod tests {
 
         check!(text.ends_with('\n'), "{text}");
         let lines = text.lines().collect::<Vec<_>>();
-        uima_testing::assert!(lines.len() == 2, "{text}");
+        assert!(lines.len() == 2, "{text}");
         for part in [r"a\nb", r"c\nd", r"e\nf"] {
             check!(lines[0].contains(part), "{part}: {text}");
         }
-        check!(lines[1].contains("next"), "{text}");
+        check!(lines[1].ends_with("next"), "{text}");
 
         check!(
             printed(true, true).contains("\x1b[31mERROR"),
