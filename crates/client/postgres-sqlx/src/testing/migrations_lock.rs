@@ -222,8 +222,7 @@ fn new_migrations(locked: &[Entry], mut files: BTreeMap<i64, Entry>) -> Result<V
         };
         problems.push(format!(
             "{} {problem}.\n{restore}\n\
-             Only if it was never on main, delete its line and every line after it from {LOCK} \
-             instead, and lock your migrations again.",
+             If it was never on main, take main's {LOCK} instead and lock your migrations again.",
             entry.name,
         ));
     }
@@ -420,15 +419,17 @@ mod tests {
 
     #[tokio::test]
     async fn a_migration_never_on_main_can_be_locked_again() {
-        let project = Project::locked(TWO).await;
-        project.write("0001_users.sql", "CREATE TABLE users (id int);");
+        // Main has the first, and the branch changes a migration before its last one.
+        let project = Project::locked(&TWO[..1]).await;
+        let main = project.lock();
+        project.write("0002_posts.sql", "");
+        project.write("0003_tags.sql", "");
+        check!(check_dir(&project.dir(), true).await == Ok(()));
+        project.write("0002_posts.sql", "CREATE TABLE posts ();");
         let problem = project.problem().await;
-        check!(
-            problem.contains("delete its line and every line after it"),
-            "{problem}"
-        );
+        check!(problem.contains("take main's migrations.lock"), "{problem}");
 
-        project.write_lock("");
+        project.write_lock(&main);
         check!(check_dir(&project.dir(), true).await == Ok(()));
         check!(check_dir(&project.dir(), false).await == Ok(()));
     }
