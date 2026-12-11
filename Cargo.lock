@@ -4179,6 +4179,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "uima-queue"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uima-core",
+ "uima-port-macro",
+ "uima-testing",
+]
+
+[[package]]
+name = "uima-queue-postgres-sqlx"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "indoc",
+ "serde",
+ "sqlx",
+ "tokio",
+ "uima-client-postgres-sqlx",
+ "uima-core",
+ "uima-queue",
+ "uima-testing",
+]
+
+[[package]]
 name = "uima-runtime"
 version = "0.0.0"
 dependencies = [

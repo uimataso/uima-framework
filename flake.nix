@@ -50,6 +50,8 @@
             ./crates/auth/postgres-sqlx/testdata
             ./crates/lock/postgres-sqlx/migrations
             ./crates/lock/postgres-sqlx/testdata
+            ./crates/queue/postgres-sqlx/migrations
+            ./crates/queue/postgres-sqlx/testdata
           ];
           devPackages = pkgs: [ pkgs.cargo-mutants ];
         };
