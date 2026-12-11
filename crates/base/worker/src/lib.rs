@@ -42,4 +42,4 @@ mod task;
 
 pub use job::{Job, JobMetrics, Measured};
 pub use locked::{Locked, LockedMetrics};
-pub use task::{TaskConfig, TaskHandler, TaskJob, TaskMetrics};
+pub use task::{TaskConfig, TaskHandler, TaskJob, TaskMetrics, TaskTimeout};
