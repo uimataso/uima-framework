@@ -75,7 +75,8 @@ pub struct VerifiedUser {
 }
 
 uima_core::text!(
-    /// Who issued a token, its `iss` as the token has it, of 1 to 255 printable ASCII characters.
+    /// Who issued a token, its `iss` as the token has it, of 1 to 255 printable ASCII characters
+    /// other than a space.
     pub OidcIssuer,
     len = 1..=255,
     chars = |c| c.is_ascii_graphic(),
