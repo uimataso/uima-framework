@@ -124,7 +124,11 @@ impl Builder {
         let ansi = ColorChoice::from_env(|name| std::env::var(name).ok())
             .use_color(std::io::stdout().is_terminal());
 
-        subscriber(filter, self.layers, std::io::stdout, ansi, self.one_line).init();
+        let options = FormatOptions {
+            ansi,
+            one_line: self.one_line,
+        };
+        subscriber(filter, self.layers, std::io::stdout, options).init();
         std::panic::set_hook(Box::new(|info| log_panic(info, &Backtrace::capture())));
 
         // Only now is there a subscriber to report it to.
@@ -142,20 +146,19 @@ fn subscriber<W>(
     filter: EnvFilter,
     layers: Vec<BoxedLayer>,
     writer: W,
-    ansi: bool,
-    one_line: bool,
+    options: FormatOptions,
 ) -> impl Subscriber + Send + Sync + 'static
 where
     W: for<'w> MakeWriter<'w> + Send + Sync + 'static,
 {
     let fmt_layer = tracing_subscriber::fmt::layer()
         .with_line_number(true)
-        .with_ansi(ansi)
+        .with_ansi(options.ansi)
         .with_writer(writer)
         .map_event_format(|format| EventFormat {
             // `EventFormat` can't pass on whether to color through the `Writer` it makes.
-            format: format.with_ansi(ansi),
-            one_line,
+            format: format.with_ansi(options.ansi),
+            one_line: options.one_line,
         });
 
     // Last, so it wins over any directive for `panic`, as a panic is never noise.
@@ -167,6 +170,13 @@ where
         .with((!layers.is_empty()).then_some(layers))
         .with(fmt_layer)
         .with(filter)
+}
+
+/// How [`subscriber`] prints each event.
+#[derive(Debug, Clone, Copy, Default)]
+struct FormatOptions {
+    ansi: bool,
+    one_line: bool,
 }
 
 /// `format`, with each event on one line when `one_line`.
@@ -302,8 +312,7 @@ mod tests {
             EnvFilter::new(filter),
             Vec::new(),
             move || writer.clone(),
-            false,
-            false,
+            FormatOptions::default(),
         );
         tracing::subscriber::with_default(subscriber, || {
             check!(std::panic::catch_unwind(panicking).is_err());
@@ -456,8 +465,7 @@ mod tests {
             EnvFilter::new("info"),
             Vec::new(),
             move || writer.clone(),
-            false,
-            false,
+            FormatOptions::default(),
         ));
 
         check!(stdout.text().contains("shown"));
@@ -477,8 +485,7 @@ mod tests {
             EnvFilter::new("info"),
             layers,
             move || writer.clone(),
-            false,
-            false,
+            FormatOptions::default(),
         ));
 
         for captured in [stdout, first, second] {
@@ -517,15 +524,14 @@ mod tests {
 
     /// What an event whose message, field and span field each hold a newline prints, and one more
     /// event after it.
-    fn printed(ansi: bool, one_line: bool) -> String {
+    fn printed(options: FormatOptions) -> String {
         let stdout = Captured::default();
         let writer = stdout.clone();
         let subscriber = subscriber(
             EnvFilter::new("info"),
             Vec::new(),
             move || writer.clone(),
-            ansi,
-            one_line,
+            options,
         );
         tracing::subscriber::with_default(subscriber, || {
             let _span = tracing::info_span!("job", input = %"e\nf").entered();
@@ -537,7 +543,11 @@ mod tests {
 
     #[test]
     fn one_line_prints_each_event_as_one_line() {
-        let text = printed(false, true);
+        let one_line = FormatOptions {
+            one_line: true,
+            ..Default::default()
+        };
+        let text = printed(one_line);
 
         check!(text.ends_with('\n'), "{text}");
         let lines = text.lines().collect::<Vec<_>>();
@@ -547,15 +557,16 @@ mod tests {
         }
         check!(lines[1].ends_with("next"), "{text}");
 
-        check!(
-            printed(true, true).contains("\x1b[31mERROR"),
-            "colors stay on"
-        );
+        let colored = printed(FormatOptions {
+            ansi: true,
+            ..one_line
+        });
+        check!(colored.contains("\x1b[31mERROR"), "{colored}");
     }
 
     #[test]
     fn newlines_are_kept_without_one_line() {
-        let text = printed(false, false);
+        let text = printed(FormatOptions::default());
 
         for part in ["a\nb", "c\nd", "e\nf"] {
             check!(text.contains(part), "{part}: {text}");
