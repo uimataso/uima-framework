@@ -58,6 +58,11 @@ impl UnitOfWork for PostgresTransaction {
 
 #[cfg(all(test, feature = "testing"))]
 mod tests {
+    use std::future::poll_fn;
+    use std::pin::pin;
+    use std::task::Poll;
+
+    use sqlx::ConnectOptions as _;
     use uima_core::unit_of_work::contract::{self, Probe, concurrency};
     use uima_core::{FailureKind, ScopedUow, Uuid};
     use uima_testing::check;
@@ -110,6 +115,51 @@ mod tests {
 
         contract::run_all(isolated).await;
         concurrency::run_all(isolated).await;
+    }
+
+    #[tokio::test]
+    async fn a_begin_dropped_partway_loses_no_later_write() {
+        let server = TestPostgres::start(&test_migrator().await).await;
+        // One connection, so each write runs on the one the dropped begin used.
+        let config = PostgresConfig {
+            max_connections: MaxConnections::new(1).unwrap(),
+            ..PostgresConfig::default()
+        };
+        let postgres = server.isolated_with(&config).await;
+        let mut other = postgres.pool().connect_options().connect().await.unwrap();
+
+        for polls in 1.. {
+            let begun = polled(postgres.begin(), polls).await;
+
+            let key = Uuid::now_v7();
+            postgres.write(key).await.unwrap();
+            let kept: bool = sqlx::query_scalar(EXISTS)
+                .bind(key.to_string())
+                .fetch_one(&mut other)
+                .await
+                .unwrap();
+            check!(kept, "dropped after {polls} polls");
+
+            if begun {
+                break;
+            }
+        }
+    }
+
+    /// Polls `future` up to `polls` times, then drops it and what it returned. Gives whether it
+    /// finished.
+    async fn polled(future: impl Future, polls: usize) -> bool {
+        let mut future = pin!(future);
+        let mut left = polls;
+        poll_fn(|cx| {
+            left -= 1;
+            match future.as_mut().poll(cx) {
+                Poll::Ready(_) => Poll::Ready(true),
+                Poll::Pending if left == 0 => Poll::Ready(false),
+                Poll::Pending => Poll::Pending,
+            }
+        })
+        .await
     }
 
     #[tokio::test]
