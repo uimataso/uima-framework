@@ -61,12 +61,10 @@ use uima_http_axum::{ErrorCode, LoggedError};
 pub use extract::{ApiJson, ApiPath, ApiQuery, ApiRejection};
 pub use uima_http_axum_api_macro::IntoResponse;
 
-/// The response to `error`: its status and its [`ErrorResponse`], with its [`ErrorCode`]. A 5xx
-/// response also carries the error's `{:?}` as a [`LoggedError`], for `uima_http_axum::Trace` to
-/// log.
+/// Builds the response to `error`, with its status, its [`ErrorResponse`] and its [`ErrorCode`].
 ///
-/// An error response built elsewhere, such as an axum extractor's own rejection, has no
-/// [`ErrorCode`].
+/// A 5xx response also carries the error's `{:?}` as a [`LoggedError`], for
+/// `uima_http_axum::Trace` to log.
 ///
 /// [`IntoResponse`](macro@IntoResponse) derives an `IntoResponse` that calls it.
 pub fn error_response(error: &(impl ApiError + fmt::Debug + ?Sized)) -> Response {
