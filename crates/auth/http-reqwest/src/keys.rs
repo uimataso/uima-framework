@@ -17,6 +17,12 @@ use uima_core::{Failure, FailureKind};
 const DEFAULT_MAX_AGE: Duration = Duration::from_secs(5 * 60);
 /// The longest keys are kept, whatever the answer says.
 const LONGEST_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+/// How long a fetch may take.
+const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long after a failed fetch the next may start.
+const FAILURE_BACKOFF: Duration = Duration::from_secs(5);
+/// How long after a fetch a key it didn't have may start another.
+const UNKNOWN_KEY_BACKOFF: Duration = Duration::from_secs(60);
 
 /// An issuer's published keys, fetched when needed and kept until they expire.
 pub(crate) struct Keys {
@@ -28,13 +34,6 @@ pub(crate) struct Keys {
 }
 
 impl Keys {
-    /// How long a fetch may take.
-    const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
-    /// How long after a failed fetch the next may start.
-    const FAILURE_BACKOFF: Duration = Duration::from_secs(5);
-    /// How long after a fetch a key it didn't have may start another.
-    const UNKNOWN_KEY_BACKOFF: Duration = Duration::from_secs(60);
-
     pub(crate) fn new(http: HttpClient, url: String) -> Self {
         Self {
             http,
@@ -46,10 +45,8 @@ impl Keys {
 
     /// The key named `kid`, or `None` when the issuer has no such key.
     pub(crate) async fn get(self: &Arc<Self>, kid: String) -> Result<Option<DecodingKey>, Failure> {
-        match self.find(&kid) {
-            Found::Key(key) => return Ok(Some(key)),
-            Found::NoSuchKey => return Ok(None),
-            Found::NeedsFetch => {}
+        if let Some(key) = self.find(&kid).kept() {
+            return Ok(key);
         }
 
         // A task of its own, so a caller that goes away doesn't stop a fetch others wait for.
@@ -67,7 +64,7 @@ impl Keys {
         };
         match fetched.keys.get(kid) {
             Some(key) => Found::Key(key.clone()),
-            None if fetched.at.elapsed() < Self::UNKNOWN_KEY_BACKOFF => Found::NoSuchKey,
+            None if fetched.at.elapsed() < UNKNOWN_KEY_BACKOFF => Found::NoSuchKey,
             None => Found::NeedsFetch,
         }
     }
@@ -75,12 +72,10 @@ impl Keys {
     /// Fetches the keys and gives the one named `kid`, unless another fetch found it meanwhile.
     async fn fetch_for(&self, kid: &str) -> Result<Option<DecodingKey>, Failure> {
         let mut failed_at = self.failed_at.lock().await;
-        match self.find(kid) {
-            Found::Key(key) => return Ok(Some(key)),
-            Found::NoSuchKey => return Ok(None),
-            Found::NeedsFetch => {}
+        if let Some(key) = self.find(kid).kept() {
+            return Ok(key);
         }
-        if failed_at.is_some_and(|at| at.elapsed() < Self::FAILURE_BACKOFF) {
+        if failed_at.is_some_and(|at| at.elapsed() < FAILURE_BACKOFF) {
             let error = anyhow::anyhow!("fetching the issuer's keys just failed");
             return Err(Failure::new(FailureKind::Unavailable, error));
         }
@@ -99,7 +94,7 @@ impl Keys {
     }
 
     async fn fetch(&self) -> Result<Fetched, Failure> {
-        let request = self.http.get(&self.url).timeout(Self::FETCH_TIMEOUT);
+        let request = self.http.get(&self.url).timeout(FETCH_TIMEOUT);
         let response = self.http.send("get_keys", request).await?;
         let max_age = max_age(response.headers());
         let body: KeysBody = response.json().await?;
@@ -126,6 +121,17 @@ enum Found {
     Key(DecodingKey),
     NoSuchKey,
     NeedsFetch,
+}
+
+impl Found {
+    /// The key, or `None` when the keys must be fetched to tell.
+    fn kept(self) -> Option<Option<DecodingKey>> {
+        match self {
+            Found::Key(key) => Some(Some(key)),
+            Found::NoSuchKey => Some(None),
+            Found::NeedsFetch => None,
+        }
+    }
 }
 
 struct Fetched {
