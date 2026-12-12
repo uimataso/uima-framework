@@ -45,7 +45,7 @@ impl Keys {
 
     /// The key named `kid`, or `None` when the issuer has no such key.
     pub(crate) async fn get(self: &Arc<Self>, kid: String) -> Result<Option<DecodingKey>, Failure> {
-        if let Some(key) = self.find(&kid).kept() {
+        if let Found::Kept(key) = self.find(&kid) {
             return Ok(key);
         }
 
@@ -63,8 +63,8 @@ impl Keys {
             return Found::NeedsFetch;
         };
         match fetched.keys.get(kid) {
-            Some(key) => Found::Key(key.clone()),
-            None if fetched.at.elapsed() < UNKNOWN_KEY_BACKOFF => Found::NoSuchKey,
+            Some(key) => Found::Kept(Some(key.clone())),
+            None if fetched.at.elapsed() < UNKNOWN_KEY_BACKOFF => Found::Kept(None),
             None => Found::NeedsFetch,
         }
     }
@@ -72,7 +72,7 @@ impl Keys {
     /// Fetches the keys and gives the one named `kid`, unless another fetch found it meanwhile.
     async fn fetch_for(&self, kid: &str) -> Result<Option<DecodingKey>, Failure> {
         let mut failed_at = self.fetching.lock().await;
-        if let Some(key) = self.find(kid).kept() {
+        if let Found::Kept(key) = self.find(kid) {
             return Ok(key);
         }
         if failed_at.is_some_and(|at| at.elapsed() < FAILURE_BACKOFF) {
@@ -118,20 +118,9 @@ impl Keys {
 
 /// What the kept keys say of a key.
 enum Found {
-    Key(DecodingKey),
-    NoSuchKey,
+    /// The key, or `None` when the issuer has no such key.
+    Kept(Option<DecodingKey>),
     NeedsFetch,
-}
-
-impl Found {
-    /// The key, or `None` when the keys must be fetched to tell.
-    fn kept(self) -> Option<Option<DecodingKey>> {
-        match self {
-            Found::Key(key) => Some(Some(key)),
-            Found::NoSuchKey => Some(None),
-            Found::NeedsFetch => None,
-        }
-    }
 }
 
 struct Fetched {

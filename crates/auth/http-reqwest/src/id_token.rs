@@ -33,13 +33,11 @@ impl IdTokenVerifier {
         audience: String,
         keys_url: String,
     ) -> Self {
+        // Checks only the signature, as `check` checks the claims it proves.
         let mut validation = Validation::new(Algorithm::RS256);
-        validation.set_issuer(&[issuer.as_str()]);
-        validation.set_audience(&[&audience]);
-        // By default only `exp` is required.
-        validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
-        // `check` checks the expiry, against the time `verify` is given.
+        validation.required_spec_claims.clear();
         validation.validate_exp = false;
+        validation.validate_aud = false;
 
         Self {
             keys: Arc::new(Keys::new(http, keys_url)),
