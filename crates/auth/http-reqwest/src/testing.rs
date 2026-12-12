@@ -3,8 +3,9 @@
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
+use axum::extract::State;
 use axum::http::StatusCode;
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use serde_json::{Value, json};
@@ -70,10 +71,10 @@ pub(crate) fn public_key(name: &str) -> Value {
 /// An issuer publishing the key `a` on a local port, unless told otherwise.
 pub(crate) struct TestIssuer {
     url: String,
-    state: Arc<State>,
+    state: Arc<IssuerState>,
 }
 
-struct State {
+struct IssuerState {
     answer: Mutex<Answer>,
     fetches: Mutex<u32>,
     /// A permit for each answer, so a test can hold them back.
@@ -90,7 +91,7 @@ struct Answer {
 impl TestIssuer {
     /// Starts the issuer, which runs for the rest of the test.
     pub(crate) async fn start() -> Self {
-        let state = Arc::new(State {
+        let state = Arc::new(IssuerState {
             answer: Mutex::new(Answer {
                 status: StatusCode::OK,
                 headers: vec![("cache-control", "public, max-age=3600, must-revalidate")],
@@ -100,24 +101,9 @@ impl TestIssuer {
             permits: Semaphore::new(1000),
         });
 
-        let handler_state = state.clone();
-        let app = Router::new().route(
-            "/keys",
-            get(move || {
-                let state = handler_state.clone();
-                async move {
-                    *state.fetches.lock().unwrap() += 1;
-                    state.permits.acquire().await.unwrap().forget();
-                    let answer = state.answer.lock().unwrap().clone();
-                    let body = json!({ "keys": answer.keys }).to_string();
-                    let mut response = (answer.status, body).into_response();
-                    for (name, value) in answer.headers {
-                        response.headers_mut().insert(name, value.parse().unwrap());
-                    }
-                    response
-                }
-            }),
-        );
+        let app = Router::new()
+            .route("/keys", get(answer))
+            .with_state(state.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/keys", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -158,4 +144,17 @@ impl TestIssuer {
     pub(crate) fn release(&self) {
         self.state.permits.add_permits(1000);
     }
+}
+
+/// Answers a fetch of the keys, once a permit lets it.
+async fn answer(State(state): State<Arc<IssuerState>>) -> Response {
+    *state.fetches.lock().unwrap() += 1;
+    state.permits.acquire().await.unwrap().forget();
+    let answer = state.answer.lock().unwrap().clone();
+    let body = json!({ "keys": answer.keys }).to_string();
+    let mut response = (answer.status, body).into_response();
+    for (name, value) in answer.headers {
+        response.headers_mut().insert(name, value.parse().unwrap());
+    }
+    response
 }

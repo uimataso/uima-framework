@@ -46,8 +46,10 @@ impl Keys {
 
     /// The key named `kid`, or `None` when the issuer has no such key.
     pub(crate) async fn get(self: &Arc<Self>, kid: String) -> Result<Option<DecodingKey>, Failure> {
-        if let Some(found) = self.find(&kid) {
-            return Ok(found);
+        match self.find(&kid) {
+            Found::Key(key) => return Ok(Some(key)),
+            Found::NoSuchKey => return Ok(None),
+            Found::NeedsFetch => {}
         }
 
         // A task of its own, so a caller that goes away doesn't stop a fetch others wait for.
@@ -57,23 +59,26 @@ impl Keys {
             .map_err(|error| Failure::new(FailureKind::Other, error))?
     }
 
-    /// The key named `kid` among those kept, `Some(None)` when the issuer has no such key, and
-    /// `None` when only a fetch can tell.
-    fn find(&self, kid: &str) -> Option<Option<DecodingKey>> {
+    /// What the kept keys say of the key named `kid`.
+    fn find(&self, kid: &str) -> Found {
         let fetched = self.fetched();
-        let fetched = fetched.as_ref().filter(|fetched| !fetched.is_expired())?;
+        let Some(fetched) = fetched.as_ref().filter(|fetched| !fetched.is_expired()) else {
+            return Found::NeedsFetch;
+        };
         match fetched.keys.get(kid) {
-            Some(key) => Some(Some(key.clone())),
-            None if fetched.at.elapsed() < Self::UNKNOWN_KEY_BACKOFF => Some(None),
-            None => None,
+            Some(key) => Found::Key(key.clone()),
+            None if fetched.at.elapsed() < Self::UNKNOWN_KEY_BACKOFF => Found::NoSuchKey,
+            None => Found::NeedsFetch,
         }
     }
 
     /// Fetches the keys and gives the one named `kid`, unless another fetch found it meanwhile.
     async fn fetch_for(&self, kid: &str) -> Result<Option<DecodingKey>, Failure> {
         let mut failed_at = self.failed_at.lock().await;
-        if let Some(found) = self.find(kid) {
-            return Ok(found);
+        match self.find(kid) {
+            Found::Key(key) => return Ok(Some(key)),
+            Found::NoSuchKey => return Ok(None),
+            Found::NeedsFetch => {}
         }
         if failed_at.is_some_and(|at| at.elapsed() < Self::FAILURE_BACKOFF) {
             let error = anyhow::anyhow!("fetching the issuer's keys just failed");
@@ -116,6 +121,13 @@ impl Keys {
     }
 }
 
+/// What the kept keys say of a key.
+enum Found {
+    Key(DecodingKey),
+    NoSuchKey,
+    NeedsFetch,
+}
+
 struct Fetched {
     /// The keys by their `kid`.
     keys: HashMap<String, DecodingKey>,
@@ -131,23 +143,25 @@ impl Fetched {
 
 /// How long an answer with `headers` may be kept, less how long a cache on the way kept it.
 fn max_age(headers: &HeaderMap) -> Duration {
-    let seconds = |text: &str| text.trim().parse().ok().map(Duration::from_secs);
-    let max_age = headers
+    let max_age = cache_control_max_age(headers).unwrap_or(DEFAULT_MAX_AGE);
+    let age = headers.get(AGE).and_then(|value| value.to_str().ok());
+    let age = age.and_then(parse_seconds).unwrap_or_default();
+    max_age.min(LONGEST_MAX_AGE).saturating_sub(age)
+}
+
+fn cache_control_max_age(headers: &HeaderMap) -> Option<Duration> {
+    let (_, value) = headers
         .get_all(CACHE_CONTROL)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(','))
         .filter_map(|directive| directive.trim().split_once('='))
-        .find(|(name, _)| name.eq_ignore_ascii_case("max-age"))
-        .and_then(|(_, value)| seconds(value));
-    let age = headers
-        .get(AGE)
-        .and_then(|value| seconds(value.to_str().ok()?));
+        .find(|(name, _)| name.eq_ignore_ascii_case("max-age"))?;
+    parse_seconds(value)
+}
 
-    max_age
-        .unwrap_or(DEFAULT_MAX_AGE)
-        .min(LONGEST_MAX_AGE)
-        .saturating_sub(age.unwrap_or_default())
+fn parse_seconds(text: &str) -> Option<Duration> {
+    text.trim().parse().ok().map(Duration::from_secs)
 }
 
 #[derive(Deserialize)]

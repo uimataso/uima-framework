@@ -93,12 +93,9 @@ async fn refuses_a_token_that_isnt_the_issuers_for_this_project() {
 
     let good = token(&claims());
     let (message, signature) = good.rsplit_once('.').unwrap();
-    let (_, other_claims) = {
-        let forged = with("sub", json!("bob"));
-        let mut parts = forged.split('.').map(str::to_owned);
-        (parts.next().unwrap(), parts.next().unwrap())
-    };
     let header = message.split('.').next().unwrap();
+    let bobs = with("sub", json!("bob"));
+    let other_claims = bobs.split('.').nth(1).unwrap();
     for forged in [
         sign(&claims(), "b", Some("a")),
         format!("{header}.{other_claims}.{signature}"),

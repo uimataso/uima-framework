@@ -81,8 +81,7 @@ impl IdTokenVerifier {
         Ok(verified.claims)
     }
 
-    /// Fails with the reason when `claims` aren't for this issuer and audience, at `now`, or are an
-    /// anonymous user's.
+    /// Why `claims` are refused at `now`, if they are.
     fn check(&self, claims: &Claims, now: Timestamp) -> Result<(), &'static str> {
         let earliest = now - Self::CLOCK_SKEW;
         let latest = now + Self::CLOCK_SKEW;
@@ -102,7 +101,7 @@ impl IdTokenVerifier {
     }
 }
 
-/// What an ID token says, where a claim that is neither an `Option` nor defaulted must be there.
+/// What an ID token says.
 #[derive(Deserialize)]
 pub(crate) struct Claims {
     iss: String,
@@ -119,19 +118,19 @@ pub(crate) struct Claims {
     #[serde(default)]
     pub(crate) email_verified: bool,
     pub(crate) name: Option<String>,
-    pub(crate) firebase: Option<FirebaseClaim>,
+    firebase: Option<FirebaseClaim>,
 }
 
 impl Claims {
-    fn sign_in_provider(&self) -> Option<&str> {
+    pub(crate) fn sign_in_provider(&self) -> Option<&str> {
         self.firebase.as_ref()?.sign_in_provider.as_deref()
     }
 }
 
 /// What Firebase adds.
 #[derive(Deserialize)]
-pub(crate) struct FirebaseClaim {
-    pub(crate) sign_in_provider: Option<String>,
+struct FirebaseClaim {
+    sign_in_provider: Option<String>,
 }
 
 fn refuse(reason: &'static str) -> PortError<InvalidIdToken> {

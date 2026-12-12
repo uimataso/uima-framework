@@ -7,14 +7,9 @@ use uima_time::jiff::Timestamp;
 
 use crate::id_token::IdTokenVerifier;
 
-/// Verifies the ID tokens Firebase issues to a project's users.
+/// Verifies the ID tokens Firebase issues to a project's users, refusing anonymous users.
 ///
-/// It fetches the keys that sign them when a token first needs one, and keeps them for as long as
-/// Google says. Clones share the keys. While the keys can't be fetched, a token that needs them
-/// fails with a [`Failure`](uima_core::Failure).
-///
-/// It logs why it refuses a token at `DEBUG`, such as another issuer when the project id is
-/// another project's. It refuses anonymous users, and the unsigned tokens of Firebase's emulator.
+/// Fails with a [`Failure`](uima_core::Failure) while Google's keys can't be fetched.
 #[derive(Clone)]
 pub struct FirebaseOidcVerifier {
     id_tokens: IdTokenVerifier,
@@ -50,15 +45,13 @@ impl OidcVerifier for FirebaseOidcVerifier {
         now: Timestamp,
     ) -> PortResult<VerifiedUser, InvalidIdToken> {
         let claims = self.id_tokens.verify(token, now).await?;
+        let provider = claims.sign_in_provider().map(to_provider);
         Ok(VerifiedUser {
             issuer: self.id_tokens.issuer().clone(),
             subject: claims.sub,
             email: claims.email.filter(|_| claims.email_verified),
             name: claims.name,
-            provider: claims
-                .firebase
-                .and_then(|firebase| firebase.sign_in_provider)
-                .map(to_provider),
+            provider,
         })
     }
 }
@@ -71,10 +64,10 @@ uima_core::text!(
 );
 
 /// The provider Firebase names `name`.
-fn to_provider(name: String) -> SignInProvider {
-    match name.as_str() {
+fn to_provider(name: &str) -> SignInProvider {
+    match name {
         "google.com" => SignInProvider::Google,
         "apple.com" => SignInProvider::Apple,
-        _ => SignInProvider::Other(name),
+        _ => SignInProvider::Other(name.to_owned()),
     }
 }
