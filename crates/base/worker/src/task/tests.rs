@@ -2,21 +2,14 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use serde::{Deserialize, Serialize};
-use tokio::time::Instant;
 use tracing::Level;
 use uima_log_tracing_subscriber::testing::{CapturedEvent, LogCapture};
 use uima_metrics::testing::MetricsCapture;
 use uima_queue::testing::MemoryTaskStore;
-use uima_queue::{TaskQueue as _, TaskStats};
+use uima_queue::{TaskId, TaskQueue as _, TaskStats};
 use uima_testing::{assert, check};
 
 use super::*;
-
-const CONFIG: TaskConfig = TaskConfig {
-    max_attempts: NonZeroU32::new(3).unwrap(),
-    timeout: TaskTimeout::from_secs(10),
-    concurrency: NonZeroUsize::new(2).unwrap(),
-};
 
 /// How long a `wait` task takes.
 const WAIT: Duration = Duration::from_secs(5);
@@ -24,42 +17,70 @@ const WAIT: Duration = Duration::from_secs(5);
 const SECRET: &str = "s3cr3t";
 
 #[tokio::test(start_paused = true)]
-async fn a_run_does_every_due_task_with_room_for_each() {
-    let (store, mut job, handled) = setup(CONFIG);
+async fn it_runs_every_due_task_with_room_for_each() {
+    let (store, worker, handled) = setup(config());
     for _ in 0..5 {
         store.add("wait").await;
     }
-    let started = Instant::now();
 
-    job.run_once(&CancelToken::new()).await.unwrap();
+    run_for(worker, WAIT * 3).await;
 
-    check!(handled.texts().len() == 5);
-    check!(handled.most_at_once() == 2);
     check!(
-        started.elapsed() == WAIT * 3,
+        handled.starts() == [secs(0), secs(0), WAIT, WAIT, WAIT * 2],
         "one starts as soon as another ends"
     );
+    check!(handled.most_at_once() == 2);
     check!(store.stats_now().await == TaskStats::default());
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_task_that_comes_due_starts_while_another_still_runs() {
+    let (store, worker, handled) = setup(config());
+    store.add("slow").await;
+
+    run_until(worker, async {
+        tokio::time::sleep(millis(1500)).await;
+        store.add("ok").await;
+        tokio::time::sleep(secs(2)).await;
+    })
+    .await;
+
+    check!(handled.texts() == ["slow", "ok"]);
+    check!(handled.starts()[1] <= millis(1500) + config().poll.get());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_task_that_ends_makes_room_that_is_claimed_at_once() {
+    let config = TaskConfig {
+        poll: TaskPoll::from_secs(60),
+        ..config()
+    };
+    let (store, worker, handled) = setup(config);
+    store.add("wait").await;
+
+    run_until(worker, async {
+        tokio::time::sleep(secs(1)).await;
+        store.add("wait").await;
+        tokio::time::sleep(WAIT).await;
+    })
+    .await;
+
+    check!(handled.starts() == [secs(0), WAIT], "not a poll later");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_failed_task_is_retried_later_each_time_then_given_up() {
-    let (store, mut job, handled) = setup(CONFIG);
+    let (store, worker, handled) = setup(config());
     store.add("fail").await;
     let logs = LogCapture::start();
 
-    // Due between 15 and 30 seconds after its first attempt, and 30 and 60 after its second.
-    for (early, due) in [(14, 30), (29, 60)] {
-        job.run_once(&CancelToken::new()).await.unwrap();
-        let attempts = handled.texts().len();
-        tokio::time::sleep(Duration::from_secs(early)).await;
-        job.run_once(&CancelToken::new()).await.unwrap();
-        check!(handled.texts().len() == attempts, "not yet due");
-        tokio::time::sleep(Duration::from_secs(due - early)).await;
-    }
-    job.run_once(&CancelToken::new()).await.unwrap();
+    run_for(worker, secs(100)).await;
 
     check!(handled.texts() == ["fail"; 3]);
+    // 15 to 30 seconds after its first attempt and 30 to 60 after its second, found within a poll.
+    let gaps = handled.gaps();
+    check!((secs(15)..=secs(31)).contains(&gaps[0]), "{gaps:?}");
+    check!((secs(30)..=secs(61)).contains(&gaps[1]), "{gaps:?}");
     let failed = logged(&logs, Level::WARN, "task failed");
     check!(failed.len() == 2);
     check!(failed[0].fields["error"] == "delete: down");
@@ -78,40 +99,51 @@ async fn a_failed_task_is_retried_later_each_time_then_given_up() {
 
 #[tokio::test(start_paused = true)]
 async fn a_failure_s_asked_wait_is_followed_unless_it_is_none() {
-    // Shorter and longer than the first delay, which is 15 to 30 seconds.
-    for (text, asked) in [("busy-port", 1), ("busy", 90)] {
-        let (store, mut job, handled) = setup(CONFIG);
+    // Up to a tenth longer than asked, found within a poll: shorter and longer than the first
+    // delay, and that delay, of 15 to 30 seconds, when the wait asked is none.
+    for (text, soonest, latest) in [
+        ("busy-port", secs(1), millis(2100)),
+        ("busy", secs(90), secs(100)),
+        ("busy-now", secs(15), secs(31)),
+    ] {
+        let (store, worker, handled) = setup(config());
         store.add(text).await;
 
-        job.run_once(&CancelToken::new()).await.unwrap();
-        tokio::time::sleep(Duration::from_secs(asked - 1)).await;
-        job.run_once(&CancelToken::new()).await.unwrap();
-        check!(handled.texts().len() == 1, "{text}: not yet due");
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        job.run_once(&CancelToken::new()).await.unwrap();
-        check!(handled.texts().len() == 2, "{text}");
-    }
+        run_for(worker, latest + secs(1)).await;
 
-    let (store, mut job, handled) = setup(CONFIG);
-    store.add("busy-now").await;
-    job.run_once(&CancelToken::new()).await.unwrap();
-    tokio::time::sleep(Duration::from_secs(1)).await;
-    job.run_once(&CancelToken::new()).await.unwrap();
-    check!(handled.texts().len() == 1, "the first delay instead");
+        let gaps = handled.gaps();
+        check!((soonest..=latest).contains(&gaps[0]), "{text}: {gaps:?}");
+    }
+}
+
+#[test]
+fn an_asked_wait_is_spread_up_to_a_tenth_longer_by_task() {
+    let asked = Failure::new(FailureKind::RateLimited, anyhow::anyhow!("429"))
+        .with_retry_after(Some(secs(100)));
+    let error = anyhow::Error::from(asked).context("delete");
+
+    let delays: Vec<_> = (1..=1000)
+        .map(|id| retry_delay(&claim(id, 1), &error))
+        .collect();
+
+    check!(
+        delays
+            .iter()
+            .all(|delay| (secs(100)..=secs(110)).contains(delay))
+    );
+    check!(delays.iter().any(|delay| *delay < secs(101)));
+    check!(delays.iter().any(|delay| *delay > secs(109)));
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_task_that_times_out_or_panics_fails() {
-    let (store, mut job, handled) = setup(CONFIG);
+    let (store, worker, handled) = setup(config());
     store.add("slow").await;
     store.add("panic").await;
     let logs = LogCapture::start();
-    let started = Instant::now();
 
-    let ran = job.run_once(&CancelToken::new()).await;
+    run_for(worker, config().timeout.get() + secs(1)).await;
 
-    check!(ran.is_ok());
-    check!(started.elapsed() == CONFIG.timeout.get());
     check!(handled.texts().len() == 2);
     let timed_out = logged(&logs, Level::WARN, "task failed");
     assert!(let [timed_out] = &timed_out[..]);
@@ -124,11 +156,11 @@ async fn a_task_that_times_out_or_panics_fails() {
 
 #[tokio::test(start_paused = true)]
 async fn a_task_that_can_t_be_read_fails_with_an_error_that_leaves_it_out() {
-    let (store, mut job, handled) = setup(CONFIG);
+    let (store, worker, handled) = setup(config());
     store.tasks.enqueue(&Secret::default()).await.unwrap();
     let logs = LogCapture::start();
 
-    job.run_once(&CancelToken::new()).await.unwrap();
+    run_for(worker, secs(1)).await;
 
     check!(handled.texts().is_empty());
     let failed = logged(&logs, Level::ERROR, "task failed");
@@ -141,10 +173,10 @@ async fn a_task_that_can_t_be_read_fails_with_an_error_that_leaves_it_out() {
 #[tokio::test(start_paused = true)]
 async fn a_task_claimed_past_its_last_attempt_is_given_up_without_running() {
     let config = TaskConfig {
-        max_attempts: NonZeroU32::MIN,
-        ..CONFIG
+        max_attempts: MaxAttempts::new(1).unwrap(),
+        ..config()
     };
-    let (store, mut job, handled) = setup(config);
+    let (store, worker, handled) = setup(config);
     store.add("ok").await;
     // An instance that stopped during the task's last attempt.
     let lease = config.timeout.get() + LEASE_MARGIN;
@@ -152,7 +184,7 @@ async fn a_task_claimed_past_its_last_attempt_is_given_up_without_running() {
     tokio::time::sleep(lease).await;
     let logs = LogCapture::start();
 
-    job.run_once(&CancelToken::new()).await.unwrap();
+    run_for(worker, secs(1)).await;
 
     check!(handled.texts().is_empty());
     check!(logs.has_message(Level::ERROR, "as its last attempt never ended"));
@@ -162,98 +194,91 @@ async fn a_task_claimed_past_its_last_attempt_is_given_up_without_running() {
 #[tokio::test(start_paused = true)]
 async fn once_cancelled_it_claims_no_more_and_ends_with_the_tasks_it_runs() {
     let config = TaskConfig {
-        concurrency: NonZeroUsize::MIN,
-        ..CONFIG
+        concurrency: TaskConcurrency::new(1).unwrap(),
+        ..config()
     };
-    let (store, mut job, handled) = setup(config);
+    let (store, worker, handled) = setup(config);
     store.add("wait").await;
     store.add("wait").await;
-    let cancel = CancelToken::new();
     let started = Instant::now();
 
-    let (ran, ()) = tokio::join!(job.run_once(&cancel), async {
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        cancel.cancel();
-    });
+    run_for(worker, secs(1)).await;
 
-    check!(ran.is_ok());
     check!(started.elapsed() == WAIT);
     check!(handled.texts() == ["wait"]);
     check!(store.stats_now().await.pending == 1);
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_failed_claim_fails_the_run_once_its_tasks_end_unless_it_lost_to_another() {
-    let config = TaskConfig {
-        concurrency: NonZeroUsize::MIN,
-        ..CONFIG
-    };
-    for (kind, fails) in [
-        (FailureKind::Unavailable, true),
-        (FailureKind::Conflict, false),
+async fn a_failed_claim_is_logged_and_made_again_a_poll_later() {
+    for (kind, level, message) in [
+        (
+            FailureKind::Unavailable,
+            Level::WARN,
+            "failed to claim tasks",
+        ),
+        (FailureKind::Conflict, Level::DEBUG, "claim lost to another"),
     ] {
-        let (store, mut job, handled) = setup(config);
-        store.add("wait").await;
-        store.add("wait").await;
+        let (store, worker, handled) = setup(config());
+        store.add("ok").await;
+        *store.claims_fail.lock().unwrap() = Some(kind);
         let logs = LogCapture::start();
 
-        let cancel = CancelToken::new();
-        let (ran, ()) = tokio::join!(job.run_once(&cancel), async {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            *store.claims_fail.lock().unwrap() = Some(kind);
-        });
+        run_until(worker, async {
+            tokio::time::sleep(millis(1500)).await;
+            *store.claims_fail.lock().unwrap() = None;
+            tokio::time::sleep(secs(1)).await;
+        })
+        .await;
 
-        check!(ran.is_err() == fails, "{kind:?}");
-        if let Err(error) = ran {
-            check!(format!("{error:#}") == "failed to claim tasks of kind note: store down");
-        }
-        check!(handled.texts() == ["wait"], "{kind:?}");
-        let lost = logs.has_message(Level::DEBUG, "claim lost to another");
-        check!(lost == !fails, "{kind:?}");
+        let failed = logged(&logs, level, message);
         check!(
-            store.stats_now().await.pending == 1,
-            "the task it ran is completed"
+            failed.len() == 2,
+            "{kind:?}: as it started, and a poll later"
         );
+        check!(failed[0].fields["error"] == "store down", "{kind:?}");
+        check!(handled.starts() == [secs(2)], "{kind:?}");
     }
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_write_that_isn_t_made_is_logged_and_the_task_runs_again_later() {
-    let (store, mut job, handled) = setup(CONFIG);
+    let (store, worker, handled) = setup(config());
     store.add("ok").await;
     store.writes_fail.store(true, Ordering::SeqCst);
     let logs = LogCapture::start();
+    let lease = config().timeout.get() + LEASE_MARGIN;
 
-    job.run_once(&CancelToken::new()).await.unwrap();
+    run_until(worker, async {
+        tokio::time::sleep(secs(1)).await;
+        store.writes_fail.store(false, Ordering::SeqCst);
+        tokio::time::sleep(lease + secs(1)).await;
+    })
+    .await;
 
     let failed = logged(&logs, Level::WARN, "failed to complete a task");
     assert!(let [failed] = &failed[..]);
     check!(failed.fields["error"] == "store down");
-
-    store.writes_fail.store(false, Ordering::SeqCst);
-    tokio::time::sleep(CONFIG.timeout.get() + LEASE_MARGIN).await;
-    job.run_once(&CancelToken::new()).await.unwrap();
     check!(handled.texts() == ["ok"; 2]);
     check!(store.stats_now().await == TaskStats::default());
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_claim_lasts_past_the_timeout_for_writing_what_came_of_the_run() {
-    let (store, mut job, _) = setup(CONFIG);
+    let (store, worker, _) = setup(config());
     store.add("slow").await;
     store.add("slow").await;
-    *store.writes_take.lock().unwrap() = LEASE_MARGIN - Duration::from_secs(1);
+    *store.writes_take.lock().unwrap() = LEASE_MARGIN - secs(1);
     let logs = LogCapture::start();
-    let cancel = CancelToken::new();
 
-    let (ran, ()) = tokio::join!(job.run_once(&cancel), async {
+    run_until(worker, async {
         // While its retry is written.
-        tokio::time::sleep(CONFIG.timeout.get() + LEASE_MARGIN / 2).await;
+        tokio::time::sleep(config().timeout.get() + LEASE_MARGIN / 2).await;
         let other = store.claim(Note::KIND, 10, LEASE_MARGIN).await.unwrap();
         check!(other.is_empty(), "another instance claims nothing");
-    });
+    })
+    .await;
 
-    check!(ran.is_ok());
     check!(!logs.has_message(Level::WARN, "claim was lost"));
 }
 
@@ -261,24 +286,16 @@ async fn a_claim_lasts_past_the_timeout_for_writing_what_came_of_the_run() {
 async fn once_cancelled_it_ends_at_most_the_margin_past_the_timeout() {
     // Writes taking less than the margin, and more.
     for (writes_take, ends) in [(20, 30), (40, 40)] {
-        let (store, mut job, _) = setup(CONFIG);
+        let (store, worker, _) = setup(config());
         store.add("slow").await;
         store.add("slow").await;
-        *store.writes_take.lock().unwrap() = Duration::from_secs(writes_take);
+        *store.writes_take.lock().unwrap() = secs(writes_take);
         let logs = LogCapture::start();
-        let cancel = CancelToken::new();
         let started = Instant::now();
 
-        let (ran, ()) = tokio::join!(job.run_once(&cancel), async {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            cancel.cancel();
-        });
+        run_for(worker, secs(1)).await;
 
-        check!(ran.is_ok());
-        check!(
-            started.elapsed() == Duration::from_secs(ends),
-            "{writes_take}s writes"
-        );
+        check!(started.elapsed() == secs(ends), "{writes_take}s writes");
         let late = logged(&logs, Level::WARN, "failed to retry a task in time").len();
         check!(
             late == if writes_take > 30 { 2 } else { 0 },
@@ -288,47 +305,50 @@ async fn once_cancelled_it_ends_at_most_the_margin_past_the_timeout() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_run_on_a_busy_queue_ends_after_claiming_for_a_minute() {
-    let config = TaskConfig {
-        concurrency: NonZeroUsize::MIN,
-        ..CONFIG
-    };
-    let metrics = MetricsCapture::new();
-    let _recording = metrics.start();
-    let (store, mut job, handled) = setup(config);
-    for _ in 0..20 {
-        store.add("wait").await;
-    }
+async fn once_cancelled_it_drops_the_claim_it_is_making() {
+    let (store, worker, _) = setup(config());
+    *store.claims_take.lock().unwrap() = secs(60 * 60);
     let started = Instant::now();
 
-    job.run_once(&CancelToken::new()).await.unwrap();
+    run_for(worker, secs(1)).await;
 
-    check!(started.elapsed() == CLAIM_FOR);
-    check!(handled.texts().len() == 12);
-    let pending = metrics.gauge("task_queue_pending_tasks", &[("task_kind", "note")]);
-    check!(pending == Some(8.0));
+    check!(started.elapsed() == secs(1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn once_cancelled_it_reads_the_stats_no_later_than_its_tasks_could_end() {
+    let (store, worker, _) = setup(config());
+    *store.stats_take.lock().unwrap() = secs(60 * 60);
+    let logs = LogCapture::start();
+    let started = Instant::now();
+
+    run_for(worker, secs(1)).await;
+
+    let lease = config().timeout.get() + LEASE_MARGIN;
+    check!(started.elapsed() == secs(1) + lease);
+    check!(logs.has_message(Level::WARN, "failed to read the task stats in time"));
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_panic_reading_a_task_or_writing_it_is_logged() {
     let store = Store::default();
     store.tasks.enqueue(&Bomb).await.unwrap();
-    let mut job = TaskJob::new(store.clone(), Bombs, CONFIG);
+    let worker = TaskWorker::new(store.clone(), Bombs, config());
     let logs = LogCapture::start();
 
-    job.run_once(&CancelToken::new()).await.unwrap();
+    run_for(worker, secs(1)).await;
 
     let failed = logged(&logs, Level::ERROR, "task failed");
     assert!(let [failed] = &failed[..]);
     check!(failed.fields["error"] == "bad bomb");
     check!(store.tasks.stats(Bomb::KIND).await.unwrap().pending == 1);
 
-    let (store, mut job, _) = setup(CONFIG);
+    let (store, worker, _) = setup(config());
     store.add("ok").await;
     store.writes_panic.store(true, Ordering::SeqCst);
     let logs = LogCapture::start();
 
-    job.run_once(&CancelToken::new()).await.unwrap();
+    run_for(worker, secs(1)).await;
 
     let panicked = logged(&logs, Level::ERROR, "settling a task panicked");
     assert!(let [panicked] = &panicked[..]);
@@ -336,50 +356,86 @@ async fn a_panic_reading_a_task_or_writing_it_is_logged() {
     check!(panicked.fields["task_kind"] == "note");
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_panic_claiming_or_reading_the_stats_is_logged() {
+    let (store, worker, _) = setup(config());
+    store.reads_panic.store(true, Ordering::SeqCst);
+    let logs = LogCapture::start();
+
+    run_for(worker, millis(1500)).await;
+
+    // As it started and a poll later, and as it stopped.
+    for message in ["claiming tasks panicked", "reading the task stats panicked"] {
+        let panicked = logged(&logs, Level::ERROR, message);
+        check!(panicked.len() == 2, "{message}");
+        check!(panicked[0].fields["error"] == "store broken", "{message}");
+    }
+}
+
 #[test]
 fn its_name_is_the_kind() {
-    let (_, job, _) = setup(CONFIG);
-    check!(job.name() == "note");
+    let (_, worker, _) = setup(config());
+    check!(worker.name() == "note");
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_metrics_show_the_store_s_stats_after_each_run() {
+async fn the_metrics_show_the_store_s_stats_as_it_starts_and_stops() {
     let config = TaskConfig {
-        max_attempts: NonZeroU32::MIN.saturating_add(1),
-        ..CONFIG
+        max_attempts: MaxAttempts::new(2).unwrap(),
+        ..config()
     };
     let metrics = MetricsCapture::new();
     let _recording = metrics.start();
-    let (store, mut job, _) = setup(config);
+    let (store, worker, _) = setup(config);
     store.add("busy").await;
     store.add("ok").await;
-    tokio::time::sleep(Duration::from_secs(20)).await;
-
-    job.run_once(&CancelToken::new()).await.unwrap();
-
+    tokio::time::sleep(secs(20)).await;
     let gauge = |name| metrics.gauge(name, &[("task_kind", "note")]);
-    check!(gauge("task_queue_pending_tasks") == Some(1.0));
-    check!(gauge("task_queue_oldest_pending_age_seconds") == Some(20.0));
-    check!(gauge("task_queue_given_up_tasks") == Some(0.0));
 
-    tokio::time::sleep(Duration::from_secs(90)).await;
-    job.run_once(&CancelToken::new()).await.unwrap();
+    run_until(worker, async {
+        tokio::time::sleep(millis(500)).await;
+        check!(gauge("task_queue_pending_tasks") == Some(2.0));
+        check!(gauge("task_queue_oldest_pending_age_seconds") == Some(20.0));
+        check!(gauge("task_queue_given_up_tasks") == Some(0.0));
+        // Past the second attempt of `busy`, 90 to 99 seconds after its first, and the stats of
+        // a minute in.
+        tokio::time::sleep(secs(110)).await;
+    })
+    .await;
 
     check!(gauge("task_queue_pending_tasks") == Some(0.0));
     check!(gauge("task_queue_oldest_pending_age_seconds") == Some(0.0));
     check!(gauge("task_queue_given_up_tasks") == Some(1.0));
 }
 
+#[tokio::test(start_paused = true)]
+async fn the_metrics_show_the_store_s_stats_every_minute_on_a_busy_queue_too() {
+    let config = TaskConfig {
+        concurrency: TaskConcurrency::new(1).unwrap(),
+        ..config()
+    };
+    let metrics = MetricsCapture::new();
+    let _recording = metrics.start();
+    let (store, worker, _) = setup(config);
+    let pending = || metrics.gauge("task_queue_pending_tasks", &[("task_kind", "note")]);
+
+    run_until(worker, async {
+        tokio::time::sleep(millis(2500)).await;
+        for _ in 0..20 {
+            store.add("wait").await;
+        }
+        tokio::time::sleep(secs(56)).await;
+        check!(pending() == Some(0.0), "as it started");
+        // Claimed from 3 seconds in, one at a time, so 11 are done a minute in.
+        tokio::time::sleep(secs(2)).await;
+        check!(pending() == Some(9.0), "a minute in");
+    })
+    .await;
+}
+
 #[test]
 fn backoff_doubles_up_to_an_hour_and_spreads_tasks_apart() {
-    let delay = |id, attempt| {
-        let claim = Claim {
-            id: uima_queue::TaskId::new(id).unwrap(),
-            attempt,
-        };
-        backoff(&claim)
-    };
-    let secs = Duration::from_secs;
+    let delay = |id, attempt| backoff(&claim(id, attempt));
     for (attempt, full) in [(1, 30), (2, 60), (3, 120), (8, 3600), (u32::MAX, 3600)] {
         for id in 1..100 {
             let delay = delay(id, attempt);
@@ -407,15 +463,56 @@ fn backoff_doubles_up_to_an_hour_and_spreads_tasks_apart() {
     check!(delay(1, 2) != delay(1, 3) / 2, "each attempt its own");
 }
 
-/// A store, a job running its notes through a [`Handler`] on `config`, and what it handled.
-fn setup(config: TaskConfig) -> (Store, TaskJob<Store, Handler>, Handled) {
+/// The config the tests run on, unless they change it.
+fn config() -> TaskConfig {
+    TaskConfig {
+        max_attempts: MaxAttempts::new(3).unwrap(),
+        timeout: TaskTimeout::from_secs(10),
+        concurrency: TaskConcurrency::new(2).unwrap(),
+        poll: TaskPoll::from_secs(1),
+    }
+}
+
+fn secs(secs: u64) -> Duration {
+    Duration::from_secs(secs)
+}
+
+fn millis(millis: u64) -> Duration {
+    Duration::from_millis(millis)
+}
+
+/// The claim of attempt `attempt` on the task `id`.
+fn claim(id: i64, attempt: u32) -> Claim {
+    Claim {
+        id: TaskId::new(id).unwrap(),
+        attempt,
+    }
+}
+
+/// A store, a worker running its notes through a [`Handler`] on `config`, and what it handled.
+fn setup(config: TaskConfig) -> (Store, TaskWorker<Store, Handler>, Handled) {
     let store = Store::default();
-    let handled = Handled::default();
+    let handled = Handled::new();
     let handler = Handler {
         handled: handled.clone(),
     };
-    let job = TaskJob::new(store.clone(), handler, config);
-    (store, job, handled)
+    let worker = TaskWorker::new(store.clone(), handler, config);
+    (store, worker, handled)
+}
+
+/// Runs `worker` for `how_long`, then cancels it and waits for it to stop.
+async fn run_for(worker: impl Subsystem, how_long: Duration) {
+    run_until(worker, tokio::time::sleep(how_long)).await;
+}
+
+/// Runs `worker` until `until` ends, then cancels it and waits for it to stop.
+async fn run_until(worker: impl Subsystem, until: impl Future<Output = ()>) {
+    let cancel = CancelToken::new();
+    let (ran, ()) = tokio::join!(worker.run(cancel.clone()), async {
+        until.await;
+        cancel.cancel();
+    });
+    ran.unwrap();
 }
 
 /// The events logged at `level` with `message`.
@@ -512,25 +609,50 @@ impl TaskHandler for Handler {
     }
 }
 
-/// The notes a [`Handler`] handled, and how many ran at once.
-#[derive(Clone, Default)]
+/// The notes a [`Handler`] handled, when each started, and how many ran at once.
+#[derive(Clone)]
 struct Handled {
-    texts: Arc<Mutex<Vec<String>>>,
+    since: Instant,
+    started: Arc<Mutex<Vec<(String, Duration)>>>,
     running: Arc<AtomicUsize>,
     most: Arc<AtomicUsize>,
 }
 
 impl Handled {
+    /// Notes the handling from now on.
+    fn new() -> Self {
+        Self {
+            since: Instant::now(),
+            started: Arc::default(),
+            running: Arc::default(),
+            most: Arc::default(),
+        }
+    }
+
     /// Notes the start of `text`, until the guard drops.
     fn start(&self, text: &str) -> impl Drop + use<> {
-        self.texts.lock().unwrap().push(text.to_owned());
+        let at = self.since.elapsed();
+        self.started.lock().unwrap().push((text.to_owned(), at));
         let running = self.running.fetch_add(1, Ordering::SeqCst) + 1;
         self.most.fetch_max(running, Ordering::SeqCst);
         Ended(Arc::clone(&self.running))
     }
 
     fn texts(&self) -> Vec<String> {
-        self.texts.lock().unwrap().clone()
+        let started = self.started.lock().unwrap();
+        started.iter().map(|(text, _)| text.clone()).collect()
+    }
+
+    /// When each note started, from the handler's creation.
+    fn starts(&self) -> Vec<Duration> {
+        let started = self.started.lock().unwrap();
+        started.iter().map(|(_, at)| *at).collect()
+    }
+
+    /// The time between each start and the next.
+    fn gaps(&self) -> Vec<Duration> {
+        let starts = self.starts();
+        starts.windows(2).map(|pair| pair[1] - pair[0]).collect()
     }
 
     fn most_at_once(&self) -> usize {
@@ -546,7 +668,7 @@ impl Drop for Ended {
     }
 }
 
-/// A [`MemoryTaskStore`] whose claims or writes can be made to fail, shared with the job.
+/// A [`MemoryTaskStore`] whose calls can be made to fail, slow or panic, shared with the worker.
 #[derive(Clone, Default)]
 struct Store(Arc<Inner>);
 
@@ -562,6 +684,9 @@ impl std::ops::Deref for Store {
 struct Inner {
     tasks: MemoryTaskStore,
     claims_fail: Mutex<Option<FailureKind>>,
+    claims_take: Mutex<Duration>,
+    reads_panic: AtomicBool,
+    stats_take: Mutex<Duration>,
     writes_fail: AtomicBool,
     writes_take: Mutex<Duration>,
     writes_panic: AtomicBool,
@@ -603,6 +728,11 @@ impl TaskStore for Store {
         limit: u32,
         lease: Duration,
     ) -> PortResult<Vec<ClaimedTask>> {
+        let takes = *self.claims_take.lock().unwrap();
+        tokio::time::sleep(takes).await;
+        if self.reads_panic.load(Ordering::SeqCst) {
+            panic!("store broken");
+        }
         if let Some(fails) = *self.claims_fail.lock().unwrap() {
             return Err(down(fails));
         }
@@ -625,6 +755,11 @@ impl TaskStore for Store {
     }
 
     async fn stats(&self, kind: TaskKind) -> PortResult<TaskStats> {
+        let takes = *self.stats_take.lock().unwrap();
+        tokio::time::sleep(takes).await;
+        if self.reads_panic.load(Ordering::SeqCst) {
+            panic!("store broken");
+        }
         self.tasks.stats(kind).await
     }
 }

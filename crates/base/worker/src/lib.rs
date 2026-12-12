@@ -43,7 +43,10 @@ mod task;
 
 pub use job::{Job, JobMetrics, Measured};
 pub use locked::{Locked, LockedMetrics};
-pub use task::{TaskConfig, TaskHandler, TaskJob, TaskMetrics, TaskTimeout};
+pub use task::{
+    MaxAttempts, TaskConcurrency, TaskConfig, TaskHandler, TaskMetrics, TaskPoll, TaskTimeout,
+    TaskWorker,
+};
 
 /// A panic as an error, with the message it was raised with when it has one.
 fn panic_error(panic: Box<dyn Any + Send>) -> anyhow::Error {

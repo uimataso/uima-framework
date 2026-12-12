@@ -1,33 +1,35 @@
-//! [`TaskJob`], a [`Job`] that runs the due tasks of one kind from a [`TaskStore`].
+//! [`TaskWorker`], a [`Subsystem`] that runs the due tasks of one kind from a [`TaskStore`].
 
 use std::future::Future;
-use std::num::{NonZeroU32, NonZeroUsize};
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::FutureExt as _;
-use tokio::task::JoinSet;
+use tokio::task::{JoinError, JoinSet};
 use tokio::time::Instant;
-use tracing::{debug, error, warn};
-use uima_cancel::CancelToken;
+use tracing::{debug, error, info, warn};
+use uima_cancel::{CancelExt as _, CancelToken};
 use uima_core::{Failure, FailureKind, PortError, PortResult};
 use uima_metrics::{Gauge, metrics};
 use uima_queue::{Claim, ClaimedTask, Task, TaskKind, TaskStore, Written};
+use uima_subsystem::Subsystem;
 
-use crate::{Job, panic_error};
+use crate::panic_error;
 
 #[cfg(test)]
 mod tests;
 
-/// How long past a run's timeout its claim lasts, for writing what came of it.
+/// How long past a task's timeout its claim lasts, for writing what came of its run.
 const LEASE_MARGIN: Duration = Duration::from_secs(30);
-/// How long a run claims tasks, so on a busy queue it still ends, with its metrics.
-const CLAIM_FOR: Duration = Duration::from_secs(60);
+/// How often a worker sets its [`TaskMetrics`] from the store's stats.
+const STATS_EVERY: Duration = Duration::from_secs(60);
 /// The most a task waits before its second attempt, doubling for each attempt after.
 const FIRST_DELAY: Duration = Duration::from_secs(30);
 /// The longest delay before any attempt.
 const LONGEST_DELAY: Duration = Duration::from_secs(60 * 60);
+/// The most a retry waits past the wait a [`Failure`] asks for, as a share of that wait.
+const ASKED_SPREAD: f64 = 0.1;
 
 /// Runs the tasks of one kind.
 pub trait TaskHandler: Send + Sync + 'static {
@@ -46,24 +48,41 @@ pub trait TaskHandler: Send + Sync + 'static {
     fn handle(&self, task: Self::Task) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
 
-/// How a [`TaskJob`] runs its tasks.
+/// How a [`TaskWorker`] runs its tasks.
 #[derive(Debug, Clone, Copy)]
 pub struct TaskConfig {
     /// How many times a task runs before it is given up.
-    pub max_attempts: NonZeroU32,
-    /// How long a run may take, after which it is dropped and counts as failed.
+    pub max_attempts: MaxAttempts,
+    /// How long a task's run may take, after which it is dropped and counts as failed.
     pub timeout: TaskTimeout,
-    /// How many tasks the job runs at once.
-    pub concurrency: NonZeroUsize,
+    /// How many tasks the worker runs at once.
+    pub concurrency: TaskConcurrency,
+    /// How long the worker waits to look again after finding no task due.
+    pub poll: TaskPoll,
 }
+
+uima_core::number!(
+    /// How many times a task runs at most, from 1 to 100.
+    pub MaxAttempts, u32, range = 1..=100
+);
 
 uima_core::duration!(
     /// How long a task's run may take, from a second to a day.
     pub TaskTimeout, range = Duration::from_secs(1)..=Duration::from_secs(24 * 60 * 60)
 );
 
-/// The metrics of a [`TaskJob`]'s tasks, with their kind as their `task_kind` label, from the
-/// store at the end of each run.
+uima_core::number!(
+    /// How many tasks a worker runs at once, from 1 to 1000.
+    pub TaskConcurrency, u32, range = 1..=1000
+);
+
+uima_core::duration!(
+    /// How long a worker waits to look for due tasks again, from a second to an hour.
+    pub TaskPoll, range = Duration::from_secs(1)..=Duration::from_secs(60 * 60)
+);
+
+/// The metrics of a [`TaskWorker`]'s tasks, with their kind as their `task_kind` label, from the
+/// store when the worker starts, every minute, and as it stops.
 #[metrics(labels(task_kind: &str))]
 pub struct TaskMetrics {
     /// Tasks to do, claimed ones and those waiting to be retried included.
@@ -79,17 +98,15 @@ pub struct TaskMetrics {
     given_up: Gauge,
 }
 
-/// A [`Job`] that runs the due tasks of its [`TaskHandler`]'s kind, for a runner such as
-/// [`periodic::Runner`](crate::periodic::Runner). Its name is the kind.
+/// A [`Subsystem`] that runs the due tasks of its [`TaskHandler`]'s kind. Its name is the kind.
 ///
 /// ```
-/// use std::num::{NonZeroU32, NonZeroUsize};
-///
 /// use serde::{Deserialize, Serialize};
 /// use uima_queue::{Task, TaskKind, TaskStore};
 /// use uima_subsystem::Subsystem;
-/// use uima_worker::periodic::{Behavior, Config, FirstRun, Period, Runner};
-/// use uima_worker::{TaskConfig, TaskHandler, TaskJob, TaskTimeout};
+/// use uima_worker::{
+///     MaxAttempts, TaskConcurrency, TaskConfig, TaskHandler, TaskPoll, TaskTimeout, TaskWorker,
+/// };
 ///
 /// #[derive(Serialize, Deserialize)]
 /// struct DeleteFile {
@@ -112,40 +129,35 @@ pub struct TaskMetrics {
 ///
 /// fn delete_files(store: impl TaskStore) -> impl Subsystem {
 ///     let config = TaskConfig {
-///         max_attempts: NonZeroU32::new(10).unwrap(),
+///         max_attempts: MaxAttempts::new(10).unwrap(),
 ///         timeout: TaskTimeout::from_secs(60),
-///         concurrency: NonZeroUsize::new(4).unwrap(),
+///         concurrency: TaskConcurrency::new(4).unwrap(),
+///         poll: TaskPoll::from_secs(5),
 ///     };
-///     let every = Config {
-///         behavior: Behavior::AfterEnd { every: Period::from_secs(5) },
-///         first_run: FirstRun::Immediately,
-///     };
-///     Runner::new(TaskJob::new(store, DeleteFiles, config), every)
+///     TaskWorker::new(store, DeleteFiles, config)
 /// }
 /// ```
 ///
-/// Each run claims the due tasks while it has room, for up to a minute, then waits for them.
-/// Each task runs on its own tokio task, and when it:
+/// It claims due tasks whenever it has room for them, and looks again [`TaskConfig::poll`] after
+/// finding none. Each task runs on its own tokio task, and when it:
 ///
 /// - succeeds, it is completed;
 /// - fails, times out or panics, it is retried 15 to 30 seconds later, the delay doubling with
-///   each attempt up to an hour, or after the wait its error asks for;
+///   each attempt up to an hour, or up to a tenth past the wait its error asks for;
 /// - fails its last attempt, it is given up with an error log.
 ///
 /// A task that can't be read as its kind fails, with an error log that leaves its payload out.
 /// A task claimed past its last attempt, as when the instances running it keep stopping, is
-/// given up without running.
+/// given up without running. A claim that fails is logged and made again later.
 ///
-/// Once cancelled, the job claims no more and ends when its tasks do, at most 30 seconds past
+/// Once cancelled, it claims no more and ends when its tasks do, at most 30 seconds past
 /// [`TaskConfig::timeout`]. A task cut off by a stop runs again once its claim ends.
-///
-/// A run fails when a claim does, unless the claim lost to another one.
-pub struct TaskJob<S, H> {
+pub struct TaskWorker<S, H> {
     shared: Arc<Shared<S, H>>,
 }
 
-impl<S: TaskStore, H: TaskHandler> TaskJob<S, H> {
-    /// A job running the tasks of `handler` from `store`, on `config`.
+impl<S: TaskStore, H: TaskHandler> TaskWorker<S, H> {
+    /// A worker running the tasks of `handler` from `store`, on `config`.
     pub fn new(store: S, handler: H, config: TaskConfig) -> Self {
         let shared = Shared {
             store,
@@ -158,76 +170,83 @@ impl<S: TaskStore, H: TaskHandler> TaskJob<S, H> {
     }
 }
 
-impl<S: TaskStore, H: TaskHandler> Job for TaskJob<S, H> {
+impl<S: TaskStore, H: TaskHandler> Subsystem for TaskWorker<S, H> {
     fn name(&self) -> &str {
         H::Task::KIND.as_str()
     }
 
-    async fn run_once(&mut self, cancel: &CancelToken) -> anyhow::Result<()> {
-        let kind = H::Task::KIND;
-        let config = self.shared.config;
+    async fn run(self, cancel: CancelToken) -> anyhow::Result<()> {
+        let task_kind = H::Task::KIND.as_str();
+        let shared = self.shared;
+        let config = shared.config;
         let lease = config.timeout.get() + LEASE_MARGIN;
-        let started = Instant::now();
         let mut running = JoinSet::new();
-        let mut claiming = true;
-        let mut claim_failed = None;
+        let mut next_claim = Instant::now();
+        let mut next_stats = Instant::now();
+        info!(task_kind, "started");
 
         loop {
-            let room = config.concurrency.get() - running.len();
-            claiming &= !cancel.is_cancelled() && started.elapsed() < CLAIM_FOR;
-            if claiming && room > 0 {
-                let limit = u32::try_from(room).unwrap_or(u32::MAX);
-                match self.shared.store.claim(kind, limit, lease).await {
-                    Ok(claimed) => {
-                        // Fewer than it had room for, so none was left due.
-                        claiming = claimed.len() == limit as usize;
-                        for task in claimed {
-                            running.spawn(Arc::clone(&self.shared).settle(task));
-                        }
-                    }
-                    Err(error) => {
-                        claiming = false;
-                        claim_failed = Some(error);
-                    }
+            while let Some(settled) = running.try_join_next() {
+                log_panic(task_kind, settled);
+            }
+            if cancel.is_cancelled() {
+                break;
+            }
+            let now = Instant::now();
+            if now >= next_stats {
+                next_stats = now + STATS_EVERY;
+                shared
+                    .record_stats(now + LEASE_MARGIN)
+                    .until_cancelled(&cancel)
+                    .await;
+                continue;
+            }
+            // At most the concurrency, which fits a `u32`.
+            let room = config
+                .concurrency
+                .get()
+                .saturating_sub(running.len() as u32);
+            if room > 0 && now >= next_claim {
+                let Some(claimed) = shared.claim(room, lease).until_cancelled(&cancel).await else {
+                    continue;
+                };
+                // Fewer than it had room for, so none was left due.
+                next_claim = match claimed.len() == room as usize {
+                    true => now,
+                    false => now + config.poll.get(),
+                };
+                for task in claimed {
+                    running.spawn(Arc::clone(&shared).settle(task));
                 }
                 continue;
             }
-            match running.join_next().await {
-                Some(Err(error)) if error.is_panic() => {
-                    let error = panic_error(error.into_panic());
-                    error!(
-                        task_kind = kind.as_str(),
-                        error = &*error,
-                        "settling a task panicked"
-                    );
+            let wake = match room > 0 {
+                true => next_claim.min(next_stats),
+                false => next_stats,
+            };
+            tokio::select! {
+                () = cancel.cancelled() => {}
+                Some(settled) = running.join_next() => {
+                    log_panic(task_kind, settled);
+                    // Its room may take a task that came due since.
+                    next_claim = Instant::now();
                 }
-                // Cancelled, which happens only once the runtime is shutting down.
-                Some(_) => {}
-                None => break,
+                () = tokio::time::sleep_until(wake) => {}
             }
         }
 
-        self.shared.record_stats().await;
-        match claim_failed {
-            Some(PortError::Failed(failure)) if failure.kind() == FailureKind::Conflict => {
-                let error = anyhow::Error::from(failure);
-                debug!(
-                    task_kind = kind.as_str(),
-                    error = &*error,
-                    "claim lost to another, left to the next run"
-                );
-                Ok(())
-            }
-            Some(error) => {
-                Err(anyhow::Error::from(error)
-                    .context(format!("failed to claim tasks of kind {kind}")))
-            }
-            None => Ok(()),
+        // The tasks it runs end by then, as each ends within its timeout and a write's margin.
+        let stop_by = Instant::now() + lease;
+        while let Some(settled) = running.join_next().await {
+            log_panic(task_kind, settled);
         }
+        shared.record_stats(stop_by).await;
+        info!(task_kind, "stopped");
+        Ok(())
     }
 }
 
-/// What each of a [`TaskJob`]'s tasks runs with.
+/// What a [`TaskWorker`] and each of its tasks run with.
 struct Shared<S, H> {
     store: S,
     handler: H,
@@ -235,6 +254,27 @@ struct Shared<S, H> {
 }
 
 impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
+    /// Claims up to `limit` due tasks for `lease`, or none when the claim fails, which it logs.
+    async fn claim(&self, limit: u32, lease: Duration) -> Vec<ClaimedTask> {
+        let kind = H::Task::KIND;
+        let task_kind = kind.as_str();
+        let error = match caught(self.store.claim(kind, limit, lease)).await {
+            Ok(Ok(claimed)) => return claimed,
+            Ok(Err(PortError::Failed(failure))) if failure.kind() == FailureKind::Conflict => {
+                let error = anyhow::Error::from(failure);
+                debug!(task_kind, error = &*error, "claim lost to another");
+                return Vec::new();
+            }
+            Ok(Err(error)) => anyhow::Error::from(error),
+            Err(panic) => {
+                error!(task_kind, error = &*panic, "claiming tasks panicked");
+                return Vec::new();
+            }
+        };
+        warn!(task_kind, error = &*error, "failed to claim tasks");
+        Vec::new()
+    }
+
     /// Runs `task` and writes what came of it, or settles it without running when it can't run.
     async fn settle(self: Arc<Self>, task: ClaimedTask) {
         let ClaimedTask { claim, payload } = task;
@@ -302,7 +342,7 @@ impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
             return;
         }
 
-        let delay = asked_wait(&error).unwrap_or_else(|| backoff(&claim));
+        let delay = retry_delay(&claim, &error);
         if bug {
             error!(task_kind, task_id, attempt, error = &*error, retry_in = ?delay, "task failed");
         } else {
@@ -348,27 +388,56 @@ impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
         }
     }
 
-    /// Sets the [`TaskMetrics`] from the store's stats.
-    async fn record_stats(&self) {
+    /// Sets the [`TaskMetrics`] from the store's stats, unless they aren't read by `by`.
+    async fn record_stats(&self, by: Instant) {
         let kind = H::Task::KIND;
-        let stats = match self.store.stats(kind).await {
-            Ok(stats) => stats,
-            Err(error) => {
+        let task_kind = kind.as_str();
+        let read = tokio::time::timeout_at(by, caught(self.store.stats(kind))).await;
+        let stats = match read {
+            Ok(Ok(Ok(stats))) => stats,
+            Ok(Ok(Err(error))) => {
                 let error = anyhow::Error::from(error);
-                warn!(
-                    task_kind = kind.as_str(),
-                    error = &*error,
-                    "failed to read the task stats"
+                warn!(task_kind, error = &*error, "failed to read the task stats");
+                return;
+            }
+            Ok(Err(panic)) => {
+                error!(
+                    task_kind,
+                    error = &*panic,
+                    "reading the task stats panicked"
                 );
                 return;
             }
+            Err(_) => {
+                warn!(task_kind, "failed to read the task stats in time");
+                return;
+            }
         };
-        let metrics = TaskMetrics::with(kind.as_str());
+        let metrics = TaskMetrics::with(task_kind);
         metrics.pending().set(stats.pending as f64);
         let oldest = stats.oldest_age.unwrap_or_default();
         metrics.oldest_pending_age().set(oldest.as_secs_f64());
         metrics.given_up().set(stats.given_up as f64);
     }
+}
+
+/// Logs the panic of a task's settling, if `settled` is one.
+fn log_panic(task_kind: &str, settled: Result<(), JoinError>) {
+    // Cancelled otherwise, which happens only once the runtime is shutting down.
+    if let Err(error) = settled
+        && error.is_panic()
+    {
+        let error = panic_error(error.into_panic());
+        error!(task_kind, error = &*error, "settling a task panicked");
+    }
+}
+
+/// The output of `future`, or its panic as an error.
+async fn caught<T>(future: impl Future<Output = T>) -> anyhow::Result<T> {
+    AssertUnwindSafe(future)
+        .catch_unwind()
+        .await
+        .map_err(panic_error)
 }
 
 /// The log fields of the task of `claim`, of kind `kind`.
@@ -388,6 +457,18 @@ enum Failed {
     Error(anyhow::Error),
     Panicked(anyhow::Error),
     Unreadable(anyhow::Error),
+}
+
+/// The delay before the attempt after `claim`'s, which failed with `error`.
+///
+/// It is the wait a [`Failure`] in `error` asks for, up to [`ASKED_SPREAD`] of it longer, or the
+/// [`backoff`] when none asks. Where in that range is set by the task and attempt, so tasks asked
+/// to wait together are retried apart.
+fn retry_delay(claim: &Claim, error: &anyhow::Error) -> Duration {
+    match asked_wait(error) {
+        Some(asked) => asked.saturating_add(asked.mul_f64(ASKED_SPREAD * spread(claim))),
+        None => backoff(claim),
+    }
 }
 
 /// The wait a [`Failure`] in `error` asks for, unless it is zero.
@@ -428,7 +509,7 @@ fn spread(claim: &Claim) -> f64 {
     (x >> 11) as f64 / (1_u64 << 53) as f64
 }
 
-/// `written`, unless it outlasts the claim's margin past the run.
+/// `written`, unless it outlasts the claim's margin past the task's run.
 async fn in_time(
     written: impl Future<Output = PortResult<Written>>,
 ) -> Option<PortResult<Written>> {
