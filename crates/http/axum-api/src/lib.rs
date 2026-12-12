@@ -56,18 +56,23 @@ use std::fmt;
 use axum::response::{IntoResponse as _, Response};
 use axum::routing::Router;
 use uima_http_api::{ApiError, ErrorResponse, FrameworkError};
-use uima_http_axum::LoggedError;
+use uima_http_axum::{ErrorCode, LoggedError};
 
 pub use extract::{ApiJson, ApiPath, ApiQuery, ApiRejection};
 pub use uima_http_axum_api_macro::IntoResponse;
 
-/// The response to `error`: its status and its [`ErrorResponse`]. A 5xx response also carries
-/// the error's `{:?}` as a [`LoggedError`], for `uima_http_axum::Trace` to log.
+/// Builds the response to `error`, with its status, its [`ErrorResponse`] and its [`ErrorCode`].
+///
+/// A 5xx response also carries the error's `{:?}` as a [`LoggedError`], for
+/// `uima_http_axum::Trace` to log.
 ///
 /// [`IntoResponse`](macro@IntoResponse) derives an `IntoResponse` that calls it.
 pub fn error_response(error: &(impl ApiError + fmt::Debug + ?Sized)) -> Response {
     let status = error.status();
     let mut response = (status, axum::Json(ErrorResponse::new(error))).into_response();
+    response
+        .extensions_mut()
+        .insert(ErrorCode::new(error.error_code()));
     if status.is_server_error() {
         response.extensions_mut().insert(LoggedError::new(error));
     }

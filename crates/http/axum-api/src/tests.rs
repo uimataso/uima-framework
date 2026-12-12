@@ -60,10 +60,16 @@ async fn send(method: Method, uri: &str, ty: Option<&str>, body: Body) -> (Statu
     }
     let response = router().oneshot(request.body(body).unwrap()).await.unwrap();
     let status = response.status();
+    let code = response.extensions().get::<ErrorCode>().copied();
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
         .unwrap();
-    (status, serde_json::from_slice(&bytes).unwrap())
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    if status.is_client_error() || status.is_server_error() {
+        assert!(let Some(code) = code, "{status} {body}");
+        check!(body["error_code"] == code.as_str());
+    }
+    (status, body)
 }
 
 async fn post_json(ty: Option<&str>, body: impl Into<Body>) -> (StatusCode, Value) {
@@ -219,14 +225,18 @@ async fn a_method_the_path_doesnt_take_is_a_405() {
 }
 
 #[test]
-fn a_5xx_carries_the_error_to_log_and_a_4xx_doesnt() {
+fn every_error_carries_its_code_and_a_5xx_its_error_to_log() {
     let internal = FrameworkError::InternalError(anyhow::anyhow!("db down").context("load user"));
     let response = error_response(&internal);
     assert!(let Some(logged) = response.extensions().get::<LoggedError>());
     check!(format!("{logged:?}").contains("db down"));
+    let code = response.extensions().get::<ErrorCode>();
+    check!(code == Some(&ErrorCode::new("internal-error")));
 
     let response = error_response(&FrameworkError::NotFound);
     check!(response.extensions().get::<LoggedError>().is_none());
+    let code = response.extensions().get::<ErrorCode>();
+    check!(code == Some(&ErrorCode::new("not-found")));
 }
 
 #[tokio::test]

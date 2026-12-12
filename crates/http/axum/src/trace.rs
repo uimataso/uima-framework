@@ -197,6 +197,26 @@ impl LoggedError {
     }
 }
 
+/// The `error_code` an error response carries in its extensions, for a layer to read.
+///
+/// Only a response `uima_http_axum_api::error_response` built has one; a layer gets `None` for
+/// any other error response, such as an axum extractor's own rejection or the 403 of
+/// [`OriginAuth`] and [`SameOrigin`](crate::SameOrigin).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ErrorCode(&'static str);
+
+impl ErrorCode {
+    /// The code as the response body's `error_code`, such as `not-found`.
+    pub fn new(code: &'static str) -> Self {
+        Self(code)
+    }
+
+    /// The code, as [`ErrorCode::new`] took it.
+    pub fn as_str(&self) -> &'static str {
+        self.0
+    }
+}
+
 /// Logs a 5xx response once, with its [`LoggedError`], and an error the inner service returns in
 /// place of a response; `tower_http`'s debug event for every response stays.
 #[derive(Debug, Clone, Copy)]
