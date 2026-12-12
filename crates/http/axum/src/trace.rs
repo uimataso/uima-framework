@@ -206,10 +206,12 @@ impl LoggedError {
 pub struct ErrorCode(&'static str);
 
 impl ErrorCode {
+    /// The code as the response body's `error_code`, such as `not-found`.
     pub fn new(code: &'static str) -> Self {
         Self(code)
     }
 
+    /// The code, as [`ErrorCode::new`] took it.
     pub fn as_str(&self) -> &'static str {
         self.0
     }

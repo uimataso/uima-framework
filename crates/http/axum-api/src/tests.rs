@@ -230,19 +230,13 @@ fn every_error_carries_its_code_and_a_5xx_its_error_to_log() {
     let response = error_response(&internal);
     assert!(let Some(logged) = response.extensions().get::<LoggedError>());
     check!(format!("{logged:?}").contains("db down"));
-    let code = response
-        .extensions()
-        .get::<ErrorCode>()
-        .map(ErrorCode::as_str);
-    check!(code == Some("internal-error"));
+    let code = response.extensions().get::<ErrorCode>();
+    check!(code == Some(&ErrorCode::new("internal-error")));
 
     let response = error_response(&FrameworkError::NotFound);
     check!(response.extensions().get::<LoggedError>().is_none());
-    let code = response
-        .extensions()
-        .get::<ErrorCode>()
-        .map(ErrorCode::as_str);
-    check!(code == Some("not-found"));
+    let code = response.extensions().get::<ErrorCode>();
+    check!(code == Some(&ErrorCode::new("not-found")));
 }
 
 #[tokio::test]
