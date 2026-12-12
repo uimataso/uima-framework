@@ -1,5 +1,4 @@
-//! Background work in a service, such as a job that runs on a schedule, or one that runs the
-//! tasks of a queue.
+//! Background work in a service, such as a job that runs on a schedule.
 //!
 //! # Examples
 //!
