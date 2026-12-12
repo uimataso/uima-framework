@@ -3943,6 +3943,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "uima-auth-axum-api"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "uima-auth",
+ "uima-http-api",
+ "uima-http-axum-api",
+ "uima-port-macro",
+ "uima-testing",
+ "uima-time",
+ "utoipa",
+]
+
+[[package]]
 name = "uima-auth-http-reqwest"
 version = "0.0.0"
 dependencies = [

@@ -239,6 +239,22 @@ fn every_error_carries_its_code_and_a_5xx_its_error_to_log() {
     check!(code == Some(&ErrorCode::new("not-found")));
 }
 
+#[test]
+fn a_401_asks_for_a_bearer_token() {
+    let invalid = FrameworkError::InvalidAuthToken {
+        message: "expired".to_owned(),
+    };
+    for (error, challenge) in [
+        (FrameworkError::Unauthorized, Some("Bearer")),
+        (invalid, Some(r#"Bearer error="invalid_token""#)),
+        (FrameworkError::NotFound, None),
+    ] {
+        let response = error_response(&error);
+        let header = response.headers().get(WWW_AUTHENTICATE);
+        check!(header.map(|value| value.to_str().unwrap()) == challenge);
+    }
+}
+
 #[tokio::test]
 async fn a_body_that_fails_to_arrive_is_invalid_body() {
     let chunks = [Ok(Bytes::from("{")), Err(std::io::Error::other("reset"))];
