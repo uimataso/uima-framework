@@ -1,4 +1,4 @@
-//! [`IdTokenVerifier`], which checks one issuer's ID tokens.
+//! [`IdTokenVerifier`], which checks ID tokens in the form Firebase issues them.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,7 +14,7 @@ use uima_time::jiff::Timestamp;
 
 use crate::keys::Keys;
 
-/// Verifies the ID tokens `issuer` issues for `audience`, by the keys it publishes.
+/// Verifies the ID tokens, in Firebase's form, that `issuer` issues for `audience`.
 #[derive(Clone)]
 pub(crate) struct IdTokenVerifier {
     keys: Arc<Keys>,
