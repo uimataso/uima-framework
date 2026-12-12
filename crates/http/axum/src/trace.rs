@@ -197,6 +197,20 @@ impl LoggedError {
     }
 }
 
+/// The `error_code` an error response carries in its extensions, for a layer to read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ErrorCode(&'static str);
+
+impl ErrorCode {
+    pub fn new(code: &'static str) -> Self {
+        Self(code)
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        self.0
+    }
+}
+
 /// Logs a 5xx response once, with its [`LoggedError`], and an error the inner service returns in
 /// place of a response; `tower_http`'s debug event for every response stays.
 #[derive(Debug, Clone, Copy)]

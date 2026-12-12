@@ -56,7 +56,7 @@ use std::fmt;
 use axum::response::{IntoResponse as _, Response};
 use axum::routing::Router;
 use uima_http_api::{ApiError, ErrorResponse, FrameworkError};
-use uima_http_axum::LoggedError;
+use uima_http_axum::{ErrorCode, LoggedError};
 
 pub use extract::{ApiJson, ApiPath, ApiQuery, ApiRejection};
 pub use uima_http_axum_api_macro::IntoResponse;
@@ -65,31 +65,20 @@ pub use uima_http_axum_api_macro::IntoResponse;
 /// response also carries the error's `{:?}` as a [`LoggedError`], for `uima_http_axum::Trace` to
 /// log.
 ///
+/// An error response built elsewhere, such as an axum extractor's own rejection, has no
+/// [`ErrorCode`].
+///
 /// [`IntoResponse`](macro@IntoResponse) derives an `IntoResponse` that calls it.
 pub fn error_response(error: &(impl ApiError + fmt::Debug + ?Sized)) -> Response {
     let status = error.status();
     let mut response = (status, axum::Json(ErrorResponse::new(error))).into_response();
     response
         .extensions_mut()
-        .insert(ErrorCode(error.error_code()));
+        .insert(ErrorCode::new(error.error_code()));
     if status.is_server_error() {
         response.extensions_mut().insert(LoggedError::new(error));
     }
     response
-}
-
-/// The `error_code` of a response [`error_response`] built, in its extensions for a middleware to
-/// log.
-///
-/// An error response built elsewhere has none, such as axum's own extractors' rejections and the
-/// 403 of `uima_http_axum`'s layers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ErrorCode(&'static str);
-
-impl ErrorCode {
-    pub fn as_str(&self) -> &'static str {
-        self.0
-    }
 }
 
 /// `router` with a path it has no route for answering `not-found`, and a method its path doesn't
