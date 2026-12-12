@@ -1,15 +1,18 @@
-//! Tests of the verifier against an issuer on a local port.
+//! Tests of the verifier, against an issuer on a local port or, when ignored, Google.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use uima_auth::oidc::{InvalidIdToken, OidcVerifier as _, SignInProvider, VerifiedUser};
+use uima_client_http_reqwest::HttpClient;
 use uima_core::{FailureKind, PortError};
 use uima_testing::{assert, check};
 use uima_time::jiff::Timestamp;
 
 use crate::FirebaseOidcVerifier;
+use crate::keys::Keys;
 use crate::testing::{PROJECT, TestIssuer, at, claims, public_key, sign, token};
 
 #[tokio::test]
@@ -245,6 +248,16 @@ async fn sign_ins_at_once_share_a_fetch_that_outlives_the_first() {
     let (second, third, ()) = tokio::join!(second, third, release);
     check!(second.is_ok() && third.is_ok());
     check!(issuer.fetches() == 1);
+}
+
+#[tokio::test]
+#[ignore = "fetches from Google"]
+async fn fetches_googles_keys() {
+    let http = HttpClient::new("firebase").unwrap();
+    let keys = Arc::new(Keys::new(http, FirebaseOidcVerifier::KEYS_URL.to_owned()));
+
+    // Fails unless the answer has an RS256 key.
+    check!(let Ok(None) = keys.get("no-such-key".to_owned()).await);
 }
 
 async fn user_of(verifier: &FirebaseOidcVerifier, token: &str) -> VerifiedUser {

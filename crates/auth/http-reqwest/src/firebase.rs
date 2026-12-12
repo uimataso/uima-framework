@@ -18,7 +18,7 @@ pub struct FirebaseOidcVerifier {
 impl FirebaseOidcVerifier {
     /// Where Google publishes the keys that sign Firebase's ID tokens, as JWKs. Firebase's docs
     /// give the same keys as x509 certificates, which would need parsing.
-    const KEYS_URL: &str =
+    pub(crate) const KEYS_URL: &str =
         "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 
     /// A verifier for the users of `project`, which fetches the keys through `http`.
