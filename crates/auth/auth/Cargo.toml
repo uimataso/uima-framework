@@ -17,6 +17,7 @@ testing = ["dep:uima-testing", "tokio/macros"]
 uima-cancel = { workspace = true }
 uima-core = { workspace = true }
 uima-metrics = { workspace = true }
+uima-port-macro = { workspace = true }
 uima-time = { workspace = true, features = ["serde"] }
 uima-worker = { workspace = true }
 

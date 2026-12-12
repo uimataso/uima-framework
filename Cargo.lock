@@ -3912,6 +3912,7 @@ dependencies = [
  "uima-core",
  "uima-log-tracing-subscriber",
  "uima-metrics",
+ "uima-port-macro",
  "uima-testing",
  "uima-time",
  "uima-worker",
