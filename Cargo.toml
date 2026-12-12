@@ -22,6 +22,7 @@ todo = "warn"
 # local crates
 uima-auth = { path = "./crates/auth/auth", version = "0.0.0" }
 uima-cancel = { path = "./crates/base/cancel", version = "0.0.0" }
+uima-client-http-reqwest = { path = "./crates/client/http-reqwest", version = "0.0.0" }
 uima-client-postgres-sqlx = { path = "./crates/client/postgres-sqlx", version = "0.0.0" }
 uima-config = { path = "./crates/base/config", version = "0.0.0" }
 uima-core = { path = "./crates/base/core", version = "0.0.0" }
