@@ -24,7 +24,7 @@ mod tests;
 const LEASE_MARGIN: Duration = Duration::from_secs(30);
 /// How long a run claims tasks, so on a busy queue it still ends, with its metrics.
 const CLAIM_FOR: Duration = Duration::from_secs(60);
-/// The longest delay before a task's second attempt, which doubles with each attempt after.
+/// The most a task waits before its second attempt, doubling for each attempt after.
 const FIRST_DELAY: Duration = Duration::from_secs(30);
 /// The longest delay before any attempt.
 const LONGEST_DELAY: Duration = Duration::from_secs(60 * 60);
@@ -35,11 +35,14 @@ pub trait TaskHandler: Send + Sync + 'static {
 
     /// Runs `task`.
     ///
-    /// An error retries the task, after the wait a [`Failure`] in its chain asks for. `?` keeps
-    /// the wait of a port without a contract error. Turn another port's error into a [`Failure`]
-    /// with [`failure_context`](uima_core::FailureContext::failure_context) to keep it.
-    ///
     /// A task can run again after it succeeded, so running it twice must do no harm.
+    ///
+    /// An error retries the task later. When a [`Failure`] in the error's chain asks for a wait,
+    /// the retry waits that long.
+    ///
+    /// `?` keeps that wait only for a port whose error is `PortError<!>`, one with no contract
+    /// errors. Turn another port's error into a [`Failure`] with
+    /// [`failure_context`](uima_core::FailureContext::failure_context) to keep it.
     fn handle(&self, task: Self::Task) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
 
@@ -121,21 +124,22 @@ pub struct TaskMetrics {
 /// }
 /// ```
 ///
-/// Each run claims the tasks that are due while it has room for them, for up to a minute, and
-/// ends when the tasks it claimed do. Each task runs on its own tokio task. One that succeeds is
-/// completed. One that fails, times out or panics is retried, and given up with an error log after
-/// its last attempt. Its first retry is 15 to 30 seconds later, the delay doubling with each
-/// attempt up to an hour, unless the error asks for another wait. A task that can't be read as its
-/// kind fails too, with an error log that leaves its payload out. One claimed past its last
-/// attempt, as when the instances running it keep stopping during its run, is given up without
-/// running.
+/// Each run claims the due tasks while it has room, for up to a minute, then waits for them.
+/// Each task runs on its own tokio task, and when it:
 ///
-/// Once cancelled, it claims no more and ends when the tasks it runs do, at most 30 seconds past
-/// [`TaskConfig::timeout`]. A task whose run is dropped, as when the process stops, runs again
-/// once its claim ends, its timeout plus 30 seconds after it was claimed.
+/// - succeeds, it is completed;
+/// - fails, times out or panics, it is retried 15 to 30 seconds later, the delay doubling with
+///   each attempt up to an hour, or after the wait its error asks for;
+/// - fails its last attempt, it is given up with an error log.
 ///
-/// A run fails when a claim does, after the tasks it runs end, unless the claim lost to another
-/// one, which the next run tries again.
+/// A task that can't be read as its kind fails, with an error log that leaves its payload out.
+/// A task claimed past its last attempt, as when the instances running it keep stopping, is
+/// given up without running.
+///
+/// Once cancelled, the job claims no more and ends when its tasks do, at most 30 seconds past
+/// [`TaskConfig::timeout`]. A task cut off by a stop runs again once its claim ends.
+///
+/// A run fails when a claim does, unless the claim lost to another one.
 pub struct TaskJob<S, H> {
     shared: Arc<Shared<S, H>>,
 }
