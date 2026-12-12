@@ -199,9 +199,9 @@ impl LoggedError {
 
 /// The `error_code` an error response carries in its extensions, for a layer to read.
 ///
-/// `uima_http_axum_api::error_response` puts one on every response it builds. Other error
-/// responses have none, such as axum's own extractors' rejections and the 403 of [`OriginAuth`]
-/// and [`SameOrigin`](crate::SameOrigin).
+/// Only a response `uima_http_axum_api::error_response` built has one; a layer gets `None` for
+/// any other error response, such as an axum extractor's own rejection or the 403 of
+/// [`OriginAuth`] and [`SameOrigin`](crate::SameOrigin).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ErrorCode(&'static str);
 
