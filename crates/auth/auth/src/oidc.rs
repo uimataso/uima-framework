@@ -75,8 +75,8 @@ pub struct VerifiedUser {
 }
 
 uima_core::text!(
-    /// Who issued a token, its `iss` as the token has it, of 1 to 255 printable ASCII characters
-    /// other than a space.
+    /// Who issued a token, such as its `iss`, of 1 to 255 printable ASCII characters other than a
+    /// space, kept as given.
     pub OidcIssuer,
     len = 1..=255,
     chars = |c| c.is_ascii_graphic(),
@@ -109,7 +109,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn issuer_is_up_to_255_printable_ascii_characters_kept_as_the_token_has_it() {
+    fn issuer_is_up_to_255_printable_ascii_characters_kept_as_given() {
         let longest = format!("https://{}", "a".repeat(247));
         for issuer in [
             "https://accounts.google.com",
