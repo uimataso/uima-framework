@@ -15,8 +15,7 @@ use uima_core::{Failure, FailureKind, PortError, PortResult};
 use uima_metrics::{Gauge, metrics};
 use uima_queue::{Claim, ClaimedTask, Task, TaskKind, TaskStore, Written};
 
-use crate::Job;
-use crate::periodic::panic_error;
+use crate::{Job, panic_error};
 
 #[cfg(test)]
 mod tests;

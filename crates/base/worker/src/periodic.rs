@@ -5,7 +5,6 @@
 //! A [`Runner`] keeps the [`RunnerMetrics`], and runs its job [`Measured`], which keeps the
 //! [`JobMetrics`](crate::JobMetrics) of each run.
 
-use std::any::Any;
 use std::panic::AssertUnwindSafe;
 use std::time::Duration;
 
@@ -19,7 +18,7 @@ use uima_time::{Clock, SystemClock, TimestampExt as _};
 use uima_metrics::{Gauge, metrics};
 use uima_subsystem::Subsystem;
 
-use crate::{Job, Locked, Measured};
+use crate::{Job, Locked, Measured, panic_error};
 
 #[cfg(test)]
 mod tests;
@@ -255,18 +254,4 @@ struct Ran {
     scheduled: Instant,
     started: Instant,
     finished: Instant,
-}
-
-/// A panic as an error, with the message it was raised with when it has one.
-pub(crate) fn panic_error(panic: Box<dyn Any + Send>) -> anyhow::Error {
-    let message = panic
-        .downcast::<String>()
-        .map(|message| *message)
-        .or_else(|panic| {
-            panic
-                .downcast::<&str>()
-                .map(|message| (*message).to_owned())
-        })
-        .unwrap_or_else(|_| "no message".to_owned());
-    anyhow::anyhow!(message)
 }

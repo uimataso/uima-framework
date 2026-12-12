@@ -321,26 +321,6 @@ async fn a_run_failing_or_panicking_while_stopping_is_the_error_it_ends_with() {
     check!(ended.is_ok());
 }
 
-#[test]
-fn a_panic_is_an_error_with_its_message_whether_fixed_or_formatted() {
-    let number = 7;
-    let panics = [
-        (std::panic::catch_unwind(|| panic!("broken")), "broken"),
-        (
-            std::panic::catch_unwind(|| panic!("broken {number}")),
-            "broken 7",
-        ),
-        (
-            std::panic::catch_unwind(|| std::panic::panic_any(number)),
-            "no message",
-        ),
-    ];
-    for (panic, message) in panics {
-        assert!(let Err(panic) = panic);
-        check!(panic_error(panic).to_string() == message);
-    }
-}
-
 /// A job whose runs do nothing.
 struct Idle;
 
