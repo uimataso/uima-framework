@@ -18,7 +18,6 @@ use crate::id_token::IdTokenVerifier;
 #[derive(Clone)]
 pub struct FirebaseOidcVerifier {
     id_tokens: IdTokenVerifier,
-    issuer: OidcIssuer,
 }
 
 impl FirebaseOidcVerifier {
@@ -39,13 +38,7 @@ impl FirebaseOidcVerifier {
         let issuer = OidcIssuer::new(format!("https://securetoken.google.com/{project}"))
             .expect("a project id makes a valid issuer");
         Self {
-            id_tokens: IdTokenVerifier::new(
-                http,
-                issuer.to_string(),
-                project.to_string(),
-                keys_url.into(),
-            ),
-            issuer,
+            id_tokens: IdTokenVerifier::new(http, issuer, project.to_string(), keys_url.into()),
         }
     }
 }
@@ -58,7 +51,7 @@ impl OidcVerifier for FirebaseOidcVerifier {
     ) -> PortResult<VerifiedUser, InvalidIdToken> {
         let claims = self.id_tokens.verify(token, now).await?;
         Ok(VerifiedUser {
-            issuer: self.issuer.clone(),
+            issuer: self.id_tokens.issuer().clone(),
             subject: claims.sub,
             email: claims.email.filter(|_| claims.email_verified),
             name: claims.name,

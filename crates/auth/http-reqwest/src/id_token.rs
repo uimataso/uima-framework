@@ -7,7 +7,7 @@ use jsonwebtoken::dangerous::insecure_decode;
 use jsonwebtoken::{Algorithm, Validation};
 use serde::{Deserialize, Deserializer};
 use tracing::debug;
-use uima_auth::oidc::{InvalidIdToken, OidcSubject};
+use uima_auth::oidc::{InvalidIdToken, OidcIssuer, OidcSubject};
 use uima_client_http_reqwest::HttpClient;
 use uima_core::{PortError, PortResult};
 use uima_time::jiff::Timestamp;
@@ -19,7 +19,7 @@ use crate::keys::Keys;
 pub(crate) struct IdTokenVerifier {
     keys: Arc<Keys>,
     validation: Validation,
-    issuer: String,
+    issuer: OidcIssuer,
     audience: String,
 }
 
@@ -29,12 +29,12 @@ impl IdTokenVerifier {
 
     pub(crate) fn new(
         http: HttpClient,
-        issuer: String,
+        issuer: OidcIssuer,
         audience: String,
         keys_url: String,
     ) -> Self {
         let mut validation = Validation::new(Algorithm::RS256);
-        validation.set_issuer(&[&issuer]);
+        validation.set_issuer(&[issuer.as_str()]);
         validation.set_audience(&[&audience]);
         // By default only `exp` is required.
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
@@ -47,6 +47,11 @@ impl IdTokenVerifier {
             issuer,
             audience,
         }
+    }
+
+    /// Who issues the tokens it verifies.
+    pub(crate) fn issuer(&self) -> &OidcIssuer {
+        &self.issuer
     }
 
     /// The claims of `token`, checked to be from the issuer and valid at `now`.
@@ -81,7 +86,7 @@ impl IdTokenVerifier {
     fn check(&self, claims: &Claims, now: Timestamp) -> Result<(), &'static str> {
         let earliest = now - Self::CLOCK_SKEW;
         let latest = now + Self::CLOCK_SKEW;
-        if claims.iss != self.issuer {
+        if claims.iss != self.issuer.as_str() {
             Err("is from another issuer")
         } else if claims.aud != self.audience {
             Err("is for another audience")
