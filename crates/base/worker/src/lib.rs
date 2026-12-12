@@ -34,9 +34,54 @@
 //! # }
 //! ```
 
+use std::any::Any;
+
 mod job;
 mod locked;
 pub mod periodic;
+mod task;
 
 pub use job::{Job, JobMetrics, Measured};
 pub use locked::{Locked, LockedMetrics};
+pub use task::{TaskConfig, TaskHandler, TaskJob, TaskMetrics, TaskTimeout};
+
+/// A panic as an error, with the message it was raised with when it has one.
+fn panic_error(panic: Box<dyn Any + Send>) -> anyhow::Error {
+    let message = panic
+        .downcast::<String>()
+        .map(|message| *message)
+        .or_else(|panic| {
+            panic
+                .downcast::<&str>()
+                .map(|message| (*message).to_owned())
+        })
+        .unwrap_or_else(|_| "no message".to_owned());
+    anyhow::anyhow!(message)
+}
+
+#[cfg(test)]
+mod tests {
+    use uima_testing::{assert, check};
+
+    use super::*;
+
+    #[test]
+    fn a_panic_is_an_error_with_its_message_whether_fixed_or_formatted() {
+        let number = 7;
+        let panics = [
+            (std::panic::catch_unwind(|| panic!("broken")), "broken"),
+            (
+                std::panic::catch_unwind(|| panic!("broken {number}")),
+                "broken 7",
+            ),
+            (
+                std::panic::catch_unwind(|| std::panic::panic_any(number)),
+                "no message",
+            ),
+        ];
+        for (panic, message) in panics {
+            assert!(let Err(panic) = panic);
+            check!(panic_error(panic).to_string() == message);
+        }
+    }
+}

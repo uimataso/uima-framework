@@ -4254,6 +4254,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "futures-util",
+ "serde",
  "tokio",
  "tracing",
  "uima-cancel",
@@ -4261,6 +4262,7 @@ dependencies = [
  "uima-lock",
  "uima-log-tracing-subscriber",
  "uima-metrics",
+ "uima-queue",
  "uima-runtime",
  "uima-subsystem",
  "uima-testing",

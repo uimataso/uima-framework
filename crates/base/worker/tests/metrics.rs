@@ -2,7 +2,7 @@
 
 use uima_testing::check;
 use uima_worker::periodic::RunnerMetrics;
-use uima_worker::{JobMetrics, LockedMetrics};
+use uima_worker::{JobMetrics, LockedMetrics, TaskMetrics};
 
 #[test]
 fn all_names_every_metric_the_worker_records() {
@@ -18,4 +18,12 @@ fn all_names_every_metric_the_worker_records() {
     );
     check!(names(LockedMetrics::ALL) == ["job_lock_tries_total", "job_locks_lost_total"]);
     check!(names(RunnerMetrics::ALL) == ["job_started_timestamp_seconds"]);
+    check!(
+        names(TaskMetrics::ALL)
+            == [
+                "task_queue_pending_tasks",
+                "task_queue_oldest_pending_age_seconds",
+                "task_queue_given_up_tasks",
+            ]
+    );
 }
