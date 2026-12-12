@@ -3949,6 +3949,7 @@ dependencies = [
  "axum",
  "serde",
  "serde_json",
+ "thiserror",
  "tokio",
  "tower",
  "uima-auth",

@@ -3,11 +3,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::Router;
 use axum::body::Body;
 use axum::http::header::{AUTHORIZATION, WWW_AUTHENTICATE};
 use axum::http::{Request, StatusCode};
 use axum::routing::get;
+use axum::{RequestPartsExt as _, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tower::ServiceExt as _;
@@ -178,6 +178,49 @@ async fn as_an_option_is_none_without_a_token_but_refuses_an_invalid_one() {
 
     let answer = send(&ctx, "/maybe", Some(&format!("Bearer {token}x"))).await;
     check!(answer.error_code().as_deref() == Some("invalid-auth-token"));
+}
+
+/// An app's error, holding the framework's.
+#[derive(Debug, thiserror::Error, uima_http_api::ApiError, uima_http_axum_api::IntoResponse)]
+enum AppError {
+    #[error(transparent)]
+    #[api(transparent)]
+    Framework(#[from] FrameworkError),
+}
+
+/// An app's extractor built on [`AccessToken`], refusing with the app's error.
+struct Caller(String);
+
+impl<S> FromRequestParts<S> for Caller
+where
+    S: HasAccessTokenKey + HasClock + Send + Sync,
+{
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let AccessToken(claims) = parts
+            .extract_with_state::<AccessToken<Access>, _>(state)
+            .await
+            .map_err(FrameworkError::from)?;
+        Ok(Self(claims.subject))
+    }
+}
+
+#[tokio::test]
+async fn an_apps_extractor_refuses_with_its_own_error_and_keeps_the_challenge() {
+    let ctx = ctx();
+    let router = Router::new()
+        .route(
+            "/caller",
+            get(|Caller(subject): Caller| async move { subject }),
+        )
+        .with_state(AppState { ctx: ctx.clone() });
+
+    let request = Request::get("/caller").body(Body::empty()).unwrap();
+    let response = router.oneshot(request).await.unwrap();
+    check!(response.status() == StatusCode::UNAUTHORIZED);
+    let challenge = response.headers().get(WWW_AUTHENTICATE);
+    check!(challenge.map(|value| value.to_str().unwrap()) == Some("Bearer"));
 }
 
 #[test]
