@@ -64,6 +64,11 @@ use utoipa::Modify;
 use utoipa::openapi::OpenApi;
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 
+/// The name of the security scheme [`AccessTokenSecurity`] adds.
+///
+/// utoipa's attributes take only a literal, so a route names it as `"bearer_token"`.
+pub const BEARER_SCHEME: &str = "bearer_token";
+
 /// The claims of the access token a request sends in an `Authorization: Bearer` header, with the
 /// service's payload `P`.
 ///
@@ -103,6 +108,24 @@ where
     }
 }
 
+/// Adds the [`BEARER_SCHEME`] security scheme, a JWT in an `Authorization: Bearer` header, as a
+/// `modifiers(&AccessTokenSecurity)` of the OpenAPI document.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AccessTokenSecurity;
+
+impl Modify for AccessTokenSecurity {
+    fn modify(&self, openapi: &mut OpenApi) {
+        let scheme = HttpBuilder::new()
+            .scheme(HttpAuthScheme::Bearer)
+            .bearer_format("JWT")
+            .build();
+        openapi
+            .components
+            .get_or_insert_with(Default::default)
+            .add_security_scheme(BEARER_SCHEME, SecurityScheme::Http(scheme));
+    }
+}
+
 /// The token in the `Authorization: Bearer` header of `headers`, if they have one.
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     let value = headers.get(AUTHORIZATION)?.to_str().ok()?;
@@ -125,27 +148,4 @@ where
             FrameworkError::InvalidAuthToken { message }
         })?;
     Ok(AccessToken(claims))
-}
-
-/// The name of the security scheme [`AccessTokenSecurity`] adds.
-///
-/// utoipa's attributes take only a literal, so a route names it as `"bearer_token"`.
-pub const BEARER_SCHEME: &str = "bearer_token";
-
-/// Adds the [`BEARER_SCHEME`] security scheme, a JWT in an `Authorization: Bearer` header, as a
-/// `modifiers(&AccessTokenSecurity)` of the OpenAPI document.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct AccessTokenSecurity;
-
-impl Modify for AccessTokenSecurity {
-    fn modify(&self, openapi: &mut OpenApi) {
-        let scheme = HttpBuilder::new()
-            .scheme(HttpAuthScheme::Bearer)
-            .bearer_format("JWT")
-            .build();
-        openapi
-            .components
-            .get_or_insert_with(Default::default)
-            .add_security_scheme(BEARER_SCHEME, SecurityScheme::Http(scheme));
-    }
 }

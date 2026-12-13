@@ -86,15 +86,6 @@ pub fn error_response(error: &(impl ApiError + fmt::Debug + ?Sized)) -> Response
     response
 }
 
-/// The `www-authenticate` of an error with `code`, if it asks for an access token.
-fn challenge(code: &str) -> Option<&'static str> {
-    match code {
-        "unauthorized" => Some("Bearer"),
-        "invalid-auth-token" => Some(r#"Bearer error="invalid_token""#),
-        _ => None,
-    }
-}
-
 /// `router` with a path it has no route for answering `not-found`, and a method its path doesn't
 /// take answering `method-not-allowed`.
 ///
@@ -109,4 +100,13 @@ where
     router
         .fallback(|| async { ApiRejection(FrameworkError::NotFound) })
         .method_not_allowed_fallback(|| async { ApiRejection(FrameworkError::MethodNotAllowed) })
+}
+
+/// The `www-authenticate` of an error with `code`, if it asks for an access token.
+fn challenge(code: &str) -> Option<&'static str> {
+    match code {
+        "unauthorized" => Some("Bearer"),
+        "invalid-auth-token" => Some(r#"Bearer error="invalid_token""#),
+        _ => None,
+    }
 }
