@@ -26,7 +26,7 @@ const LEASE_MARGIN: Duration = Duration::from_secs(30);
 const STATS_EVERY: Duration = Duration::from_secs(60);
 /// The most a task waits before its second attempt, doubling for each attempt after.
 const FIRST_DELAY: Duration = Duration::from_secs(30);
-/// The longest delay before any attempt.
+/// The longest delay before any attempt, when its failure asks for no wait.
 const LONGEST_DELAY: Duration = Duration::from_secs(60 * 60);
 /// The most a retry waits past the wait a [`Failure`] asks for, as a share of that wait.
 const ASKED_SPREAD: f64 = 0.1;
@@ -40,7 +40,7 @@ pub trait TaskHandler: Send + Sync + 'static {
     /// A task can run again after it succeeded, so running it twice must do no harm.
     ///
     /// An error retries the task later. When a [`Failure`] in the error's chain asks for a wait,
-    /// the retry waits that long.
+    /// the retry waits that long, and up to a tenth longer.
     ///
     /// `?` keeps that wait only for a port whose error is `PortError<!>`, one with no contract
     /// errors. Turn another port's error into a [`Failure`] with
