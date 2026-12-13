@@ -28,8 +28,8 @@ pub trait AccessTokenKey: Send + Sync {
     /// A token for `subject`, such as the user's id, with `payload`'s fields, issued at `now` to
     /// the second.
     ///
-    /// Fails when `subject` is empty, or `payload` doesn't serialize to a JSON object or has a field
-    /// named as a registered claim of a JWT, such as `aud`.
+    /// Fails when `subject` is empty, or `payload` doesn't serialize to a JSON object or has a
+    /// field named as a registered claim of a JWT, such as `aud`.
     ///
     /// # Panics
     ///
@@ -39,7 +39,7 @@ pub trait AccessTokenKey: Send + Sync {
         subject: &str,
         payload: &P,
         now: Timestamp,
-    ) -> Result<IssuedToken, SignError>;
+    ) -> Result<IssuedAccessToken, SignError>;
 
     /// The claims of `token`, checked to be signed by this service and not expired at `now`.
     ///
@@ -106,7 +106,7 @@ impl AccessTokenKey for Hs256AccessTokenKey {
         subject: &str,
         payload: &P,
         now: Timestamp,
-    ) -> Result<IssuedToken, SignError> {
+    ) -> Result<IssuedAccessToken, SignError> {
         if subject.is_empty() {
             return Err(SignError::EmptySubject);
         }
@@ -134,7 +134,7 @@ impl AccessTokenKey for Hs256AccessTokenKey {
         let token = jsonwebtoken::encode(&Header::new(Algorithm::HS256), &claims, &self.encoding)
             .expect("HS256 signs any JSON object");
 
-        Ok(IssuedToken {
+        Ok(IssuedAccessToken {
             token: Secret::new(token),
             expires_at: claims.exp,
         })
@@ -226,7 +226,7 @@ uima_core::secret!(
 
 /// A token [`AccessTokenKey::sign`] issued.
 #[derive(Debug)]
-pub struct IssuedToken {
+pub struct IssuedAccessToken {
     /// The token, for the user to send back.
     pub token: Secret<String>,
     /// When it expires, to the second.

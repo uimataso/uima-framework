@@ -320,3 +320,10 @@ fn signed_with_public_key() -> String {
     let key = EncodingKey::from_secret(secret.as_bytes()).unwrap();
     jsonwebtoken::encode(&header, &claims(), &key).unwrap()
 }
+
+#[tokio::test]
+async fn shows_the_project_it_verifies_for_in_debug() {
+    let verifier = TestIssuer::start().await.verifier();
+
+    check!(format!("{verifier:?}").contains(PROJECT));
+}
