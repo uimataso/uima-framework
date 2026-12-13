@@ -187,7 +187,10 @@ async fn a_task_claimed_past_its_last_attempt_is_given_up_without_running() {
     run_for(worker, secs(1)).await;
 
     check!(handled.texts().is_empty());
-    check!(logs.has_message(Level::ERROR, "as its last attempt never ended"));
+    check!(logs.has_message(
+        Level::ERROR,
+        "task given up, as it was claimed past its last attempt"
+    ));
     check!(store.stats_now().await.given_up == 1);
 }
 

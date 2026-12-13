@@ -272,7 +272,7 @@ impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
             let (task_kind, task_id, attempt) = fields(H::Task::KIND, &claim);
             error!(
                 task_kind,
-                task_id, attempt, "task given up, as its last attempt never ended"
+                task_id, attempt, "task given up, as it was claimed past its last attempt"
             );
             self.write(&claim, Write::GiveUp).await;
             return;
