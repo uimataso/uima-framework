@@ -1,4 +1,5 @@
-//! [`AccessTokenKey`], which signs and verifies a service's access tokens.
+//! [`AccessTokenKey`], which signs and verifies a service's access tokens, and
+//! [`Hs256AccessTokenKey`], which does it with a secret.
 
 use std::fmt;
 use std::time::Duration;
@@ -13,19 +14,52 @@ use uima_time::jiff::{RoundMode, Timestamp, TimestampRound, Unit};
 /// The claims a JWT registers, which a payload can't hold.
 const REGISTERED_CLAIMS: [&str; 7] = ["iss", "sub", "aud", "exp", "nbf", "iat", "jti"];
 
-/// Signs and verifies a service's access tokens, HS256 JWTs it issues to its users and only it
-/// reads.
+/// Signs and verifies a service's access tokens, which it issues to its users and only it reads.
 ///
-/// A token holds the registered claims `iss` (the service), `sub` (the user), `iat` and `exp`, and
-/// beside them the fields of a payload the service defines, such as the user's role. It stays
-/// valid until it expires, even after the user's role changes or they sign out, so its
-/// [`AccessTtl`] is short.
+/// A token holds the service, the user, when it was issued and when it expires, and beside them the
+/// fields of a payload the service defines, such as the user's role. It stays valid until it
+/// expires, even after the user's role changes or they sign out, so it lasts a short time.
 ///
 /// A token doesn't say what kind it is, so a service that signs other tokens, such as for a
-/// password reset, signs them with another secret, or gives each payload a required field that
-/// tells them apart.
+/// password reset, signs them with another key, or gives each payload a required field that tells
+/// them apart.
+#[uima_port_macro::has_port]
+pub trait AccessTokenKey: Send + Sync {
+    /// A token for `subject`, such as the user's id, with `payload`'s fields, issued at `now` to
+    /// the second.
+    ///
+    /// Fails when `subject` is empty, or `payload` doesn't serialize to a JSON object or has a field
+    /// named as a registered claim of a JWT, such as `aud`.
+    ///
+    /// # Panics
+    ///
+    /// When the token would expire past the year 9999, which only a broken clock gives.
+    fn sign<P: Serialize>(
+        &self,
+        subject: &str,
+        payload: &P,
+        now: Timestamp,
+    ) -> Result<IssuedToken, SignError>;
+
+    /// The claims of `token`, checked to be signed by this service and not expired at `now`.
+    ///
+    /// Fails with [`VerifyError::Invalid`] when the token isn't one this service signed, or its
+    /// payload isn't `P`, and with [`VerifyError::Expired`] when it is but has expired. There is no
+    /// leeway past its expiry, so a user sends a token that has just expired again after a refresh.
+    ///
+    /// `P` is read from the token's fields beside the registered claims, as serde reads a
+    /// `#[serde(flatten)]` field, so it can't hold a `u128` or an `i128`, and its
+    /// `#[serde(deny_unknown_fields)]` is ignored.
+    fn verify<P: DeserializeOwned>(
+        &self,
+        token: &str,
+        now: Timestamp,
+    ) -> Result<Claims<P>, VerifyError>;
+}
+
+/// An [`AccessTokenKey`] for HS256 JWTs, signed with a secret.
 #[derive(Clone)]
-pub struct AccessTokenKey {
+pub struct Hs256AccessTokenKey {
     encoding: EncodingKey,
     decoding: DecodingKey,
     validation: Validation,
@@ -33,7 +67,7 @@ pub struct AccessTokenKey {
     ttl: Duration,
 }
 
-impl AccessTokenKey {
+impl Hs256AccessTokenKey {
     /// The key for tokens signed with `secret`, naming `issuer` as the service that issued them,
     /// each lasting `ttl`.
     pub fn new(secret: AccessTokenSecret, issuer: impl Into<String>, ttl: AccessTtl) -> Self {
@@ -53,18 +87,10 @@ impl AccessTokenKey {
             ttl: ttl.get(),
         }
     }
+}
 
-    /// A token for `subject`, such as the user's id, with `payload`'s fields, issued at `now` to
-    /// the second.
-    ///
-    /// Fails when `subject` is empty, or `payload` doesn't serialize to a JSON object or has a field
-    /// named as a registered claim, which `verify` would take as the claim, such as an `nbf` it
-    /// doesn't check or an `aud` it refuses.
-    ///
-    /// # Panics
-    ///
-    /// When the token would expire past the year 9999, which only a broken clock gives.
-    pub fn sign<P: Serialize>(
+impl AccessTokenKey for Hs256AccessTokenKey {
+    fn sign<P: Serialize>(
         &self,
         subject: &str,
         payload: &P,
@@ -103,16 +129,7 @@ impl AccessTokenKey {
         })
     }
 
-    /// The claims of `token`, checked to be signed by this service and not expired at `now`.
-    ///
-    /// Fails with [`VerifyError::Invalid`] when the token isn't one this service signed, or its
-    /// payload isn't `P`, and with [`VerifyError::Expired`] when it is but has expired. There is no
-    /// leeway past its `exp`, so a user sends a token that has just expired again after a refresh.
-    ///
-    /// `P` is read from the token's fields beside the registered claims, as serde reads a
-    /// `#[serde(flatten)]` field, so it can't hold a `u128` or an `i128`, and its
-    /// `#[serde(deny_unknown_fields)]` is ignored.
-    pub fn verify<P: DeserializeOwned>(
+    fn verify<P: DeserializeOwned>(
         &self,
         token: &str,
         now: Timestamp,
@@ -135,9 +152,9 @@ impl AccessTokenKey {
 }
 
 /// Only the issuer and lifetime, since the keys sign tokens.
-impl fmt::Debug for AccessTokenKey {
+impl fmt::Debug for Hs256AccessTokenKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AccessTokenKey")
+        f.debug_struct("Hs256AccessTokenKey")
             .field("issuer", &self.issuer)
             .field("ttl", &self.ttl)
             .finish_non_exhaustive()
@@ -275,8 +292,8 @@ mod tests {
         role: String,
     }
 
-    fn key() -> AccessTokenKey {
-        AccessTokenKey::new(AccessTokenSecret::new(SECRET).unwrap(), "sowah", TTL)
+    fn key() -> Hs256AccessTokenKey {
+        Hs256AccessTokenKey::new(AccessTokenSecret::new(SECRET).unwrap(), "sowah", TTL)
     }
 
     fn member() -> Access {
@@ -395,7 +412,7 @@ mod tests {
     fn a_token_s_times_are_whole_seconds() {
         check!(now().subsec_nanosecond() != 0);
         let ttl = AccessTtl::new(Duration::from_millis(1600)).unwrap();
-        let key = AccessTokenKey::new(AccessTokenSecret::new(SECRET).unwrap(), "sowah", ttl);
+        let key = Hs256AccessTokenKey::new(AccessTokenSecret::new(SECRET).unwrap(), "sowah", ttl);
 
         let issued = key.sign("user-7", &member(), now()).unwrap();
         let claims = key.verify::<Access>(issued.token.expose(), now()).unwrap();
@@ -419,8 +436,8 @@ mod tests {
     fn a_token_from_elsewhere_is_invalid() {
         let key = key();
         let other_issuer =
-            AccessTokenKey::new(AccessTokenSecret::new(SECRET).unwrap(), "nova-el", TTL);
-        let other_key = AccessTokenKey::new(
+            Hs256AccessTokenKey::new(AccessTokenSecret::new(SECRET).unwrap(), "nova-el", TTL);
+        let other_key = Hs256AccessTokenKey::new(
             AccessTokenSecret::new(SECRET.to_uppercase()).unwrap(),
             "sowah",
             TTL,
@@ -534,7 +551,9 @@ mod tests {
     fn the_key_and_token_stay_out_of_debug() {
         let issued = key().sign("user-7", &member(), now()).unwrap();
 
-        check!(format!("{:?}", key()) == r#"AccessTokenKey { issuer: "sowah", ttl: 3600s, .. }"#);
+        check!(
+            format!("{:?}", key()) == r#"Hs256AccessTokenKey { issuer: "sowah", ttl: 3600s, .. }"#
+        );
         check!(!format!("{issued:?}").contains(issued.token.expose().as_str()));
     }
 }

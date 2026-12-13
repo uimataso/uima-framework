@@ -7,7 +7,9 @@
 //! user's role, and verifies the token the user sends back:
 //!
 //! ```
-//! use uima_auth::jwt::{AccessTokenKey, AccessTtl, AccessTokenSecret, VerifyError};
+//! use uima_auth::jwt::{
+//!     AccessTokenKey as _, AccessTokenSecret, AccessTtl, Hs256AccessTokenKey, VerifyError,
+//! };
 //! use uima_time::jiff::Timestamp;
 //! # use uima_time::{Clock as _, SystemClock};
 //!
@@ -18,7 +20,7 @@
 //!
 //! fn check(now: Timestamp) -> Result<(), VerifyError> {
 //!     let secret = AccessTokenSecret::new("from-the-env-at-least-32-characters").unwrap();
-//!     let key = AccessTokenKey::new(secret, "payment", AccessTtl::from_secs(60 * 60));
+//!     let key = Hs256AccessTokenKey::new(secret, "payment", AccessTtl::from_secs(60 * 60));
 //!
 //!     let access = Access { role: "member".into() };
 //!     let issued = key.sign("user-7", &access, now).unwrap();

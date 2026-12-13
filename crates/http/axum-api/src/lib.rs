@@ -53,6 +53,8 @@ pub mod __private {
 
 use std::fmt;
 
+use axum::http::HeaderValue;
+use axum::http::header::WWW_AUTHENTICATE;
 use axum::response::{IntoResponse as _, Response};
 use axum::routing::Router;
 use uima_http_api::{ApiError, ErrorResponse, FrameworkError};
@@ -64,7 +66,8 @@ pub use uima_http_axum_api_macro::IntoResponse;
 /// Builds the response to `error`, with its status, its [`ErrorResponse`] and its [`ErrorCode`].
 ///
 /// A 5xx response also carries the error's `{:?}` as a [`LoggedError`], for
-/// `uima_http_axum::Trace` to log.
+/// `uima_http_axum::Trace` to log. An `unauthorized` or `invalid-auth-token` one has the
+/// `www-authenticate` header RFC 6750 asks for.
 ///
 /// [`IntoResponse`](macro@IntoResponse) derives an `IntoResponse` that calls it.
 pub fn error_response(error: &(impl ApiError + fmt::Debug + ?Sized)) -> Response {
@@ -75,6 +78,10 @@ pub fn error_response(error: &(impl ApiError + fmt::Debug + ?Sized)) -> Response
         .insert(ErrorCode::new(error.error_code()));
     if status.is_server_error() {
         response.extensions_mut().insert(LoggedError::new(error));
+    }
+    if let Some(challenge) = challenge(error.error_code()) {
+        let challenge = HeaderValue::from_static(challenge);
+        response.headers_mut().insert(WWW_AUTHENTICATE, challenge);
     }
     response
 }
@@ -93,4 +100,13 @@ where
     router
         .fallback(|| async { ApiRejection(FrameworkError::NotFound) })
         .method_not_allowed_fallback(|| async { ApiRejection(FrameworkError::MethodNotAllowed) })
+}
+
+/// The `www-authenticate` of an error with `code`, if it asks for an access token.
+fn challenge(code: &str) -> Option<&'static str> {
+    match code {
+        "unauthorized" => Some("Bearer"),
+        "invalid-auth-token" => Some(r#"Bearer error="invalid_token""#),
+        _ => None,
+    }
 }

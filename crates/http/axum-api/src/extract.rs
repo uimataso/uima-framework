@@ -29,8 +29,23 @@ pub struct ApiPath<T>(pub T);
 
 /// A request [`ApiJson`], [`ApiQuery`], [`ApiPath`] or [`with_fallbacks`](crate::with_fallbacks)
 /// refused, answering its error.
+///
+/// It converts from a [`FrameworkError`], for an extractor of another crate, and back, for an
+/// app's extractor that refuses with its own error.
 #[derive(Debug)]
 pub struct ApiRejection(pub(crate) FrameworkError);
+
+impl From<FrameworkError> for ApiRejection {
+    fn from(error: FrameworkError) -> Self {
+        Self(error)
+    }
+}
+
+impl From<ApiRejection> for FrameworkError {
+    fn from(rejection: ApiRejection) -> Self {
+        rejection.0
+    }
+}
 
 impl IntoResponse for ApiRejection {
     fn into_response(self) -> Response {

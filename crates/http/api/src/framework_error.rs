@@ -31,6 +31,12 @@ pub enum FrameworkError {
     /// A path parameter isn't what the route takes.
     #[api(status = 400, no_data)]
     InvalidPath { message: String },
+    /// The request has no access token in an `Authorization: Bearer` header.
+    #[api(status = 401)]
+    Unauthorized,
+    /// The request's access token isn't one the service signed, or has expired.
+    #[api(status = 401, no_data)]
+    InvalidAuthToken { message: String },
     /// No such path, or nothing at it.
     #[api(status = 404)]
     NotFound,
@@ -61,7 +67,9 @@ impl fmt::Display for FrameworkError {
             | Self::InvalidBody { message }
             | Self::BodyTooLarge { message }
             | Self::InvalidQuery { message }
-            | Self::InvalidPath { message } => f.write_str(message),
+            | Self::InvalidPath { message }
+            | Self::InvalidAuthToken { message } => f.write_str(message),
+            Self::Unauthorized => f.write_str("the request has no access token"),
             Self::NotFound => f.write_str("not found"),
             Self::MethodNotAllowed => f.write_str("the path doesn't take this method"),
             Self::InvalidLimit => f.write_str("the limit must be at least 1"),
@@ -184,6 +192,12 @@ mod tests {
                 FrameworkError::InvalidPath { message: message() },
                 "invalid-path",
                 400,
+            ),
+            (FrameworkError::Unauthorized, "unauthorized", 401),
+            (
+                FrameworkError::InvalidAuthToken { message: message() },
+                "invalid-auth-token",
+                401,
             ),
             (FrameworkError::NotFound, "not-found", 404),
             (FrameworkError::MethodNotAllowed, "method-not-allowed", 405),

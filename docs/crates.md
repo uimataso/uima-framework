@@ -77,6 +77,8 @@ crates/
   client for the same system gets impl crates of its own.
 - **Narrower use of another crate: `<base>-<what>`**, appended to the full name of the base.
   `http-axum-api` is the JSON API layer of `http-axum`.
+- **A purpose built on another group's crate: `<purpose>-<that crate's directory>`**, in the
+  purpose's group. `auth/axum-api` gives the handlers of `http/axum-api` the request's access token.
 - **Proc macros: `<name>-macro`**, named for the crate or concept whose items the macros generate
   code for. Generated code names its crate as `::uima_<crate>` by default and takes a
   `crate = <path>` attribute, as serde does, for an app that renames the dependency. What the
