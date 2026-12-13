@@ -59,9 +59,7 @@ pub trait AccessTokenKey: Send + Sync {
     /// The claims of `token`, checked as [`verify`](Self::verify) does, but also taking a token
     /// that expired less than `grace` before `now`.
     ///
-    /// It tells who sent a request, such as to count the request against its user's rate limit,
-    /// but never lets the request in, since someone who stole a token can still use it here for
-    /// `grace` after it expires.
+    /// For telling who sent a request, never for letting it in.
     fn verify_lapsed<P: DeserializeOwned>(
         &self,
         token: &str,
