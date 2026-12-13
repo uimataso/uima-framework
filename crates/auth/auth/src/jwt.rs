@@ -55,6 +55,19 @@ pub trait AccessTokenKey: Send + Sync {
         token: &str,
         now: Timestamp,
     ) -> Result<Claims<P>, VerifyError>;
+
+    /// The claims of `token`, checked as [`verify`](Self::verify) does, but also taking a token
+    /// that expired less than `grace` before `now`.
+    ///
+    /// It tells who sent a request, such as to count the request against its user's rate limit,
+    /// but never lets the request in, since someone who stole a token can still use it here for
+    /// `grace` after it expires.
+    fn verify_lapsed<P: DeserializeOwned>(
+        &self,
+        token: &str,
+        now: Timestamp,
+        grace: Duration,
+    ) -> Result<Claims<P>, VerifyError>;
 }
 
 /// An [`AccessTokenKey`] for HS256 JWTs, signed with a secret.
@@ -134,11 +147,25 @@ impl AccessTokenKey for Hs256AccessTokenKey {
         token: &str,
         now: Timestamp,
     ) -> Result<Claims<P>, VerifyError> {
+        self.verify_lapsed(token, now, Duration::ZERO)
+    }
+
+    fn verify_lapsed<P: DeserializeOwned>(
+        &self,
+        token: &str,
+        now: Timestamp,
+        grace: Duration,
+    ) -> Result<Claims<P>, VerifyError> {
         let claims = jsonwebtoken::decode::<RawClaims<P>>(token, &self.decoding, &self.validation)
             .map_err(|_| VerifyError::Invalid)?
             .claims;
 
-        if now >= claims.exp {
+        // A grace reaching before the earliest time takes every token, which `exp + grace` would
+        // overflow on.
+        if now
+            .checked_sub(grace)
+            .is_ok_and(|start| start >= claims.exp)
+        {
             return Err(VerifyError::Expired);
         }
 
@@ -241,7 +268,8 @@ pub enum VerifyError {
     /// This service didn't sign it, it isn't a JWT, or its payload isn't the one expected.
     #[error("the token is invalid")]
     Invalid,
-    /// This service signed it, but it has expired.
+    /// This service signed it, but it has expired, or for
+    /// [`verify_lapsed`](AccessTokenKey::verify_lapsed) it expired at least its grace ago.
     #[error("the token has expired")]
     Expired,
 }
@@ -407,6 +435,37 @@ mod tests {
         assert!(let Err(VerifyError::Expired) = key.verify::<Access>(token, later));
     }
 
+    #[test]
+    fn a_lapsed_token_verifies_within_its_grace() {
+        const GRACE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+        let key = key();
+        let issued = key.sign("user-7", &member(), now()).unwrap();
+        let token = issued.token.expose().as_str();
+        let expires_at = issued.expires_at;
+
+        check!(key.verify_lapsed::<Access>(token, now(), GRACE).is_ok());
+        let lapsed = key
+            .verify_lapsed::<Access>(token, expires_at, GRACE)
+            .unwrap();
+        check!(lapsed.subject == "user-7");
+        check!(lapsed.payload == member());
+        check!(lapsed.expires_at == expires_at);
+        let last = expires_at + GRACE - Duration::from_micros(1);
+        check!(key.verify_lapsed::<Access>(token, last, GRACE).is_ok());
+
+        let error = key.verify_lapsed::<Access>(token, expires_at + GRACE, GRACE);
+        check!(let Err(VerifyError::Expired) = error);
+        // No grace is `verify`.
+        let error = key.verify_lapsed::<Access>(token, expires_at, Duration::ZERO);
+        check!(let Err(VerifyError::Expired) = error);
+        // A grace reaching before the earliest time takes every token this key signed, whether
+        // `now - grace` is out of range or the grace itself is.
+        for grace in [Duration::from_secs(i64::MAX as u64), Duration::MAX] {
+            let forever = key.verify_lapsed::<Access>(token, expires_at, grace);
+            check!(forever.is_ok(), "{grace:?}");
+        }
+    }
+
     /// A ttl that isn't whole seconds still gives a token's times to the second, rounded down.
     #[test]
     fn a_token_s_times_are_whole_seconds() {
@@ -470,6 +529,8 @@ mod tests {
         ] {
             let result = verifier.verify::<Access>(token, now());
             check!(let Err(VerifyError::Invalid) = result, "{token}");
+            let result = verifier.verify_lapsed::<Access>(token, now(), Duration::MAX);
+            check!(let Err(VerifyError::Invalid) = result, "lapsed {token}");
         }
         check!(VerifyError::Invalid.to_string() == "the token is invalid");
         // Expired as well as signed elsewhere is still invalid, not expired.
