@@ -13,11 +13,11 @@ pub mod contract;
 /// The store sign-ins are kept in, such as a database table, each as a family of the refresh
 /// tokens rotated from its first.
 ///
-/// [`RefreshTokenIssuer`](super::RefreshTokenIssuer) calls it and decides whether a token
+/// [`RefreshTokenManager`](super::RefreshTokenManager) calls it and decides whether a token
 /// refreshes; the store keeps the families and writes a rotation only from the generation it was
 /// found at, so of two refreshes at once only one rotates. It keeps every time to the
 /// microsecond, and a revoked family no longer.
-pub trait RefreshTokenStore: Send + Sync + 'static {
+pub trait RefreshTokenStore: Send + Sync {
     /// Keeps a new family, with `token` as its generation 0.
     fn create(
         &self,

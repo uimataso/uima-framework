@@ -1,5 +1,7 @@
-//! [`RefreshTokenIssuer`], which issues the refresh tokens a service's users trade for new access
-//! tokens, and rotates them as RFC 9700 asks of a mobile app's or a browser's.
+//! [`RefreshTokenIssuer`], which issues and revokes the refresh tokens a service's users trade for
+//! new access tokens, [`RefreshTokenRotator`], which trades them and rotates them as RFC 9700 asks
+//! of a mobile app's or a browser's, and [`RefreshTokenManager`], which does both with a
+//! [`RefreshTokenStore`].
 //!
 //! Each sign-in is a family of the tokens rotated from its first, the grant of RFC 9700 and the
 //! token family of Auth0. A refresh gives the next token and spends the one traded in. A spent
@@ -19,35 +21,50 @@
 //! access token, which it signs for the subject the refresh gives:
 //!
 //! ```
-//! use uima_auth::refresh::{RefreshError, RefreshIdleTtl, RefreshMaxTtl, RefreshTokenIssuer};
+//! use uima_auth::refresh::{
+//!     HasRefreshTokenIssuer, HasRefreshTokenRotator, RefreshError, RefreshIdleTtl, RefreshMaxTtl,
+//!     RefreshTokenIssuer as _, RefreshTokenRotator as _, RefreshTokenManager,
+//! };
 //! # use uima_auth::refresh::testing::MemoryRefreshTokenStore;
 //! use uima_core::Uuid;
+//! use uima_port_macro::HasPort;
 //! use uima_time::jiff::Timestamp;
 //! # use uima_time::{Clock as _, SystemClock};
 //!
 //! const IDLE: RefreshIdleTtl = RefreshIdleTtl::from_secs(30 * 24 * 60 * 60);
 //! const MAX: RefreshMaxTtl = RefreshMaxTtl::from_secs(365 * 24 * 60 * 60);
 //!
+//! #[derive(HasPort)]
+//! struct Ctx {
+//!     #[has_port(RefreshTokenIssuer, RefreshTokenRotator)]
+//!     refresh_tokens: RefreshTokenManager<MemoryRefreshTokenStore>,
+//! }
+//!
 //! async fn sign_in_and_refresh(
-//!     store: MemoryRefreshTokenStore,
+//!     ctx: &(impl HasRefreshTokenIssuer + HasRefreshTokenRotator),
 //!     now: Timestamp,
 //! ) -> Result<(), RefreshError> {
-//!     let issuer = RefreshTokenIssuer::<_, Uuid>::new(store, IDLE, MAX);
 //!     let user = Uuid::now_v7();
 //!
-//!     let issued = issuer.issue(&user, now).await?;
+//!     let issued = ctx.refresh_token_issuer().issue(&user, now).await?;
 //!
-//!     let refreshed = issuer.refresh(&issued.token, now).await?;
+//!     let refreshed = ctx
+//!         .refresh_token_rotator()
+//!         .refresh::<Uuid>(&issued.token, now)
+//!         .await?;
 //!     assert_eq!(refreshed.subject, user);
 //!     Ok(())
 //! }
+//! # let ctx = Ctx {
+//! #     refresh_tokens: RefreshTokenManager::new(MemoryRefreshTokenStore::default(), IDLE, MAX),
+//! # };
 //! # tokio::runtime::Builder::new_current_thread().build().unwrap()
-//! #     .block_on(sign_in_and_refresh(MemoryRefreshTokenStore::default(), SystemClock.now()))
+//! #     .block_on(sign_in_and_refresh(&ctx, SystemClock.now()))
 //! #     .unwrap();
 //! ```
 
 use std::fmt::{self, Display};
-use std::marker::PhantomData;
+use std::future::Future;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -82,32 +99,15 @@ pub const GRACE: Duration = Duration::from_secs(10);
 // the grace; a third would only find it two generations behind.
 const ATTEMPTS: usize = 2;
 
-/// Issues, rotates and revokes a service's refresh tokens, keeping each sign-in in `S`, with the
-/// user it is for as a `T`, such as the user's id.
+/// Issues and revokes a service's refresh tokens, each for the user it is for as a `T`, such as the
+/// user's id.
 ///
-/// Times come from the caller, never the system clock. A store holds the sign-ins of one kind of
+/// Times come from the caller, never the system clock. The sign-ins it keeps are of one kind of
 /// subject, as the text of a `T` tells nothing of its kind, so a service with users and admins
 /// keeps each in a store of its own. Both add to the one reuse counter of [`RefreshMetrics`],
 /// and only the family in the reuse warning tells them apart.
-pub struct RefreshTokenIssuer<S, T> {
-    store: S,
-    idle: Duration,
-    max: Duration,
-    subject: PhantomData<fn(&T) -> T>,
-}
-
-impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
-    /// An issuer keeping its sign-ins in `store`, which expire after `idle` without a refresh,
-    /// and `max` after they began.
-    pub fn new(store: S, idle: RefreshIdleTtl, max: RefreshMaxTtl) -> Self {
-        Self {
-            store,
-            idle: idle.get(),
-            max: max.get(),
-            subject: PhantomData,
-        }
-    }
-
+#[uima_port_macro::has_port]
+pub trait RefreshTokenIssuer: Send + Sync {
     /// The first token of a new sign-in of `subject`, at `now`.
     ///
     /// Fails when `subject`'s text isn't a [`Subject`], or doesn't parse back as a `T` with the
@@ -116,7 +116,84 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
     /// # Panics
     ///
     /// When `now` is so near the end of time that the sign-in's expiry is past it.
-    pub async fn issue(&self, subject: &T, now: Timestamp) -> Result<IssuedRefreshToken, Failure> {
+    fn issue<T: Display + FromStr + Sync>(
+        &self,
+        subject: &T,
+        now: Timestamp,
+    ) -> impl Future<Output = Result<IssuedRefreshToken, Failure>> + Send;
+
+    /// Revokes the sign-in of `token`, as signing out does.
+    ///
+    /// A token unknown, or one whose sign-in is revoked or expired already, is not an error. A
+    /// spent token revokes its sign-in too, without counting as a reuse, since a client that lost
+    /// its newer token signs out with the one it has.
+    fn revoke(&self, token: &RefreshToken) -> impl Future<Output = Result<(), Failure>> + Send;
+
+    /// Revokes every sign-in of `subject`, such as when their password changes.
+    ///
+    /// A sign-in issued after it isn't revoked, even one whose password was checked before the
+    /// change, so the service checks the password again as it issues, or keeps signing in and
+    /// changing the password from running at once.
+    ///
+    /// Gives how many it revoked, 0 for a `subject` whose text isn't a [`Subject`].
+    fn revoke_subject<T: Display + Sync>(
+        &self,
+        subject: &T,
+    ) -> impl Future<Output = Result<u64, Failure>> + Send;
+}
+
+/// Trades a service's refresh tokens for the next ones of their sign-ins, which a
+/// [`RefreshTokenIssuer`] issued.
+///
+/// A service serves it from its pool, never a transaction, since a [`Reused`](RefreshError::Reused)
+/// revokes the sign-in as it fails, and a transaction dropped on the error would roll the revoke
+/// back.
+#[uima_port_macro::has_port]
+pub trait RefreshTokenRotator: Send + Sync {
+    /// Trades `token` at `now` for the next token of its sign-in, and gives who signed in.
+    ///
+    /// Who signed in may have been disabled since; the service checks they still may sign in, or
+    /// revokes their sign-ins with [`revoke_subject`](RefreshTokenIssuer::revoke_subject) when it
+    /// disables them. Fails with a [`RefreshError`].
+    ///
+    /// # Panics
+    ///
+    /// When `now` is so near the end of time that the sign-in's expiry is past it.
+    fn refresh<T: FromStr + Send>(
+        &self,
+        token: &RefreshToken,
+        now: Timestamp,
+    ) -> impl Future<Output = Result<Refreshed<T>, RefreshError>> + Send;
+}
+
+/// A [`RefreshTokenIssuer`] and [`RefreshTokenRotator`] that keeps its sign-ins in `S`.
+///
+/// It holds only the store and the two TTLs, so a service makes one for each store it issues
+/// with, such as one on each transaction.
+pub struct RefreshTokenManager<S> {
+    store: S,
+    idle: Duration,
+    max: Duration,
+}
+
+impl<S: RefreshTokenStore> RefreshTokenManager<S> {
+    /// A manager keeping its sign-ins in `store`, which expire after `idle` without a refresh,
+    /// and `max` after they began.
+    pub fn new(store: S, idle: RefreshIdleTtl, max: RefreshMaxTtl) -> Self {
+        Self {
+            store,
+            idle: idle.get(),
+            max: max.get(),
+        }
+    }
+}
+
+impl<S: RefreshTokenStore> RefreshTokenIssuer for RefreshTokenManager<S> {
+    async fn issue<T: Display + FromStr + Sync>(
+        &self,
+        subject: &T,
+        now: Timestamp,
+    ) -> Result<IssuedRefreshToken, Failure> {
         let text = subject.to_string();
         if parse_subject::<T>(&text)?.to_string() != text {
             return Err(subject_unparsed());
@@ -139,16 +216,23 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
         })
     }
 
-    /// Trades `token` at `now` for the next token of its sign-in, and gives who signed in.
-    ///
-    /// Who signed in may have been disabled since; the service checks they still may sign in, or
-    /// revokes their sign-ins with [`revoke_subject`](Self::revoke_subject) when it disables them.
-    /// Fails with a [`RefreshError`].
-    ///
-    /// # Panics
-    ///
-    /// When `now` is so near the end of time that the sign-in's expiry is past it.
-    pub async fn refresh(
+    async fn revoke(&self, token: &RefreshToken) -> Result<(), Failure> {
+        if let Some(found) = self.store.find(&TokenHash::of(token)).await? {
+            self.store.revoke(found.family.uid).await?;
+        }
+        Ok(())
+    }
+
+    async fn revoke_subject<T: Display + Sync>(&self, subject: &T) -> Result<u64, Failure> {
+        let Ok(subject) = Subject::new(subject.to_string()) else {
+            return Ok(0);
+        };
+        Ok(self.store.revoke_subject(&subject).await?)
+    }
+}
+
+impl<S: RefreshTokenStore> RefreshTokenRotator for RefreshTokenManager<S> {
+    async fn refresh<T: FromStr + Send>(
         &self,
         token: &RefreshToken,
         now: Timestamp,
@@ -187,35 +271,9 @@ impl<S: RefreshTokenStore, T: Display + FromStr> RefreshTokenIssuer<S, T> {
         )
         .into())
     }
-
-    /// Revokes the sign-in of `token`, as signing out does.
-    ///
-    /// A token unknown, or one whose sign-in is revoked or expired already, is not an error. A
-    /// spent token revokes its sign-in too, without counting as a reuse, since a client that lost
-    /// its newer token signs out with the one it has.
-    pub async fn revoke(&self, token: &RefreshToken) -> Result<(), Failure> {
-        if let Some(found) = self.store.find(&TokenHash::of(token)).await? {
-            self.store.revoke(found.family.uid).await?;
-        }
-        Ok(())
-    }
-
-    /// Revokes every sign-in of `subject`, such as when their password changes.
-    ///
-    /// A sign-in issued after it isn't revoked, even one whose password was checked before the
-    /// change, so the service checks the password again as it issues, or keeps signing in and
-    /// changing the password from running at once.
-    ///
-    /// Gives how many it revoked, 0 for a `subject` whose text isn't a [`Subject`].
-    pub async fn revoke_subject(&self, subject: &T) -> Result<u64, Failure> {
-        let Ok(subject) = Subject::new(subject.to_string()) else {
-            return Ok(0);
-        };
-        Ok(self.store.revoke_subject(&subject).await?)
-    }
 }
 
-impl<S: RefreshTokenStore, T> RefreshTokenIssuer<S, T> {
+impl<S: RefreshTokenStore> RefreshTokenManager<S> {
     /// Moves the token's family to the next generation, giving its first token and when the
     /// sign-in expires, or `None` when the family moved on first.
     async fn rotate(
@@ -268,9 +326,9 @@ impl<S: RefreshTokenStore, T> RefreshTokenIssuer<S, T> {
     }
 }
 
-impl<S, T> fmt::Debug for RefreshTokenIssuer<S, T> {
+impl<S> fmt::Debug for RefreshTokenManager<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RefreshTokenIssuer")
+        f.debug_struct("RefreshTokenManager")
             .field("idle", &self.idle)
             .field("max", &self.max)
             .finish_non_exhaustive()
@@ -296,7 +354,7 @@ pub struct IssuedRefreshToken {
     pub expires_at: Timestamp,
 }
 
-/// The next refresh token of a sign-in, from [`RefreshTokenIssuer::refresh`].
+/// The next refresh token of a sign-in, from [`RefreshTokenRotator::refresh`].
 #[derive(Debug)]
 pub struct Refreshed<T> {
     /// Who signed in.
@@ -308,7 +366,7 @@ pub struct Refreshed<T> {
     pub expires_at: Timestamp,
 }
 
-/// Why [`RefreshTokenIssuer::refresh`] gave no token.
+/// Why [`RefreshTokenRotator::refresh`] gave no token.
 #[derive(Debug, thiserror::Error)]
 pub enum RefreshError {
     /// The token is unknown, revoked or expired.
@@ -340,8 +398,8 @@ uima_core::uid!(
 );
 
 uima_core::text!(
-    /// Who signed in, as the text of the issuer's `T`, of 1 to 255 characters without a NUL and
-    /// kept with the whitespace around it.
+    /// Who signed in, as the text of the `T` it was issued for, of 1 to 255 characters without a
+    /// NUL and kept with the whitespace around it.
     pub Subject,
     len = 1..=255,
     chars = |c| c != '\0',
