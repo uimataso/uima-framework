@@ -179,9 +179,9 @@ uima_core::secret!(
     /// `$argon2id$v=19$m=19456,t=2,p=1$<salt>$<hash>`, kept out of logs, since a leaked hash can be
     /// cracked offline.
     ///
-    /// It is one [`PasswordHasher::verify`] can check: at most 512 visible ASCII characters, with
-    /// its version, a salt of at least 8 bytes, no key id, and at most 64 MiB of memory, 16 passes
-    /// and 16 lanes.
+    /// It is one [`PasswordHasher::verify`] can check, of at most 512 visible ASCII characters,
+    /// with its version, a salt of at least 8 bytes, no key id, and at most 64 MiB of memory, 16
+    /// passes and 16 lanes.
     pub HashedPassword,
     len = 1..=512,
     chars = |c| c.is_ascii_graphic(),

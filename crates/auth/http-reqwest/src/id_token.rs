@@ -1,5 +1,6 @@
 //! [`IdTokenVerifier`], which checks ID tokens in the form Firebase issues them.
 
+use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -96,6 +97,16 @@ impl IdTokenVerifier {
         } else {
             Ok(())
         }
+    }
+}
+
+/// Only the issuer and audience, since the rest is the fetched keys and settings.
+impl fmt::Debug for IdTokenVerifier {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IdTokenVerifier")
+            .field("issuer", &self.issuer)
+            .field("audience", &self.audience)
+            .finish_non_exhaustive()
     }
 }
 
