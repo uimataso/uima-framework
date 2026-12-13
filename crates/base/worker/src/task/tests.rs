@@ -433,6 +433,63 @@ async fn the_metrics_show_the_store_s_stats_every_minute_on_a_busy_queue_too() {
     .await;
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_slow_stats_read_holds_up_no_claim() {
+    let (store, worker, handled) = setup(config());
+    *store.stats_take.lock().unwrap() = secs(50);
+    store.add("ok").await;
+
+    run_until(worker, async {
+        tokio::time::sleep(secs(30)).await;
+        store.add("ok").await;
+        tokio::time::sleep(secs(10)).await;
+    })
+    .await;
+
+    let starts = handled.starts();
+    check!(starts[0] == secs(0));
+    check!((secs(30)..=secs(31)).contains(&starts[1]), "{starts:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stats_read_may_take_up_to_a_minute() {
+    let metrics = MetricsCapture::new();
+    let _recording = metrics.start();
+    let (store, worker, _) = setup(config());
+    *store.stats_take.lock().unwrap() = secs(59);
+    let pending = || metrics.gauge("task_queue_pending_tasks", &[("task_kind", "note")]);
+    let logs = LogCapture::start();
+
+    run_until(worker, async {
+        tokio::time::sleep(millis(59_500)).await;
+        check!(pending() == Some(0.0));
+        *store.stats_take.lock().unwrap() = secs(61);
+        tokio::time::sleep(secs(61)).await;
+        check!(logs.has_message(Level::WARN, "failed to read the task stats in time"));
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_metrics_show_the_store_s_stats_every_minute_however_long_the_poll() {
+    let config = TaskConfig {
+        poll: TaskPoll::from_secs(60 * 60),
+        ..config()
+    };
+    let metrics = MetricsCapture::new();
+    let _recording = metrics.start();
+    let (store, worker, _) = setup(config);
+    let pending = || metrics.gauge("task_queue_pending_tasks", &[("task_kind", "note")]);
+
+    run_until(worker, async {
+        tokio::time::sleep(millis(500)).await;
+        store.add("ok").await;
+        tokio::time::sleep(secs(60)).await;
+        check!(pending() == Some(1.0));
+    })
+    .await;
+}
+
 #[test]
 fn backoff_doubles_up_to_an_hour_and_spreads_tasks_apart() {
     let delay = |id, attempt| backoff(&claim(id, attempt));

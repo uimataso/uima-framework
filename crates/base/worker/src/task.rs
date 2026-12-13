@@ -182,58 +182,48 @@ impl<S: TaskStore, H: TaskHandler> Subsystem for TaskWorker<S, H> {
         let lease = config.timeout.get() + LEASE_MARGIN;
         let mut running = JoinSet::new();
         let mut next_claim = Instant::now();
-        let mut next_stats = Instant::now();
         info!(task_kind, "started");
 
-        loop {
-            while let Some(settled) = running.try_join_next() {
-                log_panic(task_kind, settled);
-            }
-            if cancel.is_cancelled() {
-                break;
-            }
-            let now = Instant::now();
-            if now >= next_stats {
-                next_stats = now + STATS_EVERY;
-                shared
-                    .record_stats(now + LEASE_MARGIN)
-                    .until_cancelled(&cancel)
-                    .await;
-                continue;
-            }
-            // At most the concurrency, which fits a `u32`.
-            let room = config
-                .concurrency
-                .get()
-                .saturating_sub(running.len() as u32);
-            if room > 0 && now >= next_claim {
-                let Some(claimed) = shared.claim(room, lease).until_cancelled(&cancel).await else {
-                    continue;
-                };
-                // Fewer than it had room for, so none was left due.
-                next_claim = match claimed.len() == room as usize {
-                    true => now,
-                    false => now + config.poll.get(),
-                };
-                for task in claimed {
-                    running.spawn(Arc::clone(&shared).settle(task));
-                }
-                continue;
-            }
-            let wake = match room > 0 {
-                true => next_claim.min(next_stats),
-                false => next_stats,
-            };
-            tokio::select! {
-                () = cancel.cancelled() => {}
-                Some(settled) = running.join_next() => {
+        // Beside the claims, so a slow read holds up none.
+        let stats = shared.record_stats_until(&cancel);
+        let claims = async {
+            loop {
+                while let Some(settled) = running.try_join_next() {
                     log_panic(task_kind, settled);
-                    // Its room may take a task that came due since.
-                    next_claim = Instant::now();
                 }
-                () = tokio::time::sleep_until(wake) => {}
+                if cancel.is_cancelled() {
+                    break;
+                }
+                let now = Instant::now();
+                // At most the concurrency, which fits a `u32`.
+                let room = config.concurrency.get() - running.len() as u32;
+                if room > 0 && now >= next_claim {
+                    let claim = shared.claim(room, lease).until_cancelled(&cancel);
+                    let Some(claimed) = claim.await else {
+                        continue;
+                    };
+                    // Fewer than it had room for, so none was left due.
+                    next_claim = match claimed.len() == room as usize {
+                        true => now,
+                        false => now + config.poll.get(),
+                    };
+                    for task in claimed {
+                        running.spawn(Arc::clone(&shared).settle(task));
+                    }
+                    continue;
+                }
+                tokio::select! {
+                    () = cancel.cancelled() => {}
+                    Some(settled) = running.join_next() => {
+                        log_panic(task_kind, settled);
+                        // Its room may take a task that came due since.
+                        next_claim = Instant::now();
+                    }
+                    () = tokio::time::sleep_until(next_claim), if room > 0 => {}
+                }
             }
-        }
+        };
+        tokio::join!(stats, claims);
 
         // The tasks it runs end by then, as each ends within its timeout and a write's margin.
         let stop_by = Instant::now() + lease;
@@ -384,6 +374,19 @@ impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
                     task_kind,
                     task_id, attempt, "failed to {what} a task in time"
                 );
+            }
+        }
+    }
+
+    /// Sets the [`TaskMetrics`] from the store's stats every [`STATS_EVERY`] until `cancel`, each
+    /// read within that time.
+    async fn record_stats_until(&self, cancel: &CancelToken) {
+        loop {
+            let next = Instant::now() + STATS_EVERY;
+            let read = self.record_stats(next).until_cancelled(cancel);
+            let wait = tokio::time::sleep_until(next).until_cancelled(cancel);
+            if read.await.is_none() || wait.await.is_none() {
+                return;
             }
         }
     }
