@@ -19,6 +19,7 @@
 //! use uima_auth::refresh::{
 //!     HasRefreshTokenIssuer, HasRefreshTokenRotator, IssuedRefreshToken, PurgeJob, RefreshIdleTtl,
 //!     RefreshMaxTtl, RefreshToken, RefreshTokenIssuer, RefreshTokenManager, RefreshTokenRotator,
+//!     Revoked,
 //! };
 //! use uima_auth_postgres_sqlx::{PostgresRefreshTokenStore, migrator};
 //! use uima_client_postgres_sqlx::{PostgresClient, PostgresTransaction, Schema};
@@ -57,7 +58,10 @@
 //!         self.issuer().issue(subject, now).await
 //!     }
 //!
-//!     async fn revoke(&self, token: &RefreshToken) -> Result<(), Failure> {
+//!     async fn revoke<T: FromStr + Send>(
+//!         &self,
+//!         token: &RefreshToken,
+//!     ) -> Result<Option<Revoked<T>>, Failure> {
 //!         self.issuer().revoke(token).await
 //!     }
 //!

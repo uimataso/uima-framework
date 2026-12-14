@@ -122,12 +122,16 @@ pub trait RefreshTokenIssuer: Send + Sync {
         now: Timestamp,
     ) -> impl Future<Output = Result<IssuedRefreshToken, Failure>> + Send;
 
-    /// Revokes the sign-in of `token`, as signing out does.
+    /// Revokes the sign-in of `token`, as signing out does, and gives who signed in, or `None`
+    /// for a token unknown or whose sign-in is revoked already.
     ///
-    /// A token unknown, or one whose sign-in is revoked or expired already, is not an error. A
-    /// spent token revokes its sign-in too, without counting as a reuse, since a client that lost
-    /// its newer token signs out with the one it has.
-    fn revoke(&self, token: &RefreshToken) -> impl Future<Output = Result<(), Failure>> + Send;
+    /// A spent token, or one whose sign-in expired but isn't purged yet, revokes its sign-in too,
+    /// without counting as a reuse, since a client that lost its newer token signs out with the
+    /// one it has. Fails, revoking nothing, when the subject kept doesn't parse as a `T`.
+    fn revoke<T: FromStr + Send>(
+        &self,
+        token: &RefreshToken,
+    ) -> impl Future<Output = Result<Option<Revoked<T>>, Failure>> + Send;
 
     /// Revokes every sign-in of `subject`, such as when their password changes.
     ///
@@ -216,11 +220,19 @@ impl<S: RefreshTokenStore> RefreshTokenIssuer for RefreshTokenManager<S> {
         })
     }
 
-    async fn revoke(&self, token: &RefreshToken) -> Result<(), Failure> {
-        if let Some(found) = self.store.find(&TokenHash::of(token)).await? {
-            self.store.revoke(found.family.uid).await?;
-        }
-        Ok(())
+    async fn revoke<T: FromStr + Send>(
+        &self,
+        token: &RefreshToken,
+    ) -> Result<Option<Revoked<T>>, Failure> {
+        let Some(found) = self.store.find(&TokenHash::of(token)).await? else {
+            return Ok(None);
+        };
+        let subject = parse_subject(found.family.subject.as_str())?;
+        self.store.revoke(found.family.uid).await?;
+        Ok(Some(Revoked {
+            subject,
+            family: found.family.uid,
+        }))
     }
 
     async fn revoke_subject<T: Display + Sync>(&self, subject: &T) -> Result<u64, Failure> {
@@ -364,6 +376,15 @@ pub struct Refreshed<T> {
     pub token: RefreshToken,
     /// When the sign-in expires unless refreshed before.
     pub expires_at: Timestamp,
+}
+
+/// The sign-in [`RefreshTokenIssuer::revoke`] revoked.
+#[derive(Debug)]
+pub struct Revoked<T> {
+    /// Who signed in.
+    pub subject: T,
+    /// The sign-in, as [`IssuedRefreshToken::family`].
+    pub family: FamilyUid,
 }
 
 /// Why [`RefreshTokenRotator::refresh`] gave no token.
