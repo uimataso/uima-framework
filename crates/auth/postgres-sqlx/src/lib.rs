@@ -4,10 +4,9 @@
 //!
 //! ```no_run
 //! # async fn run(postgres: uima_client_postgres_sqlx::PostgresClient) -> anyhow::Result<()> {
-//! use uima_auth::refresh::{PurgeJob, RefreshIdleTtl, RefreshMaxTtl, RefreshTokenIssuer};
+//! use uima_auth::refresh::{PurgeJob, RefreshIdleTtl, RefreshMaxTtl, RefreshTokenManager};
 //! use uima_auth_postgres_sqlx::{PostgresRefreshTokenStore, migrator};
 //! use uima_client_postgres_sqlx::Schema;
-//! use uima_core::Uuid;
 //!
 //! let schema = Schema::new("auth_users")?;
 //! postgres.migrate_in(&schema, migrator()).await?;
@@ -16,7 +15,7 @@
 //! // Run by a `uima_worker::periodic::Runner`.
 //! let purge = PurgeJob::new("purge-user-sign-ins", store.clone());
 //!
-//! let issuer = RefreshTokenIssuer::<_, Uuid>::new(
+//! let issuer = RefreshTokenManager::new(
 //!     store,
 //!     RefreshIdleTtl::from_secs(30 * 24 * 60 * 60),
 //!     RefreshMaxTtl::from_secs(365 * 24 * 60 * 60),
