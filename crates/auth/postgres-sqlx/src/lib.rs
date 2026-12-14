@@ -18,8 +18,7 @@
 //!
 //! use uima_auth::refresh::{
 //!     HasRefreshTokenIssuer, HasRefreshTokenRotator, IssuedRefreshToken, PurgeJob, RefreshIdleTtl,
-//!     RefreshMaxTtl, RefreshToken, RefreshTokenIssuer, RefreshTokenManager, RefreshTokenRotator,
-//!     Revoked,
+//!     RefreshToken, RefreshTokenIssuer, RefreshTokenManager, RefreshTokenRotator, Revoked,
 //! };
 //! use uima_auth_postgres_sqlx::{PostgresRefreshTokenStore, migrator};
 //! use uima_client_postgres_sqlx::{PostgresClient, PostgresTransaction, Schema};
@@ -28,7 +27,6 @@
 //! use uima_time::jiff::Timestamp;
 //!
 //! const IDLE: RefreshIdleTtl = RefreshIdleTtl::from_secs(30 * 24 * 60 * 60);
-//! const MAX: RefreshMaxTtl = RefreshMaxTtl::from_secs(365 * 24 * 60 * 60);
 //!
 //! #[derive(HasPort)]
 //! struct App {
@@ -45,7 +43,7 @@
 //!     fn issuer(
 //!         &self,
 //!     ) -> RefreshTokenManager<PostgresRefreshTokenStore<&PostgresTransaction>> {
-//!         RefreshTokenManager::new(self.sign_ins.on(&self.postgres), IDLE, MAX)
+//!         RefreshTokenManager::new(self.sign_ins.on(&self.postgres), IDLE)
 //!     }
 //! }
 //!
@@ -78,7 +76,7 @@
 //!     // Run by a `uima_worker::periodic::Runner`.
 //!     let purge = PurgeJob::new("purge-user-sign-ins", sign_ins.clone());
 //!     Ok(App {
-//!         sign_ins: RefreshTokenManager::new(sign_ins, IDLE, MAX),
+//!         sign_ins: RefreshTokenManager::new(sign_ins, IDLE),
 //!     })
 //! }
 //! ```
@@ -293,7 +291,7 @@ mod query {
         .bind(family.subject.as_str())
         .bind(since_epoch(family.created_at))
         .bind(since_epoch(family.idle_expires_at))
-        .bind(since_epoch(family.expires_at))
+        .bind(family.expires_at.map(since_epoch))
         .bind(token.as_bytes().as_slice())
         .execute(e)
         .await
@@ -337,7 +335,7 @@ mod query {
         generation: i64,
         rotated_at: i64,
         idle_expires_at: i64,
-        expires_at: i64,
+        expires_at: Option<i64>,
         token_generation: i64,
     }
 
@@ -349,7 +347,7 @@ mod query {
                 generation: generation_of(self.generation)?,
                 rotated_at: timestamp(self.rotated_at)?,
                 idle_expires_at: timestamp(self.idle_expires_at)?,
-                expires_at: timestamp(self.expires_at)?,
+                expires_at: self.expires_at.map(timestamp).transpose()?,
             };
             Ok(Found {
                 family,
@@ -616,7 +614,7 @@ mod tests {
 
     /// An issuer on `store`.
     fn issuer<S: RefreshTokenStore>(store: S) -> RefreshTokenManager<S> {
-        RefreshTokenManager::new(store, IDLE, MAX)
+        RefreshTokenManager::new(store, IDLE).with_max(MAX)
     }
 
     async fn a_sign_in_issued_on_a_transaction_is_kept_once_it_commits(postgres: &TestPostgres) {
@@ -798,7 +796,7 @@ mod tests {
                 subject: Subject::new(subject).unwrap(),
                 created_at: ago(10),
                 idle_expires_at,
-                expires_at: later,
+                expires_at: Some(later),
             };
             store.create(&family, &token(uid)).await.unwrap();
         }
@@ -925,7 +923,7 @@ mod tests {
             subject: Subject::new("user-8").unwrap(),
             created_at: now,
             idle_expires_at: now + Duration::from_secs(60),
-            expires_at: now + Duration::from_secs(60),
+            expires_at: Some(now + Duration::from_secs(60)),
         };
 
         check!(store.create(&family, &token(uid)).await.is_err());
@@ -1078,7 +1076,7 @@ mod tests {
             subject: Subject::new("user-7").unwrap(),
             created_at: now,
             idle_expires_at: now + Duration::from_secs(60),
-            expires_at: now + Duration::from_secs(60 * 60),
+            expires_at: Some(now + Duration::from_secs(60 * 60)),
         };
         store.create(&family, &token(uid)).await.unwrap();
         (uid, now)

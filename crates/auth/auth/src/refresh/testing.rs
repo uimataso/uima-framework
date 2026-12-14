@@ -116,7 +116,9 @@ impl RefreshTokenStore for MemoryRefreshTokenStore {
         let ended = kept
             .families
             .values()
-            .find(|family| family.idle_expires_at <= now || family.expires_at <= now)
+            .find(|family| {
+                family.idle_expires_at <= now || family.expires_at.is_some_and(|at| at <= now)
+            })
             .map(|family| family.uid);
         Ok(kept.delete(|family| Some(family.uid) == ended))
     }

@@ -13,6 +13,7 @@ const AT_ONCE: usize = 20;
 /// Runs every case, each on its own store from `isolated`.
 pub async fn run_all<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) {
     run_case(&isolated, create_keeps_a_family_at_generation_0).await;
+    run_case(&isolated, create_keeps_a_family_without_a_max).await;
     run_case(&isolated, find_of_an_unknown_token_is_none).await;
     run_case(&isolated, times_far_ahead_are_kept_to_the_microsecond).await;
     run_case(&isolated, rotate_moves_the_family_to_the_next_generation).await;
@@ -53,6 +54,21 @@ pub async fn create_keeps_a_family_at_generation_0(
     Ok(())
 }
 
+pub async fn create_keeps_a_family_without_a_max(
+    store: &impl RefreshTokenStore,
+) -> anyhow::Result<()> {
+    let family = NewFamily {
+        expires_at: None,
+        ..new_family("user-7")
+    };
+    let first = token();
+    store.create(&family, &first).await?;
+
+    let found = store.find(&first).await?;
+    check!(found.map(|found| found.family) == Some(kept(&family)));
+    Ok(())
+}
+
 pub async fn find_of_an_unknown_token_is_none(
     store: &impl RefreshTokenStore,
 ) -> anyhow::Result<()> {
@@ -71,7 +87,7 @@ pub async fn times_far_ahead_are_kept_to_the_microsecond(
     let family = NewFamily {
         created_at: past(1)?,
         idle_expires_at: past(3)?,
-        expires_at: last,
+        expires_at: Some(last),
         ..new_family("user-7")
     };
     let first = token();
@@ -373,27 +389,29 @@ pub async fn purge_deletes_each_family_that_ended_with_its_tokens(
     let unrotated = async |idle_expires_at| {
         let family = NewFamily {
             idle_expires_at,
-            expires_at: at(1000),
+            expires_at: Some(at(1000)),
             ..new_family("user-7")
         };
         let first = token();
         store.create(&family, &first).await?;
         anyhow::Ok([first, first])
     };
-    let far = at(1000);
+    let far = Some(at(1000));
     let ended = [
         ending(now, far).await?,
-        ending(far, now).await?,
-        ending(at(50), at(60)).await?,
+        ending(at(1000), Some(now)).await?,
+        ending(at(50), Some(at(60))).await?,
+        ending(now, None).await?,
         unrotated(now).await?,
     ];
     let live = [
         ending(now + tick, far).await?,
-        ending(far, now + tick).await?,
+        ending(at(1000), Some(now + tick)).await?,
+        ending(now + tick, None).await?,
         unrotated(now + tick).await?,
     ];
 
-    check!(purge_all(store, now).await? == 4);
+    check!(purge_all(store, now).await? == 5);
 
     for token in ended.iter().flatten() {
         check!(store.find(token).await? == None);
@@ -521,7 +539,7 @@ fn new_family(subject: &str) -> NewFamily {
         subject: self::subject(subject),
         created_at: at(0),
         idle_expires_at: at(10),
-        expires_at: at(30),
+        expires_at: Some(at(30)),
     }
 }
 
