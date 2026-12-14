@@ -166,7 +166,7 @@ async fn a_sign_out_with_a_token_spent_many_rotations_ago_signs_the_thief_out() 
     let issuer = issuer();
     let (victim, thief) = stolen(&issuer, 50).await;
 
-    issuer.revoke(&victim).await.unwrap();
+    issuer.revoke::<UserUid>(&victim).await.unwrap();
 
     assert!(let Err(RefreshError::Invalid) = issuer.refresh::<UserUid>(&thief, at(200)).await);
 }
@@ -325,9 +325,26 @@ async fn revoke_signs_out_only_the_token_s_sign_in() {
         .await
         .unwrap();
 
-    issuer.revoke(&signed_out.token).await.unwrap();
-    issuer.revoke(&signed_out.token).await.unwrap();
-    issuer.revoke(&RefreshToken::generate()).await.unwrap();
+    let revoked = issuer.revoke::<UserUid>(&rotated.token).await.unwrap();
+
+    assert!(let Some(revoked) = revoked);
+    check!(revoked.subject == user);
+    check!(revoked.family == signed_out.family);
+    check!(
+        issuer
+            .revoke::<UserUid>(&rotated.token)
+            .await
+            .unwrap()
+            .is_none(),
+        "the sign-in is gone"
+    );
+    check!(
+        issuer
+            .revoke::<UserUid>(&RefreshToken::generate())
+            .await
+            .unwrap()
+            .is_none()
+    );
 
     assert!(let Err(RefreshError::Invalid) =
         issuer.refresh::<UserUid>(&rotated.token, at(4)).await
@@ -340,18 +357,29 @@ async fn revoke_takes_a_spent_token_without_counting_a_reuse() {
     let metrics = MetricsCapture::new();
     let _recording = metrics.start();
     let issuer = issuer();
-    let spent = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+    let spender = UserUid::generate();
+    let spent = issuer.issue(&spender, at(0)).await.unwrap();
     let newest = issuer
         .refresh::<UserUid>(&spent.token, at(1))
         .await
         .unwrap();
-    let expired = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+    let lapsed = UserUid::generate();
+    let expired = issuer.issue(&lapsed, at(0)).await.unwrap();
     assert!(let Err(RefreshError::Invalid) =
         issuer.refresh::<UserUid>(&expired.token, at(3600)).await
     );
 
-    issuer.revoke(&spent.token).await.unwrap();
-    issuer.revoke(&expired.token).await.unwrap();
+    let spent_sign_in = issuer.revoke::<UserUid>(&spent.token).await.unwrap();
+    let expired_sign_in = issuer.revoke::<UserUid>(&expired.token).await.unwrap();
+
+    check!(
+        spent_sign_in.map(|revoked| (revoked.subject, revoked.family))
+            == Some((spender, spent.family))
+    );
+    check!(
+        expired_sign_in.map(|revoked| (revoked.subject, revoked.family))
+            == Some((lapsed, expired.family))
+    );
 
     assert!(let Err(RefreshError::Invalid) =
         issuer.refresh::<UserUid>(&newest.token, at(101)).await
@@ -425,6 +453,26 @@ async fn a_subject_kept_that_doesn_t_parse_fails_leaving_the_token_unspent() {
     check!(failure.kind() == FailureKind::Other);
     let found = store.find(&TokenHash::of(&issued.token)).await.unwrap();
     check!(found.map(|found| found.family.generation) == Some(0));
+}
+
+#[tokio::test]
+async fn a_revoke_of_a_subject_kept_that_doesn_t_parse_fails_leaving_the_sign_in() {
+    let store = MemoryRefreshTokenStore::default();
+    let strings = RefreshTokenManager::new(store.clone(), IDLE, MAX);
+    let issued = strings.issue(&"not-a-uid".to_owned(), at(0)).await.unwrap();
+
+    let revoked = RefreshTokenManager::new(store.clone(), IDLE, MAX)
+        .revoke::<UserUid>(&issued.token)
+        .await;
+
+    assert!(let Err(failure) = revoked);
+    check!(failure.kind() == FailureKind::Other);
+    check!(
+        strings
+            .refresh::<String>(&issued.token, at(1))
+            .await
+            .is_ok()
+    );
 }
 
 #[tokio::test]
@@ -907,7 +955,7 @@ where
             .refresh_token_rotator()
             .refresh::<UserUid>(&token, at(0))
             .await;
-        let _ = issuer.revoke(&token).await;
+        let _ = issuer.revoke::<UserUid>(&token).await;
         let _ = issuer.revoke_subject(&user).await;
         let _ = PurgeJob::new("purge-sign-ins", store)
             .run_once(&CancelToken::new())
