@@ -71,8 +71,8 @@ pub struct NewFamily {
     pub created_at: Timestamp,
     /// When it expires unless refreshed before.
     pub idle_expires_at: Timestamp,
-    /// When it expires however often it is refreshed.
-    pub expires_at: Timestamp,
+    /// When it expires however often it is refreshed, `None` for never.
+    pub expires_at: Option<Timestamp>,
 }
 
 /// A sign-in as the store keeps it.
@@ -85,7 +85,7 @@ pub struct Family {
     /// When it last rotated, or was created when it hasn't.
     pub rotated_at: Timestamp,
     pub idle_expires_at: Timestamp,
-    pub expires_at: Timestamp,
+    pub expires_at: Option<Timestamp>,
 }
 
 /// What [`RefreshTokenStore::find`] found, the token's family and the generation it was issued at.

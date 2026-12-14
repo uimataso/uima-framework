@@ -10,10 +10,10 @@
 //! newest is taken again, for [`GRACE`] after it was traded,
 //! as a client sends two refreshes at once.
 //!
-//! A sign-in expires once it goes [`RefreshIdleTtl`] without a refresh, and [`RefreshMaxTtl`]
-//! after it began however often it is refreshed. It stays in the store until a [`PurgeJob`] deletes
-//! it, which the service runs. The store keeps only each token's SHA-256, so a leaked row can't be
-//! traded in.
+//! A sign-in expires once it goes [`RefreshIdleTtl`] without a refresh, and, for a manager given
+//! one, [`RefreshMaxTtl`] after it began however often it is refreshed. It stays in the store
+//! until a [`PurgeJob`] deletes it, which the service runs. The store keeps only each token's
+//! SHA-256, so a leaked row can't be traded in.
 //!
 //! # Examples
 //!
@@ -56,7 +56,8 @@
 //!     Ok(())
 //! }
 //! # let ctx = Ctx {
-//! #     refresh_tokens: RefreshTokenManager::new(MemoryRefreshTokenStore::default(), IDLE, MAX),
+//! #     refresh_tokens: RefreshTokenManager::new(MemoryRefreshTokenStore::default(), IDLE)
+//! #         .with_max(MAX),
 //! # };
 //! # tokio::runtime::Builder::new_current_thread().build().unwrap()
 //! #     .block_on(sign_in_and_refresh(&ctx, SystemClock.now()))
@@ -172,22 +173,31 @@ pub trait RefreshTokenRotator: Send + Sync {
 
 /// A [`RefreshTokenIssuer`] and [`RefreshTokenRotator`] that keeps its sign-ins in `S`.
 ///
-/// It holds only the store and the two TTLs, so a service makes one for each store it issues
-/// with, such as one on each transaction.
+/// It holds only the store and the TTLs, so a service makes one for each store it issues with,
+/// such as one on each transaction.
 pub struct RefreshTokenManager<S> {
     store: S,
     idle: Duration,
-    max: Duration,
+    max: Option<Duration>,
 }
 
 impl<S: RefreshTokenStore> RefreshTokenManager<S> {
     /// A manager keeping its sign-ins in `store`, which expire after `idle` without a refresh,
-    /// and `max` after they began.
-    pub fn new(store: S, idle: RefreshIdleTtl, max: RefreshMaxTtl) -> Self {
+    /// and last while they are refreshed.
+    pub fn new(store: S, idle: RefreshIdleTtl) -> Self {
         Self {
             store,
             idle: idle.get(),
-            max: max.get(),
+            max: None,
+        }
+    }
+
+    /// The manager with its sign-ins expiring `max` after they began, however often they are
+    /// refreshed.
+    pub fn with_max(self, max: RefreshMaxTtl) -> Self {
+        Self {
+            max: Some(max.get()),
+            ..self
         }
     }
 }
@@ -210,7 +220,7 @@ impl<S: RefreshTokenStore> RefreshTokenIssuer for RefreshTokenManager<S> {
             subject,
             created_at: now,
             idle_expires_at: now + self.idle,
-            expires_at: now + self.max,
+            expires_at: self.max.map(|max| now + max),
         };
         self.store.create(&family, &TokenHash::of(&token)).await?;
         Ok(IssuedRefreshToken {
@@ -486,9 +496,12 @@ fn subject_unparsed() -> Failure {
     )
 }
 
-/// When a sign-in expires, at the earlier of its idle and its max expiry.
-fn ends_at(idle_expires_at: Timestamp, expires_at: Timestamp) -> Timestamp {
-    idle_expires_at.min(expires_at)
+/// When a sign-in expires, at the earlier of its idle and its max expiry, or at its idle expiry
+/// without a max.
+fn ends_at(idle_expires_at: Timestamp, expires_at: Option<Timestamp>) -> Timestamp {
+    expires_at.map_or(idle_expires_at, |expires_at| {
+        idle_expires_at.min(expires_at)
+    })
 }
 
 /// What a refresh does with the token traded in.

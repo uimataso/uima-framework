@@ -23,7 +23,7 @@ const IDLE: RefreshIdleTtl = RefreshIdleTtl::from_secs(60 * 60);
 const MAX: RefreshMaxTtl = RefreshMaxTtl::from_secs(24 * 60 * 60);
 
 fn issuer() -> RefreshTokenManager<MemoryRefreshTokenStore> {
-    RefreshTokenManager::new(MemoryRefreshTokenStore::default(), IDLE, MAX)
+    RefreshTokenManager::new(MemoryRefreshTokenStore::default(), IDLE).with_max(MAX)
 }
 
 /// `secs` seconds after a fixed time.
@@ -84,7 +84,7 @@ async fn a_token_is_64_hex_characters_kept_out_of_logs() {
 #[tokio::test]
 async fn the_store_keeps_only_each_token_s_sha_256() {
     let store = MemoryRefreshTokenStore::default();
-    let issuer = RefreshTokenManager::new(store.clone(), IDLE, MAX);
+    let issuer = RefreshTokenManager::new(store.clone(), IDLE).with_max(MAX);
     let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
 
     // SHA-256 of the token's 64 characters, as `sha256sum` gives it.
@@ -293,12 +293,33 @@ async fn a_sign_in_expires_after_its_max_ttl_however_often_refreshed() {
 }
 
 #[tokio::test]
+async fn a_sign_in_without_a_max_ttl_lasts_while_it_is_refreshed() {
+    let store = MemoryRefreshTokenStore::default();
+    let issuer = RefreshTokenManager::new(store.clone(), IDLE);
+    let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+    check!(issued.expires_at == at(3600));
+    let found = store.find(&TokenHash::of(&issued.token)).await.unwrap();
+    check!(found.map(|found| found.family.expires_at) == Some(None));
+
+    let mut token = issued.token;
+    let mut expires_at = issued.expires_at;
+    let two_years = 2 * 365 * 24 * 60 * 60;
+    for secs in (3000..two_years).step_by(3000) {
+        let refreshed = issuer.refresh::<UserUid>(&token, at(secs)).await.unwrap();
+        check!(refreshed.expires_at == at(secs + 3600));
+        (token, expires_at) = (refreshed.token, refreshed.expires_at);
+    }
+
+    assert!(let Err(RefreshError::Invalid) = issuer.refresh::<UserUid>(&token, expires_at).await);
+}
+
+#[tokio::test]
 async fn a_sign_in_whose_max_ttl_is_the_shorter_expires_by_it() {
     let issuer = RefreshTokenManager::new(
         MemoryRefreshTokenStore::default(),
         RefreshIdleTtl::from_secs(24 * 60 * 60),
-        RefreshMaxTtl::from_secs(60 * 60),
-    );
+    )
+    .with_max(RefreshMaxTtl::from_secs(60 * 60));
 
     let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
 
@@ -425,8 +446,8 @@ async fn refresh_panics_when_the_sign_in_would_expire_past_the_end_of_time() {
     let issuer = RefreshTokenManager::new(
         MemoryRefreshTokenStore::default(),
         RefreshIdleTtl::new(ttl).unwrap(),
-        RefreshMaxTtl::new(ttl).unwrap(),
-    );
+    )
+    .with_max(RefreshMaxTtl::new(ttl).unwrap());
     let issued = issuer
         .issue(&UserUid::generate(), Timestamp::MAX - ttl)
         .await
@@ -440,12 +461,14 @@ async fn refresh_panics_when_the_sign_in_would_expire_past_the_end_of_time() {
 #[tokio::test]
 async fn a_subject_kept_that_doesn_t_parse_fails_leaving_the_token_unspent() {
     let store = MemoryRefreshTokenStore::default();
-    let issued = RefreshTokenManager::new(store.clone(), IDLE, MAX)
+    let issued = RefreshTokenManager::new(store.clone(), IDLE)
+        .with_max(MAX)
         .issue(&"not-a-uid".to_owned(), at(0))
         .await
         .unwrap();
 
-    let refreshed = RefreshTokenManager::new(store.clone(), IDLE, MAX)
+    let refreshed = RefreshTokenManager::new(store.clone(), IDLE)
+        .with_max(MAX)
         .refresh::<UserUid>(&issued.token, at(1))
         .await;
 
@@ -458,10 +481,11 @@ async fn a_subject_kept_that_doesn_t_parse_fails_leaving_the_token_unspent() {
 #[tokio::test]
 async fn a_revoke_of_a_subject_kept_that_doesn_t_parse_fails_leaving_the_sign_in() {
     let store = MemoryRefreshTokenStore::default();
-    let strings = RefreshTokenManager::new(store.clone(), IDLE, MAX);
+    let strings = RefreshTokenManager::new(store.clone(), IDLE).with_max(MAX);
     let issued = strings.issue(&"not-a-uid".to_owned(), at(0)).await.unwrap();
 
-    let revoked = RefreshTokenManager::new(store.clone(), IDLE, MAX)
+    let revoked = RefreshTokenManager::new(store.clone(), IDLE)
+        .with_max(MAX)
         .revoke::<UserUid>(&issued.token)
         .await;
 
@@ -480,14 +504,14 @@ async fn a_token_of_a_subject_kept_that_doesn_t_parse_is_still_judged() {
     let metrics = MetricsCapture::new();
     let _recording = metrics.start();
     let store = MemoryRefreshTokenStore::default();
-    let strings = RefreshTokenManager::new(store.clone(), IDLE, MAX);
+    let strings = RefreshTokenManager::new(store.clone(), IDLE).with_max(MAX);
     let spent = strings.issue(&"not-a-uid".to_owned(), at(0)).await.unwrap();
     strings
         .refresh::<String>(&spent.token, at(1))
         .await
         .unwrap();
     let expired = strings.issue(&"not-a-uid".to_owned(), at(0)).await.unwrap();
-    let uids = RefreshTokenManager::new(store, IDLE, MAX);
+    let uids = RefreshTokenManager::new(store, IDLE).with_max(MAX);
 
     let reused = uids.refresh::<UserUid>(&spent.token, at(100)).await;
     let late = uids.refresh::<UserUid>(&expired.token, at(3600)).await;
@@ -518,7 +542,7 @@ impl FromStr for OneWay {
 #[tokio::test]
 async fn issue_refuses_a_subject_that_doesn_t_parse_back() {
     let store = MemoryRefreshTokenStore::default();
-    let issuer = RefreshTokenManager::new(store.clone(), IDLE, MAX);
+    let issuer = RefreshTokenManager::new(store.clone(), IDLE).with_max(MAX);
 
     let issued = issuer.issue(&OneWay, at(0)).await;
 
@@ -555,7 +579,7 @@ impl FromStr for Lowered {
 #[tokio::test]
 async fn issue_refuses_a_subject_whose_text_parses_back_to_another() {
     let store = MemoryRefreshTokenStore::default();
-    let issuer = RefreshTokenManager::new(store.clone(), IDLE, MAX);
+    let issuer = RefreshTokenManager::new(store.clone(), IDLE).with_max(MAX);
 
     let issued = issuer.issue(&Lowered("User:7".to_owned()), at(0)).await;
 
@@ -581,7 +605,7 @@ async fn issue_refuses_a_subject_whose_text_parses_back_to_another() {
 #[tokio::test]
 async fn issue_refuses_a_subject_empty_over_255_characters_or_with_a_nul() {
     let store = MemoryRefreshTokenStore::default();
-    let issuer = RefreshTokenManager::new(store.clone(), IDLE, MAX);
+    let issuer = RefreshTokenManager::new(store.clone(), IDLE).with_max(MAX);
 
     for refused in [String::new(), "é".repeat(256), "user\0-7".to_owned()] {
         let issued = issuer.issue(&refused, at(0)).await;
@@ -676,7 +700,7 @@ impl RefreshTokenStore for Racing {
 
 #[tokio::test]
 async fn a_refresh_whose_rotation_another_wins_gives_a_token_of_the_new_generation() {
-    let issuer = RefreshTokenManager::new(Racing::new(1), IDLE, MAX);
+    let issuer = RefreshTokenManager::new(Racing::new(1), IDLE).with_max(MAX);
     let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
 
     let refreshed = issuer
@@ -698,7 +722,7 @@ async fn a_refresh_whose_rotation_another_wins_gives_a_token_of_the_new_generati
 async fn a_refresh_that_loses_both_writes_fails_as_a_conflict() {
     let metrics = MetricsCapture::new();
     let _recording = metrics.start();
-    let issuer = RefreshTokenManager::new(Racing::new(2), IDLE, MAX);
+    let issuer = RefreshTokenManager::new(Racing::new(2), IDLE).with_max(MAX);
     let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
 
     let refreshed = issuer.refresh::<UserUid>(&issued.token, at(1)).await;
@@ -793,7 +817,7 @@ async fn a_refresh_that_loses_its_rotation_while_the_sign_in_moves_on_twice_is_n
     let metrics = MetricsCapture::new();
     let _recording = metrics.start();
     let store = Paused::default();
-    let issuer = Arc::new(RefreshTokenManager::new(store.clone(), IDLE, MAX));
+    let issuer = Arc::new(RefreshTokenManager::new(store.clone(), IDLE).with_max(MAX));
     let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
     let token = RefreshToken::new(issued.token.expose()).unwrap();
 
@@ -830,7 +854,7 @@ async fn a_refresh_that_loses_its_writes_while_the_sign_in_moves_on_is_no_reuse(
     let metrics = MetricsCapture::new();
     let _recording = metrics.start();
     let store = Paused::default();
-    let issuer = Arc::new(RefreshTokenManager::new(store.clone(), IDLE, MAX));
+    let issuer = Arc::new(RefreshTokenManager::new(store.clone(), IDLE).with_max(MAX));
     let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
     let token = RefreshToken::new(issued.token.expose()).unwrap();
 
@@ -868,7 +892,7 @@ async fn a_refresh_that_loses_its_writes_while_the_sign_in_moves_on_is_no_reuse(
 #[tokio::test]
 async fn the_purge_job_deletes_the_sign_ins_that_ended_by_its_clock() {
     let store = MemoryRefreshTokenStore::default();
-    let issuer = RefreshTokenManager::new(store.clone(), IDLE, MAX);
+    let issuer = RefreshTokenManager::new(store.clone(), IDLE).with_max(MAX);
     let metrics = MetricsCapture::new();
     let _recording = metrics.start();
     let ended = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
@@ -912,7 +936,7 @@ async fn the_purge_job_deletes_the_sign_ins_that_ended_by_its_clock() {
 #[tokio::test]
 async fn the_purge_job_stops_after_the_batch_it_is_cancelled_in() {
     let store = Paused::default();
-    let issuer = RefreshTokenManager::new(store.clone(), IDLE, MAX);
+    let issuer = RefreshTokenManager::new(store.clone(), IDLE).with_max(MAX);
     for _ in 0..3 {
         issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
     }
@@ -985,7 +1009,7 @@ impl RefreshTokenStore for Broken {
         if let Break::WholeSeconds = self.breaks {
             family.created_at = whole_seconds(family.created_at);
             family.idle_expires_at = whole_seconds(family.idle_expires_at);
-            family.expires_at = whole_seconds(family.expires_at);
+            family.expires_at = family.expires_at.map(whole_seconds);
         }
         self.store.create(&family, token).await
     }
@@ -1054,7 +1078,7 @@ fn an_issuer_shows_its_ttls() {
     let shown = format!("{:?}", issuer());
 
     check!(shown.contains(&format!("idle: {:?}", IDLE.get())));
-    check!(shown.contains(&format!("max: {:?}", MAX.get())));
+    check!(shown.contains(&format!("max: Some({:?})", MAX.get())));
 }
 
 #[test]
@@ -1150,7 +1174,8 @@ async fn an_issuer_takes_a_store_that_borrows() {
     let kept = MemoryRefreshTokenStore::default();
     let user = UserUid::generate();
 
-    let issued = RefreshTokenManager::new(Borrowed(&kept), IDLE, MAX)
+    let issued = RefreshTokenManager::new(Borrowed(&kept), IDLE)
+        .with_max(MAX)
         .issue(&user, at(0))
         .await
         .unwrap();
