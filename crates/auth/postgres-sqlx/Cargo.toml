@@ -31,6 +31,7 @@ indoc = "2"
 tokio = { workspace = true, features = ["macros", "rt", "time"] }
 uima-auth = { workspace = true, features = ["testing"] }
 uima-client-postgres-sqlx = { workspace = true, features = ["testing"] }
+uima-port-macro = { workspace = true }
 uima-testing = { workspace = true }
 
 [lints]
