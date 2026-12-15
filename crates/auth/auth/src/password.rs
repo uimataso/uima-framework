@@ -85,7 +85,7 @@ impl PasswordHasher {
     pub async fn hash(&self, password: &Password) -> HashedPassword {
         let password = password.clone();
 
-        self.blocking(move |argon| hash_with(argon, &nfkc(&password)))
+        self.blocking(move |argon| hash_with(argon, &password.normalized()))
             .await
     }
 
@@ -104,7 +104,7 @@ impl PasswordHasher {
         let hash = hash.unwrap_or(&self.inner.missing).clone();
 
         self.blocking(move |argon| {
-            let password = nfkc(&password);
+            let password = password.normalized();
             let matches = argon
                 .verify_password(password.as_bytes(), hash.expose())
                 .is_ok();
@@ -203,6 +203,13 @@ uima_core::secret!(
     trim = false,
 );
 
+impl Password {
+    /// The password in the form it is hashed in, Unicode NFKC.
+    fn normalized(&self) -> String {
+        self.expose().nfkc().collect()
+    }
+}
+
 uima_core::secret!(
     /// An Argon2 hash of a password, as the PHC string the database keeps, such as
     /// `$argon2id$v=19$m=19456,t=2,p=1$<salt>$<hash>`, kept out of logs, since a leaked hash can be
@@ -275,11 +282,6 @@ struct Inner {
     missing: HashedPassword,
     /// A permit for each hash that may run at once.
     at_once: Arc<Semaphore>,
-}
-
-/// `password` in Unicode NFKC form.
-fn nfkc(password: &Password) -> String {
-    password.expose().nfkc().collect()
 }
 
 /// The hash of `password` at `argon`'s parameters, with a new random salt.
@@ -483,6 +485,20 @@ mod tests {
 
         let verified = hasher.verify(&password("cafe\u{301}"), Some(&hash)).await;
         check!(verified == Verified::Match);
+    }
+
+    /// A rehash hashes the NFKC form too, so after a sign-in typed in full-width moves a user to
+    /// the hasher's parameters, the half-width form still verifies.
+    #[tokio::test]
+    async fn a_rehash_hashes_the_nfkc_form() {
+        // Other parameters than `fast_hasher`'s, m=8, so its hashes need a rehash.
+        let hasher = PasswordHasher::with(Params::new(16, 1, 1, None).unwrap(), 1);
+        let full_width = password("\u{FF21}\u{FF22}\u{FF23}\u{FF11}\u{FF12}\u{FF13}");
+        let old = fast_hasher().hash(&full_width).await;
+
+        let verified = hasher.verify(&full_width, Some(&old)).await;
+        assert!(let Verified::Rehashed(new) = verified);
+        check!(hasher.verify(&password("ABC123"), Some(&new)).await == Verified::Match);
     }
 
     /// A hash made from a password's bytes as typed, not its NFKC form, doesn't verify when the
