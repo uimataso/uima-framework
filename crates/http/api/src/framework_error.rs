@@ -37,6 +37,11 @@ pub enum FrameworkError {
     /// The request's access token isn't one the service signed, or has expired.
     #[api(status = 401, no_data)]
     InvalidAuthToken { message: String },
+    /// The refresh token a client trades for new tokens is malformed, unknown, revoked, expired or
+    /// reused, so the client signs in again. It's a 400, the status OAuth 2.0 gives its
+    /// `invalid_grant`, so a client that refreshes on a 401 doesn't refresh again.
+    #[api(status = 400)]
+    InvalidRefreshToken,
     /// No such path, or nothing at it.
     #[api(status = 404)]
     NotFound,
@@ -70,6 +75,7 @@ impl fmt::Display for FrameworkError {
             | Self::InvalidPath { message }
             | Self::InvalidAuthToken { message } => f.write_str(message),
             Self::Unauthorized => f.write_str("the request has no access token"),
+            Self::InvalidRefreshToken => f.write_str("the refresh token isn't valid"),
             Self::NotFound => f.write_str("not found"),
             Self::MethodNotAllowed => f.write_str("the path doesn't take this method"),
             Self::InvalidLimit => f.write_str("the limit must be at least 1"),
@@ -199,6 +205,11 @@ mod tests {
                 "invalid-auth-token",
                 401,
             ),
+            (
+                FrameworkError::InvalidRefreshToken,
+                "invalid-refresh-token",
+                400,
+            ),
             (FrameworkError::NotFound, "not-found", 404),
             (FrameworkError::MethodNotAllowed, "method-not-allowed", 405),
             (FrameworkError::InvalidLimit, "invalid-limit", 400),
@@ -231,6 +242,7 @@ mod tests {
     #[test]
     fn a_fixed_message_says_what_went_wrong() {
         check!(FrameworkError::NotFound.to_string() == "not found");
+        check!(FrameworkError::InvalidRefreshToken.to_string() == "the refresh token isn't valid");
         check!(FrameworkError::MethodNotAllowed.to_string() == "the path doesn't take this method");
         check!(FrameworkError::InvalidLimit.to_string() == "the limit must be at least 1");
         check!(FrameworkError::Timeout.to_string() == "the request took too long");

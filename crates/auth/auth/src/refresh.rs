@@ -398,6 +398,9 @@ pub struct Revoked<T> {
 }
 
 /// Why [`RefreshTokenRotator::refresh`] gave no token.
+///
+/// A JSON API answers [`Invalid`](Self::Invalid) and [`Reused`](Self::Reused) alike, with
+/// `uima-http-api`'s `invalid-refresh-token`, as the client signs in again after either.
 #[derive(Debug, thiserror::Error)]
 pub enum RefreshError {
     /// The token is unknown, revoked or expired.

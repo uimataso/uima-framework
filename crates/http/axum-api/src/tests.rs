@@ -247,6 +247,7 @@ fn a_401_asks_for_a_bearer_token() {
     for (error, challenge) in [
         (FrameworkError::Unauthorized, Some("Bearer")),
         (invalid, Some(r#"Bearer error="invalid_token""#)),
+        (FrameworkError::InvalidRefreshToken, None),
         (FrameworkError::NotFound, None),
     ] {
         let response = error_response(&error);
