@@ -42,6 +42,7 @@ use std::sync::Arc;
 use argon2::password_hash::phc;
 use argon2::{Algorithm, Argon2, Params, PasswordHasher as _, PasswordVerifier as _, Version};
 use tokio::sync::Semaphore;
+use unicode_normalization::UnicodeNormalization as _;
 
 /// The most memory, in KiB, passes and lanes a [`HashedPassword`] may ask for, so a foreign or
 /// tampered one can't make [`PasswordHasher::verify`] take gigabytes or hours.
@@ -60,6 +61,12 @@ const VERSION: Version = Version::V0x13;
 /// It hashes as many passwords at once as the machine has CPUs, and the rest wait their turn, so
 /// a burst of sign-ins takes neither Argon2's memory beyond that nor every blocking thread. The
 /// limit is a hasher's and its clones', so a service makes one and shares it.
+///
+/// It hashes and checks a password in its Unicode NFKC form, as NIST SP 800-63B asks, so one
+/// password typed in different forms, such as full-width `ＡＢＣ１２３` and `ABC123`, or a composed
+/// and a decomposed `é`, is one password. A hash made elsewhere from a password as typed stops
+/// verifying when NFKC changes the password, while an ASCII password is its own NFKC form, so its
+/// hash verifies as before.
 #[derive(Clone)]
 pub struct PasswordHasher {
     inner: Arc<Inner>,
@@ -78,7 +85,7 @@ impl PasswordHasher {
     pub async fn hash(&self, password: &Password) -> HashedPassword {
         let password = password.clone();
 
-        self.blocking(move |argon| hash_with(argon, &password))
+        self.blocking(move |argon| hash_with(argon, &nfkc(&password)))
             .await
     }
 
@@ -97,8 +104,9 @@ impl PasswordHasher {
         let hash = hash.unwrap_or(&self.inner.missing).clone();
 
         self.blocking(move |argon| {
+            let password = nfkc(&password);
             let matches = argon
-                .verify_password(password.expose().as_bytes(), hash.expose())
+                .verify_password(password.as_bytes(), hash.expose())
                 .is_ok();
             if !(found && matches) {
                 return Verified::Mismatch;
@@ -269,11 +277,17 @@ struct Inner {
     at_once: Arc<Semaphore>,
 }
 
+/// `password` in Unicode NFKC form.
+fn nfkc(password: &Password) -> String {
+    password.expose().nfkc().collect()
+}
+
 /// The hash of `password` at `argon`'s parameters, with a new random salt.
-fn hash_with(argon: &Argon2<'static>, password: &Password) -> HashedPassword {
+fn hash_with(argon: &Argon2<'static>, password: &str) -> HashedPassword {
+    // NFKC makes a character at most 18 characters, so a password is at most about 74 KB.
     let hash = argon
-        .hash_password(password.expose().as_bytes())
-        .expect("the OS gives a salt, and Argon2 hashes a password of up to 1024 characters");
+        .hash_password(password.as_bytes())
+        .expect("the OS gives a salt, and Argon2 hashes a password of up to 4 GiB");
     HashedPassword(hash.to_string())
 }
 
@@ -428,6 +442,80 @@ mod tests {
             let wrong = hasher.verify(&password("wrong horse"), Some(&hash)).await;
             check!(wrong == Verified::Mismatch, "{phc}");
         }
+    }
+
+    /// A password is hashed and checked in its NFKC form, so the forms of one password that
+    /// keyboards and IMEs type all verify against each other.
+    #[tokio::test]
+    async fn nfkc_equivalent_forms_verify_against_each_other() {
+        let hasher = fast_hasher();
+        for (typed, other) in [
+            // Full-width, as a Chinese or Japanese IME types it, and half-width.
+            ("\u{FF21}\u{FF22}\u{FF23}\u{FF11}\u{FF12}\u{FF13}", "ABC123"),
+            // Composed (NFC) and decomposed (NFD).
+            ("caf\u{e9} cr\u{e8}me", "cafe\u{301} cre\u{300}me"),
+            // A ligature and its letters.
+            ("\u{FB01}ne", "fine"),
+        ] {
+            for (first, second) in [(typed, other), (other, typed)] {
+                let hash = hasher.hash(&password(first)).await;
+                let verified = hasher.verify(&password(second), Some(&hash)).await;
+                check!(verified == Verified::Match, "{first:?} then {second:?}");
+            }
+            let hash = hasher.hash(&password(typed)).await;
+            let wrong = hasher.verify(&password("ABC124"), Some(&hash)).await;
+            check!(wrong == Verified::Mismatch, "{typed:?}");
+        }
+    }
+
+    /// The form hashed is NFKC itself, not just a form `hash` and `verify` agree on, so a hash of
+    /// the NFKC bytes of a composed password verifies the decomposed one.
+    #[tokio::test]
+    async fn a_hash_of_the_nfkc_bytes_verifies() {
+        let hasher = fast_hasher();
+        let params = Params::new(8, 1, 1, None).unwrap();
+        // "café", composed, is its own NFKC form.
+        let hash = Argon2::new(ALGORITHM, VERSION, params)
+            .hash_password("caf\u{e9}".as_bytes())
+            .unwrap()
+            .to_string();
+        let hash = HashedPassword::new(hash).unwrap();
+
+        let verified = hasher.verify(&password("cafe\u{301}"), Some(&hash)).await;
+        check!(verified == Verified::Match);
+    }
+
+    /// A hash made from a password's bytes as typed, not its NFKC form, doesn't verify when the
+    /// two differ, as there is no fallback to the form typed.
+    #[tokio::test]
+    async fn a_hash_of_the_un_normalized_password_does_not_verify() {
+        let hasher = fast_hasher();
+        let full_width = "\u{FF21}\u{FF22}\u{FF23}\u{FF11}\u{FF12}\u{FF13}";
+        let params = Params::new(8, 1, 1, None).unwrap();
+        let raw = Argon2::new(ALGORITHM, VERSION, params)
+            .hash_password(full_width.as_bytes())
+            .unwrap()
+            .to_string();
+        let raw = HashedPassword::new(raw).unwrap();
+
+        for typed in [full_width, "ABC123"] {
+            let verified = hasher.verify(&password(typed), Some(&raw)).await;
+            check!(verified == Verified::Mismatch, "{typed:?}");
+        }
+    }
+
+    /// A password's 1024 characters are counted as typed, and its NFKC form can be many times
+    /// longer, which still hashes.
+    #[tokio::test]
+    async fn a_password_that_nfkc_lengthens_still_hashes() {
+        let hasher = fast_hasher();
+        // U+FDFA's NFKC form is 18 characters.
+        let longest = password(&"\u{FDFA}".repeat(1024));
+        let hash = hasher.hash(&longest).await;
+
+        check!(hasher.verify(&longest, Some(&hash)).await == Verified::Match);
+        let shorter = password(&"\u{FDFA}".repeat(1023));
+        check!(hasher.verify(&shorter, Some(&hash)).await == Verified::Mismatch);
     }
 
     /// A match is rehashed when the hash differs from the hasher's own in any of algorithm,
