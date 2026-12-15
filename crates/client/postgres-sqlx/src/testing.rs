@@ -15,7 +15,7 @@ use testcontainers::{ContainerAsync, ContainerRequest, GenericImage, ImageExt as
 
 use uima_core::Uuid;
 
-use crate::{DatabaseName, PostgresClient, PostgresConfig, PostgresUrl};
+use crate::{PostgresClient, PostgresConfig, PostgresUrl};
 
 mod migrations_lock;
 
@@ -109,7 +109,7 @@ impl TestPostgres {
             .execute(&self.admin)
             .await
             .expect("the case's database is created from the template");
-        PostgresClient::connect(&on(&self.url, &name), config)
+        PostgresClient::connect(&self.url.with_database(&name), config)
             .await
             .expect("the case's database is reachable")
     }
@@ -264,20 +264,16 @@ async fn migrate_template(url: &PostgresUrl, admin: &PgPool, migrator: &Migrator
         .execute(admin)
         .await
         .expect("the template database is created");
-    let template = PostgresClient::connect(&on(url, TEMPLATE), &PostgresConfig::default())
-        .await
-        .expect("the template database is reachable");
+    let template =
+        PostgresClient::connect(&url.with_database(TEMPLATE), &PostgresConfig::default())
+            .await
+            .expect("the template database is reachable");
     template
         .migrate(migrator)
         .await
         .expect("the migrations run on the template database");
     // `CREATE DATABASE ... TEMPLATE` needs the template to have no sessions.
     template.pool().close().await;
-}
-
-/// The URL of `database` on the server `url` is on.
-fn on(url: &PostgresUrl, database: &str) -> PostgresUrl {
-    url.with_database(DatabaseName::new(database).expect("a test database's name is valid"))
 }
 
 /// The migrations this crate's tests run.

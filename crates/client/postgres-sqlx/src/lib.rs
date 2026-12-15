@@ -39,7 +39,6 @@ use tracing::info;
 use uima_core::Failure;
 
 mod config;
-mod database_name;
 mod error;
 mod max_connections;
 mod postgres_url;
@@ -52,7 +51,6 @@ mod transaction;
 
 use config::whole_millis;
 pub use config::{AcquireTimeout, LockTimeout, PostgresConfig};
-pub use database_name::DatabaseName;
 pub use error::PgContext;
 pub use max_connections::{InvalidMaxConnections, MaxConnections};
 pub use postgres_url::{PostgresUrl, PostgresUrlErrorKind};
@@ -78,10 +76,9 @@ impl PostgresClient {
         /// SQLSTATE `invalid_catalog_name`, for a database that doesn't exist.
         const MISSING_DATABASE: &str = "3D000";
 
-        let database = url.database();
         let options = url
             .connect_options()
-            .with_context(|| format!("failed to connect to database {database} on {url}"))?;
+            .with_context(|| format!("failed to connect to {url}"))?;
 
         let pool = PgPoolOptions::new()
             .max_connections(config.max_connections.get())
@@ -99,14 +96,13 @@ impl PostgresClient {
             Err(error) if has_sqlstate(&error, MISSING_DATABASE) => {
                 return Err(error).with_context(|| {
                     format!(
-                        "database {database} doesn't exist on {url}; create it beforehand, by \
-                         infra or the compose file's POSTGRES_DB"
+                        "the database of {url} doesn't exist; create it beforehand, by infra \
+                         or the compose file's POSTGRES_DB"
                     )
                 });
             }
             Err(error) => {
-                return Err(error)
-                    .with_context(|| format!("failed to connect to database {database} on {url}"));
+                return Err(error).with_context(|| format!("failed to connect to {url}"));
             }
         };
 

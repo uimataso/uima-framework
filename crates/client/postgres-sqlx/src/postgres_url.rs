@@ -10,8 +10,6 @@ use sqlx::postgres::PgConnectOptions;
 use uima_config::{Env, EnvError};
 use uima_core::{Invalid, Newtype};
 
-use crate::DatabaseName;
-
 /// The URL of a database on a Postgres server, `postgres://user:password@host:port/database`.
 ///
 /// `Debug` and `Display` show it with the password masked, so it can be logged.
@@ -22,11 +20,7 @@ use crate::DatabaseName;
 /// sqlx fills what the URL leaves out from the `PG*` variables, such as `PGSSLMODE`, `PGPASSWORD`
 /// or `PGOPTIONS`, and from `~/.pgpass`, so set them only when the URL should take them.
 #[derive(Clone, PartialEq, Eq)]
-pub struct PostgresUrl {
-    /// The URL, its path the database's name as [`DatabaseName`] has it.
-    url: url::Url,
-    database: DatabaseName,
-}
+pub struct PostgresUrl(url::Url);
 
 impl PostgresUrl {
     /// The query keys a URL can have, which set up TLS or name the client.
@@ -39,11 +33,13 @@ impl PostgresUrl {
     ];
 
     /// Parses a database's URL, which has the `postgres` or `postgresql` scheme, a host, a
-    /// database as its path and only [`QUERY_KEYS`](Self::QUERY_KEYS) in its query.
+    /// database as the one segment of its path and only [`QUERY_KEYS`](Self::QUERY_KEYS) in its
+    /// query.
     ///
-    /// The database, once percent-decoded, is a valid [`DatabaseName`].
+    /// The database is any name that percent-decodes to UTF-8 without a `/`; the server judges
+    /// it when connecting.
     pub fn new(url: &str) -> Result<Self, Invalid<Self>> {
-        let mut url = url::Url::parse(url)
+        let url = url::Url::parse(url)
             .map_err(|error| Invalid::new(PostgresUrlErrorKind::Malformed(error.to_string())))?;
 
         if !matches!(url.scheme(), "postgres" | "postgresql") {
@@ -56,9 +52,19 @@ impl PostgresUrl {
             return Err(Invalid::new(PostgresUrlErrorKind::NoHost));
         }
 
+        // Everything after the host, as the parser keeps an `@` unencoded there.
+        if url[url::Position::BeforePath..].contains('@') {
+            return Err(Invalid::new(PostgresUrlErrorKind::UnencodedAt));
+        }
+
         // sqlx would take `PGDATABASE` for a URL without one.
-        if url.path().trim_start_matches('/').is_empty() {
+        if url.path().trim_matches('/').is_empty() {
             return Err(Invalid::new(PostgresUrlErrorKind::NoDatabase));
+        }
+
+        // A URL with a host has a path starting with `/`.
+        if url.path()[1..].contains('/') {
+            return Err(Invalid::new(PostgresUrlErrorKind::PathSegments));
         }
 
         if url.fragment().is_some() {
@@ -81,15 +87,15 @@ impl PostgresUrl {
             return Err(Invalid::new(PostgresUrlErrorKind::Unreadable));
         };
 
-        // The name sqlx connects to, percent-decoded; its error isn't kept, as it could quote a
-        // password with an unencoded `/`.
-        let database = options
+        // The name sqlx connects to, percent-decoded.
+        if options
             .get_database()
-            .and_then(|database| DatabaseName::new(database).ok())
-            .ok_or_else(|| Invalid::new(PostgresUrlErrorKind::Database))?;
-        url.set_path(database.as_str());
+            .is_none_or(|database| database.contains('/'))
+        {
+            return Err(Invalid::new(PostgresUrlErrorKind::PathSegments));
+        }
 
-        Ok(Self { url, database })
+        Ok(Self(url))
     }
 
     /// Reads `{prefix}_URL` (required), checked as [`new`](Self::new) checks it.
@@ -99,17 +105,12 @@ impl PostgresUrl {
             .required()
     }
 
-    /// The database the URL names.
-    pub fn database(&self) -> &DatabaseName {
-        &self.database
-    }
-
     /// The options to connect to the database, with the password.
     pub(crate) fn connect_options(&self) -> anyhow::Result<PgConnectOptions> {
         refuse_hostaddr(std::env::var_os("PGHOSTADDR"))?;
-        let options = PgConnectOptions::from_url(&self.url)?;
+        let options = PgConnectOptions::from_url(&self.0)?;
         // sqlx keeps an IPv6 host's brackets, which no resolver takes.
-        Ok(match self.url.host() {
+        Ok(match self.0.host() {
             Some(url::Host::Ipv6(address)) => options.host(&address.to_string()),
             _ => options,
         })
@@ -117,21 +118,21 @@ impl PostgresUrl {
 
     /// The URL of `database` on the same server, as the same user.
     #[cfg(feature = "testing")]
-    pub(crate) fn with_database(&self, database: DatabaseName) -> Self {
-        let mut url = self.url.clone();
-        url.set_path(database.as_str());
-        Self { url, database }
+    pub(crate) fn with_database(&self, database: &str) -> Self {
+        let mut url = self.0.clone();
+        url.set_path(database);
+        Self(url)
     }
 
     /// The URL, with the password, for a test that changes it.
     #[cfg(all(test, feature = "testing"))]
     pub(crate) fn exposed(&self) -> url::Url {
-        self.url.clone()
+        self.0.clone()
     }
 
     /// The URL with the password masked.
     fn masked(&self) -> String {
-        let mut url = self.url.clone();
+        let mut url = self.0.clone();
         if url.password().is_some() {
             // A URL with a password has a host, so setting one can't fail.
             let _ = url.set_password(Some("xxxxx"));
@@ -185,10 +186,12 @@ pub enum PostgresUrlErrorKind {
     NoHost,
     /// No database as its path, as in `postgres://host` or `postgres://host/`.
     NoDatabase,
-    /// A database that isn't a valid [`DatabaseName`] once percent-decoded, such as one with
-    /// uppercase or a `/`. It leaves the name out, since a password with an unencoded `/` reads as
-    /// a path.
-    Database,
+    /// A path of more than one segment, such as `/a/b` or `/a%2Fb`, where one names the database.
+    /// It leaves the path out, since a password with an unencoded `/` reads as a path.
+    PathSegments,
+    /// An unencoded `@` after the host, which a password with an unencoded `/` or `?` leaves
+    /// there, where the mask doesn't reach it. Write one in a database or query as `%40`.
+    UnencodedAt,
     /// A query key other than [`QUERY_KEYS`](PostgresUrl::QUERY_KEYS), such as `password` or
     /// `dbname`, which would override the URL or hide a password from the mask. It leaves the key
     /// out, since a password with an unencoded `?` reads as a query.
@@ -217,10 +220,8 @@ impl fmt::Display for PostgresUrlErrorKind {
                 f,
                 "needs a database as its path, such as postgres://host/app"
             ),
-            Self::Database => write!(
-                f,
-                "needs a database of 1 to 63 lowercase ASCII letters, digits, _ or -"
-            ),
+            Self::PathSegments => write!(f, "can't have more than one segment in its path"),
+            Self::UnencodedAt => write!(f, "can't have an unencoded @ after its host"),
             Self::QueryKey => write!(
                 f,
                 "can't have a query key other than {}",
@@ -243,6 +244,13 @@ mod tests {
         s.parse::<PostgresUrl>().unwrap_err().kind().clone()
     }
 
+    /// The database sqlx connects to on `url`.
+    fn database(url: &str) -> String {
+        let url: PostgresUrl = url.parse().unwrap();
+        let options = url.connect_options().unwrap();
+        options.get_database().unwrap().to_owned()
+    }
+
     #[test]
     fn parses_a_database_s_url_with_either_scheme() {
         for url in [
@@ -251,8 +259,7 @@ mod tests {
             "postgres://db/sowah",
             "postgres://app:s3cr3t@db:5432/sowah?sslmode=require",
         ] {
-            let url: PostgresUrl = url.parse().unwrap();
-            check!(url.database().as_str() == "sowah");
+            check!(database(url) == "sowah", "{url}");
         }
     }
 
@@ -277,35 +284,56 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_database_that_could_break_out_of_quotes_or_get_cut() {
-        for url in [
-            "postgres://db/a%22b",
-            "postgres://db/a%20b",
-            "postgres://db/a;b",
-            "postgres://db/a/b",
-            "postgres://db/a%2Fb",
-            "postgres://db/App",
-            "postgres://db/%E8%B3%87%E6%96%99",
-            &format!("postgres://db/{}", "a".repeat(64)),
+    fn takes_any_database_the_server_could_have_decoded() {
+        for (url, name) in [
+            ("postgres://db/App", "App"),
+            ("postgres://db/a%22b", r#"a"b"#),
+            ("postgres://db/a%20b", "a b"),
+            ("postgres://db/sow%61h-1", "sowah-1"),
+            ("postgres://db/a%40b", "a@b"),
+            ("postgres://db/%E8%B3%87%E6%96%99", "資料"),
         ] {
-            check!(kind(url) == PostgresUrlErrorKind::Database, "{url}");
+            check!(database(url) == name, "{url}");
+        }
+    }
+
+    #[test]
+    fn rejects_a_path_of_more_than_one_segment() {
+        for url in [
+            "postgres://db/a/b",
+            "postgres://db/a/",
+            "postgres://db//a",
+            "postgres://db/a%2Fb",
+            "postgres://db/a%2fb",
+        ] {
+            check!(kind(url) == PostgresUrlErrorKind::PathSegments, "{url}");
         }
         check!(
-            "postgres://db/App"
+            "postgres://db/a/b"
                 .parse::<PostgresUrl>()
                 .unwrap_err()
                 .to_string()
-                == "PostgresUrl needs a database of 1 to 63 lowercase ASCII letters, digits, _ or -"
+                == "PostgresUrl can't have more than one segment in its path"
         );
     }
 
     #[test]
-    fn takes_a_percent_encoded_database_decoded() {
-        let url: PostgresUrl = "postgres://db/sow%61h-1".parse().unwrap();
-
-        check!(url.database().as_str() == "sowah-1");
-        check!(url.to_string() == "postgres://db/sowah-1");
-        check!(url.connect_options().unwrap().get_database() == Some("sowah-1"));
+    fn rejects_an_unencoded_at_after_the_host() {
+        // As a password with an unencoded `/` or `?` leaves its end after the host.
+        for url in [
+            "postgres://app:/s3cr3t@db",
+            "postgres://app:?application_name=s3cr3t@db/app",
+            "postgres://db/a@b",
+        ] {
+            check!(kind(url) == PostgresUrlErrorKind::UnencodedAt, "{url}");
+        }
+        check!(
+            "postgres://db/a@b"
+                .parse::<PostgresUrl>()
+                .unwrap_err()
+                .to_string()
+                == "PostgresUrl can't have an unencoded @ after its host"
+        );
     }
 
     #[test]
@@ -472,7 +500,8 @@ mod tests {
     fn errors_never_show_the_password() {
         for url in [
             "postgres://app:s3cr3t@db",
-            "postgres://app:s3cr3t@db/a%22s3cr3t",
+            "postgres://app:s3cr3t@db/a/s3cr3t",
+            "postgres://app:/s3cr3t@db",
             "mysql://app:s3cr3t@db/app",
             "postgres://app:s3cr3t@db:notaport/app",
             "postgres://app@db/app?password=s3cr3t",
@@ -491,7 +520,6 @@ mod tests {
 
         let url = PostgresUrl::from_env(&env, "DB").unwrap();
         check!(url == "postgres://app:s3cr3t@db:5432/nova-el".parse().unwrap());
-        check!(url.database().as_str() == "nova-el");
     }
 
     #[test]
@@ -513,7 +541,7 @@ mod tests {
         let env = Env::from_pairs([("DB_URL", "postgres://db/sowah"), ("DB_DB", "other")]);
 
         let url = PostgresUrl::from_env(&env, "DB").unwrap();
-        check!(url.database().as_str() == "sowah");
+        check!(url == "postgres://db/sowah".parse().unwrap());
     }
 }
 
