@@ -15,7 +15,7 @@ use testcontainers::{ContainerAsync, ContainerRequest, GenericImage, ImageExt as
 
 use uima_core::Uuid;
 
-use crate::{DatabaseName, PostgresClient, PostgresConfig, PostgresTarget, PostgresUrl};
+use crate::{DatabaseName, PostgresClient, PostgresConfig, PostgresUrl};
 
 mod migrations_lock;
 
@@ -54,6 +54,7 @@ const _: () = assert!(LIFETIME.as_secs() > 300);
 /// # }
 /// ```
 pub struct TestPostgres {
+    /// The URL of the `postgres` database.
     url: PostgresUrl,
     /// A pool on the `postgres` database, which creates the cases' databases.
     admin: PgPool,
@@ -73,7 +74,7 @@ impl TestPostgres {
         let url = server_url(&container).await;
         migrate_template(&url, migrator).await;
 
-        let admin = PostgresClient::connect(&target(&url, "postgres"), &PostgresConfig::default())
+        let admin = PostgresClient::connect(&url, &PostgresConfig::default())
             .await
             .expect("the postgres database is reachable");
         Self {
@@ -107,12 +108,13 @@ impl TestPostgres {
             .execute(&self.admin)
             .await
             .expect("the case's database is created from the template");
-        PostgresClient::connect(&target(&self.url, &name), config)
+        PostgresClient::connect(&on(&self.url, &name), config)
             .await
             .expect("the case's database is reachable")
     }
 
-    /// The server's URL, for connecting to it some other way.
+    /// The URL of the server's `postgres` database, as the superuser, for connecting to it some
+    /// other way.
     pub fn url(&self) -> &PostgresUrl {
         &self.url
     }
@@ -237,7 +239,7 @@ fn docker_safe(text: &str, max: usize) -> String {
         .collect()
 }
 
-/// The URL of the server in `container`, as the superuser.
+/// The URL of the `postgres` database on the server in `container`, as the superuser.
 async fn server_url(container: &ContainerAsync<GenericImage>) -> PostgresUrl {
     let host = container
         .get_host()
@@ -247,13 +249,15 @@ async fn server_url(container: &ContainerAsync<GenericImage>) -> PostgresUrl {
         .get_host_port_ipv4(5432)
         .await
         .expect("the container maps postgres' port");
-    PostgresUrl::new(&format!("postgres://postgres:{PASSWORD}@{host}:{port}"))
-        .expect("the container's url is valid")
+    PostgresUrl::new(&format!(
+        "postgres://postgres:{PASSWORD}@{host}:{port}/postgres"
+    ))
+    .expect("the container's url is valid")
 }
 
 /// Creates the template database and runs `migrator` on it.
 async fn migrate_template(url: &PostgresUrl, migrator: &Migrator) {
-    let template = PostgresClient::connect(&target(url, TEMPLATE), &PostgresConfig::default())
+    let template = PostgresClient::connect(&on(url, TEMPLATE), &PostgresConfig::default())
         .await
         .expect("the template database is created");
     template
@@ -264,12 +268,9 @@ async fn migrate_template(url: &PostgresUrl, migrator: &Migrator) {
     template.pool().close().await;
 }
 
-/// `database` on the server at `url`.
-fn target(url: &PostgresUrl, database: &str) -> PostgresTarget {
-    PostgresTarget {
-        url: url.clone(),
-        database: DatabaseName::new(database).expect("a test database's name is valid"),
-    }
+/// The URL of `database` on the server `url` is on.
+fn on(url: &PostgresUrl, database: &str) -> PostgresUrl {
+    url.with_database(DatabaseName::new(database).expect("a test database's name is valid"))
 }
 
 /// The migrations this crate's tests run.
@@ -384,7 +385,7 @@ mod tests {
         std::mem::forget(container);
         // A session still open, as a killed test's would be, keeps a server that's only asked to
         // stop running.
-        let client = PostgresClient::connect(&target(&url, "postgres"), &PostgresConfig::default())
+        let client = PostgresClient::connect(&url, &PostgresConfig::default())
             .await
             .unwrap();
         let _session = client.pool().acquire().await.unwrap();
