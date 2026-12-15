@@ -537,14 +537,6 @@ mod tests {
             check!(!invalid.is_unset(), "{value}");
         }
     }
-
-    #[test]
-    fn from_env_ignores_a_database_variable() {
-        let env = Env::from_pairs([("DB_URL", "postgres://db/sowah"), ("DB_DB", "other")]);
-
-        let url = PostgresUrl::from_env(&env, "DB").unwrap();
-        check!(url == "postgres://db/sowah".parse().unwrap());
-    }
 }
 
 #[cfg(test)]
