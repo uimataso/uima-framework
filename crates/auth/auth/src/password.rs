@@ -86,7 +86,7 @@ impl PasswordHasher {
     /// holds, so a hash from earlier parameters still verifies.
     ///
     /// On a match with a hash at other parameters than the hasher's, it also hashes `password`
-    /// anew at the hasher's, in the same turn, and gives that hash in [`Verified::Rehashed`].
+    /// anew at the hasher's and gives that hash in [`Verified::Rehashed`].
     ///
     /// With no hash, such as for an email no user has, it checks `password` against a hash of its
     /// own and returns [`Verified::Mismatch`], taking as long as a wrong password against a hash at
@@ -179,7 +179,7 @@ pub enum Verified {
     /// than the hasher's.
     Match,
     /// It matched a hash at other parameters than the hasher's; store this new one in its place.
-    /// Nothing fails if it is dropped, but the user's hash stays at the old parameters.
+    /// Dropping it only leaves the user's hash at the old parameters.
     Rehashed(HashedPassword),
     /// It isn't, or there was no hash.
     Mismatch,
@@ -642,8 +642,7 @@ mod tests {
         assert!(let Verified::Rehashed(_) = verified);
     }
 
-    /// A rehash runs in its verify's turn, so it counts toward the limit, and once that turn is
-    /// over, the verify finishes without taking another.
+    /// A rehash runs in its verify's turn, so it counts toward the limit.
     #[tokio::test]
     async fn a_rehash_runs_in_its_verify_s_turn() {
         // Other parameters than `fast_hasher`'s, m=8, so its hashes need a rehash.
