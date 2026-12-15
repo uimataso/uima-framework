@@ -12,7 +12,7 @@
 //! let router: Router = Router::new().route("/", get(|| async { "hi" })).layer(
 //!     ServiceBuilder::new()
 //!         .layer(Trace::new())
-//!         .layer(OriginAuth::new(Some(secret)).exempt(["/healthz"]))
+//!         .layer(OriginAuth::new(secret).exempt(["/healthz"]))
 //!         .layer(SameOrigin::new()),
 //! );
 //! ```
