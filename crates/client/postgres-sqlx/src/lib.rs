@@ -66,9 +66,8 @@ pub struct PostgresClient {
 impl PostgresClient {
     /// Connects to the URL's database, giving up after `acquire_timeout`.
     ///
-    /// Fails when the database doesn't exist, as it is created beforehand, by infra or the
-    /// compose file's `POSTGRES_DB`, not by the app. Fails with `PGHOSTADDR` set, as sqlx would
-    /// take it over the URL's host.
+    /// Fails when the database doesn't exist, as the app doesn't create it. Fails with
+    /// `PGHOSTADDR` set, as sqlx would take it over the URL's host.
     ///
     /// Connect directly or through a pooler in session mode, since one in transaction mode doesn't
     /// keep session state such as `lock_timeout`.
@@ -95,10 +94,7 @@ impl PostgresClient {
             Ok(pool) => pool,
             Err(error) if has_sqlstate(&error, MISSING_DATABASE) => {
                 return Err(error).with_context(|| {
-                    format!(
-                        "the database of {url} doesn't exist; create it beforehand, by infra \
-                         or the compose file's POSTGRES_DB"
-                    )
+                    format!("the database of {url} doesn't exist; create it beforehand")
                 });
             }
             Err(error) => {

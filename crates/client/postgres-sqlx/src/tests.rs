@@ -229,8 +229,8 @@ mod with_a_server {
             .unwrap_err();
         let chain = format!("{error:#}");
         check!(
-            chain.contains(&format!(
-                "the database of {url} doesn't exist; create it beforehand"
+            chain.starts_with(&format!(
+                "the database of {url} doesn't exist; create it beforehand: "
             )),
             "{chain}"
         );

@@ -36,8 +36,7 @@ impl PostgresUrl {
     /// database as the one segment of its path and only [`QUERY_KEYS`](Self::QUERY_KEYS) in its
     /// query.
     ///
-    /// The database is any name that percent-decodes to UTF-8 without a `/`; the server judges
-    /// it when connecting.
+    /// The server judges the database's name when connecting.
     pub fn new(url: &str) -> Result<Self, Invalid<Self>> {
         let url = url::Url::parse(url)
             .map_err(|error| Invalid::new(PostgresUrlErrorKind::Malformed(error.to_string())))?;
@@ -187,17 +186,16 @@ pub enum PostgresUrlErrorKind {
     /// No database as its path, as in `postgres://host` or `postgres://host/`.
     NoDatabase,
     /// A path of more than one segment, such as `/a/b` or `/a%2Fb`, where one names the database.
-    /// It leaves the path out, since a password with an unencoded `/` reads as a path.
+    /// It leaves the path out.
     PathSegments,
-    /// An unencoded `@` after the host, which a password with an unencoded `/` or `?` leaves
-    /// there, where the mask doesn't reach it. Write one in a database or query as `%40`.
+    /// An unencoded `@` after the host, which is where a password with an unencoded `/`, `?` or
+    /// `#` ends up, out of the mask's reach. Write one in a database or query as `%40`.
     UnencodedAt,
     /// A query key other than [`QUERY_KEYS`](PostgresUrl::QUERY_KEYS), such as `password` or
     /// `dbname`, which would override the URL or hide a password from the mask. It leaves the key
-    /// out, since a password with an unencoded `?` reads as a query.
+    /// out.
     QueryKey,
-    /// A fragment, which a password with an unencoded `#` turns into, where the mask doesn't
-    /// reach it.
+    /// A fragment, which a Postgres URL has no use for.
     Fragment,
     /// A query key set twice, where sqlx would take the last value, though a reader of the URL
     /// may take the first.
@@ -319,10 +317,14 @@ mod tests {
 
     #[test]
     fn rejects_an_unencoded_at_after_the_host() {
-        // As a password with an unencoded `/` or `?` leaves its end after the host.
+        // As a password with an unencoded `/`, `?` or `#` leaves its end after the host, whatever
+        // else is wrong with the URL.
         for url in [
             "postgres://app:/s3cr3t@db",
+            "postgres://app:/s3cr3t@db/a/b",
             "postgres://app:?application_name=s3cr3t@db/app",
+            "postgres://app:?dbname=x@db/app",
+            "postgres://app:#s3cr3t@db/app",
             "postgres://db/a@b",
         ] {
             check!(kind(url) == PostgresUrlErrorKind::UnencodedAt, "{url}");
