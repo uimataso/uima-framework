@@ -9,8 +9,15 @@
 //! ```
 //! use uima_auth::password::{HashedPassword, Password, PasswordHasher, Verified};
 //!
+//! # #[derive(Debug)]
+//! # struct WrongPassword;
+//! # struct Users;
+//! # impl Users {
+//! #     async fn set_password_hash(&self, _hash: &HashedPassword) {}
+//! # }
 //! # #[tokio::main(flavor = "current_thread")]
-//! # async fn main() {
+//! # async fn main() -> Result<(), WrongPassword> {
+//! # let users = Users;
 //! let hasher = PasswordHasher::new();
 //! let hash = hasher.hash(&Password::new("correct horse").unwrap()).await;
 //! let stored = hash.expose().to_owned();
@@ -18,8 +25,13 @@
 //! // Later, with the hash read back, or `None` when no user has that email.
 //! let hash = HashedPassword::new(stored).unwrap();
 //! let typed = Password::new("correct horse").unwrap();
-//! assert_eq!(hasher.verify(&typed, Some(&hash)).await, Verified::Match);
+//! match hasher.verify(&typed, Some(&hash)).await {
+//!     Verified::Mismatch => return Err(WrongPassword),
+//!     Verified::Match => {}
+//!     Verified::Rehashed(new_hash) => users.set_password_hash(&new_hash).await,
+//! }
 //! assert_eq!(hasher.verify(&typed, None).await, Verified::Mismatch);
+//! # Ok(())
 //! # }
 //! ```
 
@@ -36,6 +48,11 @@ use tokio::sync::Semaphore;
 const MAX_M_COST: u32 = 64 * 1024;
 const MAX_T_COST: u32 = 16;
 const MAX_P_COST: u32 = 16;
+
+/// The algorithm a hasher hashes with.
+const ALGORITHM: Algorithm = Algorithm::Argon2id;
+/// The Argon2 version a hasher hashes at.
+const VERSION: Version = Version::V0x13;
 
 /// Hashes passwords with Argon2id and checks a password against its hash, on tokio's blocking
 /// threads, so a hash's tens of milliseconds don't hold up other tasks.
@@ -61,17 +78,15 @@ impl PasswordHasher {
     pub async fn hash(&self, password: &Password) -> HashedPassword {
         let password = password.clone();
 
-        self.blocking(move |argon| {
-            let hash = argon.hash_password(password.expose().as_bytes()).expect(
-                "the OS gives a salt, and Argon2 hashes a password of up to 1024 characters",
-            );
-            HashedPassword(hash.to_string())
-        })
-        .await
+        self.blocking(move |argon| hash_with(argon, &password))
+            .await
     }
 
     /// Whether `password` is the one `hash` was made from, at the algorithm and parameters `hash`
     /// holds, so a hash from earlier parameters still verifies.
+    ///
+    /// On a match with a hash at other parameters than the hasher's, it also hashes `password`
+    /// anew at the hasher's and gives that hash in [`Verified::Rehashed`].
     ///
     /// With no hash, such as for an email no user has, it checks `password` against a hash of its
     /// own and returns [`Verified::Mismatch`], taking as long as a wrong password against a hash at
@@ -81,18 +96,20 @@ impl PasswordHasher {
         let found = hash.is_some();
         let hash = hash.unwrap_or(&self.inner.missing).clone();
 
-        let matches = self
-            .blocking(move |argon| {
-                argon
-                    .verify_password(password.expose().as_bytes(), hash.expose())
-                    .is_ok()
-            })
-            .await;
-        if found && matches {
-            Verified::Match
-        } else {
-            Verified::Mismatch
-        }
+        self.blocking(move |argon| {
+            let matches = argon
+                .verify_password(password.expose().as_bytes(), hash.expose())
+                .is_ok();
+            if !(found && matches) {
+                return Verified::Mismatch;
+            }
+            if is_at_other_parameters(argon, &hash) {
+                Verified::Rehashed(hash_with(argon, &password))
+            } else {
+                Verified::Match
+            }
+        })
+        .await
     }
 
     fn with(params: Params, at_once: usize) -> Self {
@@ -108,7 +125,7 @@ impl PasswordHasher {
         .expect("the hasher's parameters make a valid hash");
         Self {
             inner: Arc::new(Inner {
-                argon: Argon2::new(Algorithm::Argon2id, Version::V0x13, params),
+                argon: Argon2::new(ALGORITHM, VERSION, params),
                 missing,
                 at_once: Arc::new(Semaphore::new(at_once)),
             }),
@@ -155,11 +172,15 @@ impl fmt::Debug for PasswordHasher {
 }
 
 /// Whether a password is the one a hash was made from.
-#[must_use = "a sign-in must check whether the password matched"]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use = "a sign-in must check whether the password matched, and store a rehash"]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verified {
-    /// The password is the one the hash was made from.
+    /// The password is the one the hash was made from, and the hash isn't at other parameters
+    /// than the hasher's.
     Match,
+    /// It matched a hash at other parameters than the hasher's; store this new one in its place.
+    /// Dropping it only leaves the user's hash at the old parameters.
+    Rehashed(HashedPassword),
     /// It isn't, or there was no hash.
     Mismatch,
 }
@@ -248,6 +269,30 @@ struct Inner {
     at_once: Arc<Semaphore>,
 }
 
+/// The hash of `password` at `argon`'s parameters, with a new random salt.
+fn hash_with(argon: &Argon2<'static>, password: &Password) -> HashedPassword {
+    let hash = argon
+        .hash_password(password.expose().as_bytes())
+        .expect("the OS gives a salt, and Argon2 hashes a password of up to 1024 characters");
+    HashedPassword(hash.to_string())
+}
+
+/// Whether `hash` is at other parameters than `argon`'s, its algorithm and version included.
+fn is_at_other_parameters(argon: &Argon2<'static>, hash: &HashedPassword) -> bool {
+    let parsed = phc::PasswordHash::new(hash.expose()).expect("a HashedPassword parses");
+    let params = Params::try_from(&parsed).expect("a HashedPassword has valid parameters");
+    let own = argon.params();
+    let own_len = own.output_len().unwrap_or(Params::DEFAULT_OUTPUT_LEN);
+
+    parsed.algorithm != ALGORITHM.ident()
+        || parsed.version != Some(VERSION.into())
+        || params.m_cost() != own.m_cost()
+        || params.t_cost() != own.t_cost()
+        || params.p_cost() != own.p_cost()
+        || params.output_len() != Some(own_len)
+        || params.data() != own.data()
+}
+
 /// Whether `phc` is an Argon2 PHC string `verify` can check, within the most a hash may cost.
 fn check_phc(phc: &str) -> Result<(), HashedPasswordErrorKind> {
     use HashedPasswordErrorKind::{Malformed, TooCostly};
@@ -276,6 +321,7 @@ fn check_phc(phc: &str) -> Result<(), HashedPasswordErrorKind> {
 mod tests {
     use std::time::Duration;
 
+    use argon2::{AssociatedData, ParamsBuilder};
     use tokio::time::Instant;
     use uima_core::SecretErrorKind;
     use uima_testing::{assert, check};
@@ -355,7 +401,8 @@ mod tests {
         check!(hasher.inner.at_once.available_permits() == cpus);
     }
 
-    /// A hash checks at its own parameters, so one from an earlier hasher still verifies.
+    /// A hash checks at its own parameters, so one from an earlier hasher still verifies, and a
+    /// match gives the password hashed anew at the hasher's.
     #[tokio::test]
     async fn a_hash_verifies_at_its_own_parameters() {
         // "correct horse" hashed by libargon2's `argon2` command, the reference implementation,
@@ -369,10 +416,66 @@ mod tests {
         for phc in [NOVA_EL, argon2i, argon2d] {
             let hash = HashedPassword::new(phc).unwrap();
             let right = hasher.verify(&password("correct horse"), Some(&hash)).await;
-            check!(right == Verified::Match, "{phc}");
+            assert!(let Verified::Rehashed(rehashed) = right, "{phc}");
+            check!(
+                rehashed.expose().starts_with("$argon2id$v=19$m=8,t=1,p=1$"),
+                "{phc}"
+            );
+            let again = hasher
+                .verify(&password("correct horse"), Some(&rehashed))
+                .await;
+            check!(again == Verified::Match, "{phc}");
             let wrong = hasher.verify(&password("wrong horse"), Some(&hash)).await;
             check!(wrong == Verified::Mismatch, "{phc}");
         }
+    }
+
+    /// A match is rehashed when the hash differs from the hasher's own in any of algorithm,
+    /// version, memory, passes, lanes, output length or associated data, and only then.
+    #[tokio::test]
+    async fn a_match_is_rehashed_when_the_hash_is_not_at_the_hasher_s_parameters() {
+        let at = |algorithm, version, params: Params| {
+            let argon = Argon2::new(algorithm, version, params);
+            let hash = argon.hash_password(b"correct horse").unwrap().to_string();
+            HashedPassword::new(hash).unwrap()
+        };
+        let (id, v13) = (Algorithm::Argon2id, Version::V0x13);
+        let params = |m, t, p, len| Params::new(m, t, p, len).unwrap();
+        let with_data = {
+            let mut builder = ParamsBuilder::new();
+            builder.m_cost(16).t_cost(1).p_cost(1);
+            builder.data(AssociatedData::new(b"data").unwrap());
+            builder.build().unwrap()
+        };
+
+        // At 16 KiB, the least memory 2 lanes take, so each case differs in one thing only.
+        let hasher = PasswordHasher::with(params(16, 1, 1, None), 64);
+        let typed = password("correct horse");
+        for (what, hash) in [
+            (
+                "algorithm",
+                at(Algorithm::Argon2i, v13, params(16, 1, 1, None)),
+            ),
+            ("version", at(id, Version::V0x10, params(16, 1, 1, None))),
+            ("memory", at(id, v13, params(24, 1, 1, None))),
+            ("passes", at(id, v13, params(16, 2, 1, None))),
+            ("lanes", at(id, v13, params(16, 1, 2, None))),
+            ("output length", at(id, v13, params(16, 1, 1, Some(64)))),
+            ("associated data", at(id, v13, with_data)),
+        ] {
+            let verified = hasher.verify(&typed, Some(&hash)).await;
+            assert!(let Verified::Rehashed(rehashed) = verified, "{what}");
+            check!(
+                hasher.verify(&typed, Some(&rehashed)).await == Verified::Match,
+                "{what}"
+            );
+            let wrong = hasher.verify(&password("wrong horse"), Some(&hash)).await;
+            check!(wrong == Verified::Mismatch, "{what}");
+        }
+
+        // The hasher's own, with the output length written out.
+        let own = at(id, v13, params(16, 1, 1, Some(32)));
+        check!(hasher.verify(&typed, Some(&own)).await == Verified::Match);
     }
 
     /// `new` takes only a hash `verify` can check, at a cost a hash may have.
@@ -535,7 +638,43 @@ mod tests {
         let waiting = tokio::time::timeout(Duration::from_millis(200), cheap_verify);
         assert!(let Err(_) = waiting.await);
 
-        check!(hasher.verify(&typed, Some(&cheap)).await == Verified::Match);
+        let verified = hasher.verify(&typed, Some(&cheap)).await;
+        assert!(let Verified::Rehashed(_) = verified);
+    }
+
+    /// A rehash runs in its verify's turn, so it counts toward the limit.
+    #[tokio::test]
+    async fn a_rehash_runs_in_its_verify_s_turn() {
+        // Other parameters than `fast_hasher`'s, m=8, so its hashes need a rehash.
+        let params = Params::new(16, 1, 1, None).unwrap();
+        let hasher = PasswordHasher::with(params, 1);
+        let typed = password("correct horse");
+        let cheap = fast_hasher().hash(&typed).await;
+        let at_once = Arc::clone(&hasher.inner.at_once);
+
+        // Hold the only turn until the verify waits for it, then wait for the next turn, which
+        // the semaphore, being fair, gives here once the verify's turn is over.
+        let held = at_once.acquire().await.unwrap();
+        let verify = tokio::spawn({
+            let hasher = hasher.clone();
+            let typed = typed.clone();
+            async move { hasher.verify(&typed, Some(&cheap)).await }
+        });
+        tokio::task::yield_now().await;
+        let next = at_once.acquire();
+        tokio::pin!(next);
+        tokio::select! {
+            biased;
+            _ = &mut next => unreachable!("the turn is held"),
+            () = std::future::ready(()) => {}
+        }
+        drop(held);
+        let _only_turn = next.await.unwrap();
+
+        // With the turn held here, a rehash that needed a turn of its own would wait for good;
+        // the timeout only bounds that failure.
+        let verified = tokio::time::timeout(Duration::from_secs(10), verify).await;
+        assert!(let Ok(Ok(Verified::Rehashed(_))) = verified);
     }
 
     #[tokio::test]
