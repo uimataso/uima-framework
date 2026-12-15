@@ -56,7 +56,7 @@ const _: () = assert!(LIFETIME.as_secs() > 300);
 pub struct TestPostgres {
     /// The URL of the `postgres` database.
     url: PostgresUrl,
-    /// A pool on the `postgres` database, which creates the cases' databases.
+    /// A pool on the `postgres` database, which creates the template and the cases' databases.
     admin: PgPool,
     created: AtomicU32,
     _container: ContainerAsync<GenericImage>,
@@ -72,14 +72,15 @@ impl TestPostgres {
         let name = container_name();
         let container = start_container(image(&name, LIFETIME), &name).await;
         let url = server_url(&container).await;
-        migrate_template(&url, migrator).await;
-
         let admin = PostgresClient::connect(&url, &PostgresConfig::default())
             .await
             .expect("the postgres database is reachable");
+        let admin = admin.pool().clone();
+        migrate_template(&url, &admin, migrator).await;
+
         Self {
             url,
-            admin: admin.pool().clone(),
+            admin,
             created: AtomicU32::new(0),
             _container: container,
         }
@@ -255,11 +256,17 @@ async fn server_url(container: &ContainerAsync<GenericImage>) -> PostgresUrl {
     .expect("the container's url is valid")
 }
 
-/// Creates the template database and runs `migrator` on it.
-async fn migrate_template(url: &PostgresUrl, migrator: &Migrator) {
-    let template = PostgresClient::connect(&on(url, TEMPLATE), &PostgresConfig::default())
+/// Creates the template database over `admin` and runs `migrator` on it.
+async fn migrate_template(url: &PostgresUrl, admin: &PgPool, migrator: &Migrator) {
+    // `TEMPLATE` is a fixed identifier, never input.
+    let create = format!(r#"CREATE DATABASE "{TEMPLATE}""#);
+    sqlx::raw_sql(AssertSqlSafe(create))
+        .execute(admin)
         .await
         .expect("the template database is created");
+    let template = PostgresClient::connect(&on(url, TEMPLATE), &PostgresConfig::default())
+        .await
+        .expect("the template database is reachable");
     template
         .migrate(migrator)
         .await
