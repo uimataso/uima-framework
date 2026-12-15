@@ -3940,6 +3940,7 @@ dependencies = [
  "uima-testing",
  "uima-time",
  "uima-worker",
+ "unicode-normalization",
 ]
 
 [[package]]

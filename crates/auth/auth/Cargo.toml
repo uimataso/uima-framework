@@ -36,6 +36,7 @@ jsonwebtoken = { version = "12", default-features = false, features = [
 ] }
 sha2 = "0.11"
 thiserror = "2"
+unicode-normalization = "0.1"
 
 # testing-only, behind the `testing` feature
 uima-testing = { workspace = true, optional = true }
