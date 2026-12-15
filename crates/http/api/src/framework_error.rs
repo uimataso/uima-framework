@@ -75,9 +75,7 @@ impl fmt::Display for FrameworkError {
             | Self::InvalidPath { message }
             | Self::InvalidAuthToken { message } => f.write_str(message),
             Self::Unauthorized => f.write_str("the request has no access token"),
-            Self::InvalidRefreshToken => {
-                f.write_str("the refresh token is unknown, revoked or expired")
-            }
+            Self::InvalidRefreshToken => f.write_str("the refresh token isn't valid"),
             Self::NotFound => f.write_str("not found"),
             Self::MethodNotAllowed => f.write_str("the path doesn't take this method"),
             Self::InvalidLimit => f.write_str("the limit must be at least 1"),
@@ -244,10 +242,7 @@ mod tests {
     #[test]
     fn a_fixed_message_says_what_went_wrong() {
         check!(FrameworkError::NotFound.to_string() == "not found");
-        check!(
-            FrameworkError::InvalidRefreshToken.to_string()
-                == "the refresh token is unknown, revoked or expired"
-        );
+        check!(FrameworkError::InvalidRefreshToken.to_string() == "the refresh token isn't valid");
         check!(FrameworkError::MethodNotAllowed.to_string() == "the path doesn't take this method");
         check!(FrameworkError::InvalidLimit.to_string() == "the limit must be at least 1");
         check!(FrameworkError::Timeout.to_string() == "the request took too long");
