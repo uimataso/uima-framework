@@ -37,9 +37,9 @@ pub enum FrameworkError {
     /// The request's access token isn't one the service signed, or has expired.
     #[api(status = 401, no_data)]
     InvalidAuthToken { message: String },
-    /// The refresh token a client trades for new tokens is unknown, revoked, expired or reused, so
-    /// it signs in again. It's a 400, the status OAuth 2.0 gives its `invalid_grant`, so a client
-    /// that refreshes on a 401 doesn't refresh again.
+    /// The refresh token a client trades for new tokens is malformed, unknown, revoked, expired or
+    /// reused, so the client signs in again. It's a 400, the status OAuth 2.0 gives its
+    /// `invalid_grant`, so a client that refreshes on a 401 doesn't refresh again.
     #[api(status = 400)]
     InvalidRefreshToken,
     /// No such path, or nothing at it.
