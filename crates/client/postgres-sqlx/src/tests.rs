@@ -7,13 +7,10 @@ use super::*;
 #[tokio::test]
 async fn connect_fails_on_a_server_it_cant_reach() {
     for url in [
-        "postgres://app:s3cr3t@127.0.0.1:1",
-        "postgres://app:s3cr3t@10.255.255.1",
+        "postgres://app:s3cr3t@127.0.0.1:1/app",
+        "postgres://app:s3cr3t@10.255.255.1/app",
     ] {
-        let target = PostgresTarget {
-            url: url.parse().unwrap(),
-            database: DatabaseName::new("app").unwrap(),
-        };
+        let target: PostgresUrl = url.parse().unwrap();
         let config = PostgresConfig {
             acquire_timeout: AcquireTimeout::new(Duration::from_millis(300)).unwrap(),
             ..PostgresConfig::default()
@@ -28,7 +25,7 @@ async fn connect_fails_on_a_server_it_cant_reach() {
         .unwrap_err();
         let chain = format!("{error:#}");
         check!(
-            chain.contains("failed to connect to database app"),
+            chain.contains(&format!("failed to connect to {target}")),
             "{chain}"
         );
         check!(chain.contains(&url.replace("s3cr3t", "xxxxx")), "{chain}");
@@ -62,8 +59,8 @@ mod with_a_server {
         }
 
         /// The database `name`, made this case's own, such as `app-3`.
-        fn database(&self, name: &str) -> DatabaseName {
-            DatabaseName::new(format!("{name}-{}", self.id)).unwrap()
+        fn database(&self, name: &str) -> String {
+            format!("{name}-{}", self.id)
         }
 
         /// The role `name`, made this case's own, such as `app_3`.
@@ -71,76 +68,70 @@ mod with_a_server {
             format!("{name}_{}", self.id)
         }
 
-        /// This case's database `name`, checked to be missing, for a case that needs `connect` to
-        /// create it.
-        async fn missing_database(&self, name: &str) -> DatabaseName {
+        /// This case's database `name`, checked to be missing.
+        async fn missing_database(&self, name: &str) -> String {
             let database = self.database(name);
-            let admin = connect(
-                self.server,
-                DatabaseName::new("postgres").unwrap(),
-                &PostgresConfig::default(),
-            )
-            .await;
-            let exists: bool =
-                sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)")
-                    .bind(database.as_str())
-                    .fetch_one(admin.pool())
-                    .await
-                    .unwrap();
-            assert!(!exists, "{database} exists");
+            assert!(!exists(self.server, &database).await, "{database} exists");
             database
         }
 
-        /// Connects as the superuser to this case's database `name`.
+        /// This case's database `name`, created when it is missing, as infra creates an app's.
+        async fn existing_database(&self, name: &str) -> String {
+            let database = self.database(name);
+            if !exists(self.server, &database).await {
+                // A case's names are letters, digits and `-`, so they can't end the quoted name.
+                admin(self.server, &format!(r#"CREATE DATABASE "{database}""#)).await;
+            }
+            database
+        }
+
+        /// Connects as the superuser to this case's database `name`, created when it is missing.
         async fn connect(&self, name: &str, config: &PostgresConfig) -> PostgresClient {
-            connect(self.server, self.database(name), config).await
+            connect(self.server, &self.existing_database(name).await, config).await
         }
     }
 
     async fn connect(
         server: &TestPostgres,
-        database: DatabaseName,
+        database: &str,
         config: &PostgresConfig,
     ) -> PostgresClient {
-        let target = PostgresTarget {
-            url: server.url().clone(),
-            database,
-        };
-        PostgresClient::connect(&target, config).await.unwrap()
+        PostgresClient::connect(&server.url().with_database(database), config)
+            .await
+            .unwrap()
+    }
+
+    /// Whether the server has `database`.
+    async fn exists(server: &TestPostgres, database: &str) -> bool {
+        let admin = PostgresClient::connect(server.url(), &PostgresConfig::default())
+            .await
+            .unwrap();
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)")
+            .bind(database)
+            .fetch_one(admin.pool())
+            .await
+            .unwrap()
     }
 
     /// Runs `statement` as the superuser on the `postgres` database.
     async fn admin(server: &TestPostgres, statement: &str) {
-        let admin = connect(
-            server,
-            DatabaseName::new("postgres").unwrap(),
-            &PostgresConfig::default(),
-        )
-        .await;
+        let admin = connect(server, "postgres", &PostgresConfig::default()).await;
         sqlx::raw_sql(sqlx::AssertSqlSafe(statement.to_owned()))
             .execute(admin.pool())
             .await
             .unwrap();
     }
 
-    /// The server's URL with `host` in place of its own.
+    /// The URL of the server's `postgres` database with `host` in place of its own.
     fn on_host(server: &TestPostgres, host: &str) -> PostgresUrl {
-        let mut url = server
-            .url()
-            .with_database(&DatabaseName::new("postgres").unwrap())
-            .into_inner();
-        url.set_path("");
+        let mut url = server.url().exposed();
         url.set_host(Some(host)).unwrap();
         PostgresUrl::new(url.as_str()).unwrap()
     }
 
-    /// The server's URL as `role`.
+    /// The URL of the server's `postgres` database as `role`.
     fn as_role(server: &TestPostgres, role: &str, password: &str) -> PostgresUrl {
-        let mut url = server
-            .url()
-            .with_database(&DatabaseName::new("postgres").unwrap())
-            .into_inner();
-        url.set_path("");
+        let mut url = server.url().exposed();
         url.set_username(role).unwrap();
         url.set_password(Some(password)).unwrap();
         PostgresUrl::new(url.as_str()).unwrap()
@@ -154,28 +145,23 @@ mod with_a_server {
     }
 
     #[tokio::test]
-    async fn connect_creates_its_database_or_says_why_not() {
+    async fn connect_reaches_its_database_or_says_why_not() {
         let server = TestPostgres::start(&test_migrator().await).await;
         let created = AtomicU32::new(0);
         let isolated = async || Case::new(&server, &created);
 
-        run_case(&isolated, connect_creates_a_missing_database_and_reuses_it).await;
         run_case(
             &isolated,
-            connect_creates_a_missing_database_as_a_role_that_can_only_create_databases,
+            connect_refuses_a_missing_database_and_creates_nothing,
         )
         .await;
-        run_case(
-            &isolated,
-            connect_creates_a_missing_database_on_an_ipv6_host,
-        )
-        .await;
-        run_case(
-            &isolated,
-            connect_creates_a_database_once_when_instances_start_together,
-        )
-        .await;
+        run_case(&isolated, connect_reaches_a_database_on_an_ipv6_host).await;
         run_case(&isolated, connect_reports_why_an_existing_database_refused).await;
+        run_case(
+            &isolated,
+            connect_gives_up_on_a_server_that_stalls_setting_up_a_connection,
+        )
+        .await;
     }
 
     #[tokio::test]
@@ -193,29 +179,6 @@ mod with_a_server {
         )
         .await;
         run_case(&isolated, debug_doesnt_show_the_password).await;
-    }
-
-    #[tokio::test]
-    async fn connect_gives_up_on_a_stalled_server() {
-        let server = TestPostgres::start(&test_migrator().await).await;
-        let created = AtomicU32::new(0);
-        let isolated = async || Case::new(&server, &created);
-
-        run_case(
-            &isolated,
-            connect_gives_up_on_a_server_that_stalls_after_the_probe,
-        )
-        .await;
-        run_case(
-            &isolated,
-            connect_gives_up_on_a_server_that_stalls_creating_the_database,
-        )
-        .await;
-        run_case(
-            &isolated,
-            connect_gives_up_on_a_server_that_stalls_before_the_pool,
-        )
-        .await;
     }
 
     #[tokio::test]
@@ -255,20 +218,29 @@ mod with_a_server {
         .await;
     }
 
-    async fn connect_creates_a_missing_database_and_reuses_it(case: &Case<'_>) {
-        let config = PostgresConfig::default();
+    async fn connect_refuses_a_missing_database_and_creates_nothing(case: &Case<'_>) {
+        let url = case
+            .server
+            .url()
+            .with_database(&case.missing_database("app").await);
 
-        let created = connect(case.server, case.missing_database("nova-el").await, &config).await;
-        check!(
-            show(&created, "SELECT current_database()").await == case.database("nova-el").as_str()
-        );
-        sqlx::query("CREATE TABLE kept (id INT)")
-            .execute(created.pool())
+        let error = PostgresClient::connect(&url, &PostgresConfig::default())
             .await
-            .unwrap();
-
-        let again = case.connect("nova-el", &config).await;
-        check!(show(&again, "SELECT to_regclass('kept')::text").await == "kept");
+            .unwrap_err();
+        let chain = format!("{error:#}");
+        check!(
+            chain.starts_with(&format!(
+                "the database of {url} doesn't exist; create it beforehand: "
+            )),
+            "{chain}"
+        );
+        // The URL shows the database it names.
+        check!(
+            chain.contains(&format!("/{} doesn't exist", case.database("app"))),
+            "{chain}"
+        );
+        check!(!chain.contains(crate::testing::PASSWORD), "{chain}");
+        check!(!exists(case.server, &case.database("app")).await);
     }
 
     async fn connect_sets_the_lock_timeout_on_every_connection(case: &Case<'_>) {
@@ -306,68 +278,14 @@ mod with_a_server {
         check!(postgres.conn().await.is_ok());
     }
 
-    async fn connect_creates_a_missing_database_as_a_role_that_can_only_create_databases(
-        case: &Case<'_>,
-    ) {
-        let role = case.role("app");
-        admin(
-            case.server,
-            &format!("CREATE ROLE {role} LOGIN CREATEDB PASSWORD 'app-password'"),
-        )
-        .await;
-        let target = PostgresTarget {
-            url: as_role(case.server, &role, "app-password"),
-            database: case.missing_database("app").await,
-        };
+    async fn connect_reaches_a_database_on_an_ipv6_host(case: &Case<'_>) {
+        let database = case.existing_database("app").await;
+        let target = on_host(case.server, "[::1]").with_database(&database);
 
         let postgres = PostgresClient::connect(&target, &PostgresConfig::default())
             .await
             .unwrap();
-        check!(show(&postgres, "SELECT current_database()").await == target.database.as_str());
-    }
-
-    async fn connect_creates_a_missing_database_on_an_ipv6_host(case: &Case<'_>) {
-        let target = PostgresTarget {
-            url: on_host(case.server, "[::1]"),
-            database: case.missing_database("app").await,
-        };
-
-        let postgres = PostgresClient::connect(&target, &PostgresConfig::default())
-            .await
-            .unwrap();
-        check!(show(&postgres, "SELECT current_database()").await == target.database.as_str());
-    }
-
-    /// A URL for `server` through a proxy that forwards the first connection and leaves every
-    /// later one unanswered.
-    async fn stalls_after_the_first_connection(server: &TestPostgres) -> PostgresUrl {
-        use tokio::net::{TcpListener, TcpStream};
-
-        let port = server
-            .url()
-            .with_database(&DatabaseName::new("postgres").unwrap())
-            .expose()
-            .port()
-            .unwrap();
-        let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let proxy_port = proxy.local_addr().unwrap().port();
-        tokio::spawn(async move {
-            let (mut first, _) = proxy.accept().await.unwrap();
-            let mut upstream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-            tokio::spawn(async move {
-                let _ = tokio::io::copy_bidirectional(&mut first, &mut upstream).await;
-            });
-            let mut stalled = Vec::new();
-            while let Ok((connection, _)) = proxy.accept().await {
-                stalled.push(connection);
-            }
-        });
-        let mut url = on_host(server, "127.0.0.1")
-            .with_database(&DatabaseName::new("postgres").unwrap())
-            .into_inner();
-        url.set_path("");
-        url.set_port(Some(proxy_port)).unwrap();
-        PostgresUrl::new(url.as_str()).unwrap()
+        check!(show(&postgres, "SELECT current_database()").await == database);
     }
 
     /// A URL for `server` through a proxy that stops forwarding a connection once its client
@@ -376,12 +294,7 @@ mod with_a_server {
         use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
         use tokio::net::{TcpListener, TcpStream};
 
-        let port = server
-            .url()
-            .with_database(&DatabaseName::new("postgres").unwrap())
-            .expose()
-            .port()
-            .unwrap();
+        let port = server.url().exposed().port().unwrap();
         let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let proxy_port = proxy.local_addr().unwrap().port();
         tokio::spawn(async move {
@@ -407,18 +320,15 @@ mod with_a_server {
                 });
             }
         });
-        let mut url = on_host(server, "127.0.0.1")
-            .with_database(&DatabaseName::new("postgres").unwrap())
-            .into_inner();
-        url.set_path("");
+        let mut url = on_host(server, "127.0.0.1").exposed();
         url.set_port(Some(proxy_port)).unwrap();
         PostgresUrl::new(url.as_str()).unwrap()
     }
 
     /// Whether `connect` gives up within 10s on `database` at `url`, with an acquire timeout of
     /// 500ms.
-    async fn gives_up(url: PostgresUrl, database: DatabaseName) -> bool {
-        let target = PostgresTarget { url, database };
+    async fn gives_up(url: PostgresUrl, database: &str) -> bool {
+        let target = url.with_database(database);
         let config = PostgresConfig {
             acquire_timeout: AcquireTimeout::new(Duration::from_millis(500)).unwrap(),
             ..PostgresConfig::default()
@@ -431,42 +341,12 @@ mod with_a_server {
         matches!(connected, Ok(Err(_)))
     }
 
-    async fn connect_gives_up_on_a_server_that_stalls_after_the_probe(case: &Case<'_>) {
-        let url = stalls_after_the_first_connection(case.server).await;
+    async fn connect_gives_up_on_a_server_that_stalls_setting_up_a_connection(case: &Case<'_>) {
+        let database = case.existing_database("app").await;
+        // Only setting up a pool's connection sets `lock_timeout`.
+        let url = stalls_on(case.server, b"lock_timeout").await;
 
-        // The case's `app` is missing, so the stalled connection is the one creating it.
-        check!(gives_up(url, case.missing_database("app").await).await);
-    }
-
-    async fn connect_gives_up_on_a_server_that_stalls_creating_the_database(case: &Case<'_>) {
-        let url = stalls_on(case.server, b"CREATE DATABASE").await;
-
-        check!(gives_up(url, case.missing_database("app").await).await);
-    }
-
-    async fn connect_gives_up_on_a_server_that_stalls_before_the_pool(case: &Case<'_>) {
-        case.connect("app", &PostgresConfig::default()).await;
-        let url = stalls_after_the_first_connection(case.server).await;
-
-        // The case's `app` exists, so the stalled connection is the pool's first.
-        check!(gives_up(url, case.database("app")).await);
-    }
-
-    async fn connect_creates_a_database_once_when_instances_start_together(case: &Case<'_>) {
-        let target = PostgresTarget {
-            url: case.server.url().clone(),
-            database: case.missing_database("app").await,
-        };
-        let config = PostgresConfig::default();
-
-        let mut connects = tokio::task::JoinSet::new();
-        for _ in 0..8 {
-            let (target, config) = (target.clone(), config.clone());
-            connects.spawn(async move { PostgresClient::connect(&target, &config).await });
-        }
-        while let Some(connected) = connects.join_next().await {
-            check!(let Ok(Ok(_)) = connected);
-        }
+        check!(gives_up(url, &database).await);
     }
 
     async fn connect_reports_why_an_existing_database_refused(case: &Case<'_>) {
@@ -478,19 +358,13 @@ mod with_a_server {
         ] {
             admin(case.server, &statement).await;
         }
-        let target = PostgresTarget {
-            url: as_role(case.server, &role, "app-password"),
-            database: closed,
-        };
+        let target = as_role(case.server, &role, "app-password").with_database(&closed);
 
         let error = PostgresClient::connect(&target, &PostgresConfig::default())
             .await
             .unwrap_err();
         let chain = format!("{error:#}");
-        check!(chain.contains(&format!(
-            "failed to connect to database {}",
-            target.database
-        )));
+        check!(chain.contains(&format!("failed to connect to {target}")));
         check!(chain.contains("permission denied for database"));
         check!(!chain.contains("create"));
     }
@@ -538,10 +412,10 @@ mod with_a_server {
 
     async fn migrate_works_when_instances_start_together(case: &Case<'_>) {
         let migrator = std::sync::Arc::new(test_migrator().await);
-        let target = PostgresTarget {
-            url: case.server.url().clone(),
-            database: case.missing_database("app").await,
-        };
+        let target = case
+            .server
+            .url()
+            .with_database(&case.existing_database("app").await);
 
         let mut instances = tokio::task::JoinSet::new();
         for _ in 0..4 {
@@ -561,7 +435,7 @@ mod with_a_server {
     async fn the_test_migrations_fail_with_a_lock_timeout(case: &Case<'_>) {
         let postgres = connect(
             case.server,
-            case.missing_database("app").await,
+            &case.existing_database("app").await,
             &PostgresConfig::default(),
         )
         .await;
@@ -578,7 +452,7 @@ mod with_a_server {
     async fn migrate_can_run_on_another_task(case: &Case<'_>) {
         let postgres = connect(
             case.server,
-            case.missing_database("app").await,
+            &case.existing_database("app").await,
             &PostgresConfig::default(),
         )
         .await;
@@ -593,7 +467,7 @@ mod with_a_server {
     async fn migrate_runs_without_the_lock_timeout(case: &Case<'_>) {
         let postgres = connect(
             case.server,
-            case.missing_database("app").await,
+            &case.existing_database("app").await,
             &PostgresConfig::default(),
         )
         .await;
@@ -606,7 +480,7 @@ mod with_a_server {
     async fn migrate_in_keeps_each_schema_s_tables_apart(case: &Case<'_>) {
         let postgres = connect(
             case.server,
-            case.missing_database("app").await,
+            &case.existing_database("app").await,
             &PostgresConfig::default(),
         )
         .await;
@@ -650,7 +524,7 @@ mod with_a_server {
     async fn migrate_in_works_when_another_instance_makes_the_schema_first(case: &Case<'_>) {
         let postgres = connect(
             case.server,
-            case.missing_database("app").await,
+            &case.existing_database("app").await,
             &PostgresConfig::default(),
         )
         .await;
@@ -699,7 +573,7 @@ mod with_a_server {
     async fn migrate_in_runs_without_the_lock_timeout(case: &Case<'_>) {
         let postgres = connect(
             case.server,
-            case.missing_database("app").await,
+            &case.existing_database("app").await,
             &PostgresConfig::default(),
         )
         .await;
@@ -714,7 +588,7 @@ mod with_a_server {
     async fn migrate_in_refuses_a_schema_named_for_its_role(case: &Case<'_>) {
         let postgres = connect(
             case.server,
-            case.missing_database("app").await,
+            &case.existing_database("app").await,
             &PostgresConfig::default(),
         )
         .await;
@@ -784,10 +658,8 @@ mod with_a_server {
         .execute(superuser.pool())
         .await
         .unwrap();
-        let target = PostgresTarget {
-            url: as_role(case.server, &role, "app-password"),
-            database: case.database("app"),
-        };
+        let target =
+            as_role(case.server, &role, "app-password").with_database(&case.database("app"));
         PostgresClient::connect(&target, &PostgresConfig::default())
             .await
             .unwrap()
@@ -818,10 +690,9 @@ mod with_a_server {
     async fn migrate_in_gives_up_on_a_server_that_stalls_migrating(case: &Case<'_>) {
         case.connect("app", &PostgresConfig::default()).await;
         // Only the migrating connection sets `search_path`.
-        let target = PostgresTarget {
-            url: stalls_on(case.server, b"search_path").await,
-            database: case.database("app"),
-        };
+        let target = stalls_on(case.server, b"search_path")
+            .await
+            .with_database(&case.database("app"));
         let config = PostgresConfig {
             acquire_timeout: AcquireTimeout::new(Duration::from_millis(500)).unwrap(),
             ..PostgresConfig::default()
@@ -834,35 +705,5 @@ mod with_a_server {
         )
         .await;
         check!(let Ok(Err(_)) = migrated);
-    }
-
-    /// On a server of its own, since it revokes connecting to the `postgres` database from every
-    /// role but the superuser, which other cases' roles need.
-    #[tokio::test]
-    async fn connect_works_without_the_maintenance_database_when_its_database_exists() {
-        let server = TestPostgres::start(&test_migrator().await).await;
-        for statement in [
-            "CREATE ROLE app LOGIN PASSWORD 'app-password'",
-            "CREATE DATABASE app OWNER app",
-            "REVOKE CONNECT ON DATABASE postgres FROM PUBLIC",
-        ] {
-            admin(&server, statement).await;
-        }
-        let url = as_role(&server, "app", "app-password");
-
-        let existing = PostgresTarget {
-            url: url.clone(),
-            database: DatabaseName::new("app").unwrap(),
-        };
-        check!(let Ok(_) = PostgresClient::connect(&existing, &PostgresConfig::default()).await);
-
-        let missing = PostgresTarget {
-            url,
-            database: DatabaseName::new("missing").unwrap(),
-        };
-        let error = PostgresClient::connect(&missing, &PostgresConfig::default())
-            .await
-            .unwrap_err();
-        check!(format!("{error:#}").contains("failed to create database missing"));
     }
 }

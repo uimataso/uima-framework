@@ -6,16 +6,17 @@
 //! # async fn run() -> anyhow::Result<()> {
 //! use sqlx::migrate::Migrator;
 //! use uima_config::Env;
-//! use uima_client_postgres_sqlx::{PostgresClient, PostgresConfig, PostgresTarget};
+//! use uima_client_postgres_sqlx::{PostgresClient, PostgresConfig, PostgresUrl};
 //!
 //! # static MIGRATOR: Migrator = Migrator::DEFAULT;
 //! // static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 //!
 //! let env = Env::from_process();
-//! let target = PostgresTarget::from_env(&env, "POSTGRES", "app")?;
+//! // POSTGRES_URL=postgres://app:password@db:5432/app?sslmode=verify-full
+//! let url = PostgresUrl::from_env(&env, "POSTGRES")?;
 //! let config = PostgresConfig::default().with_env(&env, "POSTGRES")?;
 //!
-//! let postgres = PostgresClient::connect(&target, &config).await?;
+//! let postgres = PostgresClient::connect(&url, &config).await?;
 //! postgres.migrate(&MIGRATOR).await?;
 //! # Ok(())
 //! # }
@@ -26,24 +27,22 @@
 //! - `testing`: adds the `testing` module, with `TestPostgres` for a database per test case
 //!   and `check_migrations_lock` for keeping migrations safe to run.
 
+use std::fmt;
 use std::time::Duration;
-use std::{fmt, io};
 
 use anyhow::Context as _;
 use sqlx::migrate::Migrator;
 use sqlx::pool::PoolConnection;
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use sqlx::{AssertSqlSafe, Connection as _, PgConnection, PgPool};
+use sqlx::postgres::PgPoolOptions;
+use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use tracing::info;
 use uima_core::Failure;
 
 mod config;
-mod database_name;
 mod error;
 mod max_connections;
 mod postgres_url;
 mod schema;
-mod target;
 #[cfg(feature = "testing")]
 pub mod testing;
 #[cfg(test)]
@@ -52,12 +51,10 @@ mod transaction;
 
 use config::whole_millis;
 pub use config::{AcquireTimeout, LockTimeout, PostgresConfig};
-pub use database_name::DatabaseName;
 pub use error::PgContext;
 pub use max_connections::{InvalidMaxConnections, MaxConnections};
 pub use postgres_url::{PostgresUrl, PostgresUrlErrorKind};
 pub use schema::{Schema, SchemaErrorKind};
-pub use target::PostgresTarget;
 pub use transaction::PostgresTransaction;
 
 /// A pool of connections to one database.
@@ -67,29 +64,24 @@ pub struct PostgresClient {
 }
 
 impl PostgresClient {
-    /// Connects, creating the database when it doesn't exist.
+    /// Connects to the URL's database, giving up after `acquire_timeout`.
     ///
-    /// Checking the database, creating it and opening the pool each give up after
-    /// `acquire_timeout`, so connecting can take up to three times it.
-    ///
-    /// Fails with `PGHOSTADDR` set, as sqlx would take it over the URL's host.
+    /// Fails when the database doesn't exist, as the app doesn't create it. Fails with
+    /// `PGHOSTADDR` set, as sqlx would take it over the URL's host.
     ///
     /// Connect directly or through a pooler in session mode, since one in transaction mode doesn't
     /// keep session state such as `lock_timeout`.
-    pub async fn connect(target: &PostgresTarget, config: &PostgresConfig) -> anyhow::Result<Self> {
-        let PostgresTarget { url, database } = target;
-        let options = url
-            .connect_options(database)
-            .with_context(|| format!("failed to connect to database {database} on {url}"))?;
-        let acquire_timeout = config.acquire_timeout.get();
+    pub async fn connect(url: &PostgresUrl, config: &PostgresConfig) -> anyhow::Result<Self> {
+        /// SQLSTATE `invalid_catalog_name`, for a database that doesn't exist.
+        const MISSING_DATABASE: &str = "3D000";
 
-        if !database_exists(target, &options, acquire_timeout).await? {
-            create_database(target, &options, acquire_timeout).await?;
-        }
+        let options = url
+            .connect_options()
+            .with_context(|| format!("failed to connect to {url}"))?;
 
         let pool = PgPoolOptions::new()
             .max_connections(config.max_connections.get())
-            .acquire_timeout(acquire_timeout)
+            .acquire_timeout(config.acquire_timeout.get())
             .after_connect({
                 let lock_timeout = config.lock_timeout.get();
                 move |connection, _| {
@@ -97,10 +89,20 @@ impl PostgresClient {
                 }
             })
             .connect_with(options)
-            .await
-            .with_context(|| format!("failed to open a pool on database {database} on {url}"))?;
+            .await;
+        let pool = match pool {
+            Ok(pool) => pool,
+            Err(error) if has_sqlstate(&error, MISSING_DATABASE) => {
+                return Err(error).with_context(|| {
+                    format!("the database of {url} doesn't exist; create it beforehand")
+                });
+            }
+            Err(error) => {
+                return Err(error).with_context(|| format!("failed to connect to {url}"));
+            }
+        };
 
-        info!(%url, %database, "connected to postgres");
+        info!(%url, "connected to postgres");
 
         Ok(Self { pool })
     }
@@ -186,92 +188,6 @@ impl fmt::Debug for PostgresClient {
             .field("database", &self.pool.connect_options().get_database())
             .finish_non_exhaustive()
     }
-}
-
-/// Whether `target`'s database exists, found by connecting to it, so a user that can't reach
-/// the `postgres` maintenance database, as on some hosted servers, works when its database
-/// already exists.
-async fn database_exists(
-    target: &PostgresTarget,
-    options: &PgConnectOptions,
-    timeout: Duration,
-) -> anyhow::Result<bool> {
-    /// SQLSTATE `invalid_catalog_name`, for a database that doesn't exist.
-    const MISSING_DATABASE: &str = "3D000";
-
-    let PostgresTarget { url, database } = target;
-    match connect_within(options, timeout).await {
-        Ok(probe) => {
-            let _ = probe.close().await;
-            Ok(true)
-        }
-        Err(error) if has_sqlstate(&error, MISSING_DATABASE) => Ok(false),
-        Err(error) => {
-            Err(error).with_context(|| format!("failed to connect to database {database} on {url}"))
-        }
-    }
-}
-
-/// Creates `target`'s database from the `postgres` maintenance database, taking one another
-/// instance created first as created, and gives up after `timeout`.
-async fn create_database(
-    target: &PostgresTarget,
-    options: &PgConnectOptions,
-    timeout: Duration,
-) -> anyhow::Result<()> {
-    /// SQLSTATEs for a database another instance created first, `duplicate_database`, or
-    /// `unique_violation` when both instances got past Postgres' own check.
-    const CREATED_ELSEWHERE: [&str; 2] = ["42P04", "23505"];
-
-    let PostgresTarget { url, database } = target;
-    let created = within(timeout, async {
-        let mut maintenance =
-            PgConnection::connect_with(&options.clone().database("postgres")).await?;
-        // A `DatabaseName` holds no `"`, so it can't end the quoted name.
-        let create = format!(r#"CREATE DATABASE "{database}""#);
-        let created = sqlx::raw_sql(AssertSqlSafe(create))
-            .execute(&mut maintenance)
-            .await;
-        let _ = maintenance.close().await;
-        created.map(|_| ())
-    });
-    match created.await {
-        Ok(()) => {
-            info!(%database, "created the database");
-            Ok(())
-        }
-        Err(error)
-            if CREATED_ELSEWHERE
-                .iter()
-                .any(|code| has_sqlstate(&error, code)) =>
-        {
-            Ok(())
-        }
-        Err(error) => {
-            Err(error).with_context(|| format!("failed to create database {database} on {url}"))
-        }
-    }
-}
-
-/// One connection to `options`, given up after `timeout`.
-async fn connect_within(
-    options: &PgConnectOptions,
-    timeout: Duration,
-) -> Result<PgConnection, sqlx::Error> {
-    within(timeout, PgConnection::connect_with(options)).await
-}
-
-/// `work`'s result, or a timeout error once `timeout` passes.
-async fn within<T>(
-    timeout: Duration,
-    work: impl Future<Output = Result<T, sqlx::Error>>,
-) -> Result<T, sqlx::Error> {
-    tokio::time::timeout(timeout, work).await.map_err(|_| {
-        sqlx::Error::Io(io::Error::new(
-            io::ErrorKind::TimedOut,
-            "the server didn't finish within the acquire timeout",
-        ))
-    })?
 }
 
 /// Sets `lock_timeout` on a new pool connection, before any query runs on it. Not on the
