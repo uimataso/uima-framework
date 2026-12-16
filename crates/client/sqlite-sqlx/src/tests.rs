@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use uima_core::FailureKind;
 use uima_testing::{assert, check};
 
 use super::*;
@@ -18,7 +19,9 @@ async fn connect_opens_the_file_creating_it_in_a_directory_that_is_there() {
 
     creates_a_missing_file_and_opens_it_again(&sqlite).await;
     fails_in_a_directory_that_isnt_there(&sqlite).await;
+    fails_in_a_directory_it_cant_read(&sqlite).await;
     fails_on_a_file_that_isnt_a_database(&sqlite).await;
+    the_pool_takes_its_size_and_acquire_timeout(&sqlite).await;
 }
 
 async fn creates_a_missing_file_and_opens_it_again(sqlite: &TestSqlite) {
@@ -56,6 +59,25 @@ async fn fails_in_a_directory_that_isnt_there(sqlite: &TestSqlite) {
     check!(!path.as_path().exists());
 }
 
+/// Says so, rather than that the directory isn't there.
+async fn fails_in_a_directory_it_cant_read(sqlite: &TestSqlite) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let locked = sqlite.dir().join("locked");
+    std::fs::create_dir_all(locked.join("data")).unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let path = path_in(sqlite, "locked/data/app.sqlite3");
+
+    let error = SqliteClient::connect(&path, &SqliteConfig::default()).await;
+    // Before checking, so the directory can be removed when it fails.
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let error = error.unwrap_err();
+    check!(error.to_string() == format!("failed to read the directory of {path}"));
+    let io = error.downcast_ref::<std::io::Error>();
+    check!(io.map(std::io::Error::kind) == Some(std::io::ErrorKind::PermissionDenied));
+}
+
 async fn fails_on_a_file_that_isnt_a_database(sqlite: &TestSqlite) {
     let path = path_in(sqlite, "notes.txt");
     std::fs::write(
@@ -68,6 +90,28 @@ async fn fails_on_a_file_that_isnt_a_database(sqlite: &TestSqlite) {
         .await
         .unwrap_err();
     check!(error.to_string() == format!("failed to open {path}"));
+}
+
+async fn the_pool_takes_its_size_and_acquire_timeout(sqlite: &TestSqlite) {
+    // Long enough that opening a connection fits in it on a busy machine.
+    let acquire_timeout = AcquireTimeout::from_secs(2);
+    let config = SqliteConfig {
+        max_connections: MaxConnections::new(1).unwrap(),
+        acquire_timeout,
+        ..SqliteConfig::default()
+    };
+    let client = SqliteClient::connect(&path_in(sqlite, "pool.sqlite3"), &config)
+        .await
+        .unwrap();
+
+    let _held = client.conn().await.unwrap();
+    let started = std::time::Instant::now();
+    let waited = tokio::time::timeout(Duration::from_secs(10), client.conn())
+        .await
+        .expect("the acquire gives up before 10s");
+    assert!(let Err(failure) = waited);
+    check!(failure.kind() == FailureKind::Timeout);
+    check!(started.elapsed() >= acquire_timeout.get());
 }
 
 #[tokio::test]

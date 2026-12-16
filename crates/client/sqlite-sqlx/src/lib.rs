@@ -77,6 +77,7 @@ impl SqliteClient {
     ///
     /// - the file's directory isn't there, as the app doesn't create it, so a volume that isn't
     ///   mounted fails here rather than leaving the database somewhere it doesn't last;
+    /// - the directory can't be read;
     /// - the file isn't a SQLite database;
     /// - the file can't be put in WAL journal mode.
     pub async fn connect(path: &SqlitePath, config: &SqliteConfig) -> anyhow::Result<Self> {
@@ -181,11 +182,15 @@ impl fmt::Debug for SqliteClient {
     }
 }
 
-/// Whether the file at `path` is there, failing when its directory isn't.
+/// Whether the file at `path` is there, failing when its directory isn't or can't be read.
 async fn file_exists(path: &SqlitePath) -> anyhow::Result<bool> {
-    let is_dir = tokio::fs::metadata(path.dir())
-        .await
-        .is_ok_and(|metadata| metadata.is_dir());
+    let is_dir = match tokio::fs::metadata(path.dir()).await {
+        Ok(metadata) => metadata.is_dir(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => {
+            return Err(error).with_context(|| format!("failed to read the directory of {path}"));
+        }
+    };
     anyhow::ensure!(
         is_dir,
         "the directory of {path} doesn't exist; create it beforehand"
