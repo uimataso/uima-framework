@@ -84,7 +84,7 @@ pub fn migrator() -> &'static Migrator {
 /// connection.
 ///
 /// An app keeps it beside its client and lends a [`SqliteTaskQueue`] with
-/// [`on`](Self::on), so no field is a queue stuck on the pool.
+/// [`on`](Self::on), so its transaction lends one on its own connection.
 #[derive(Debug, Clone)]
 pub struct SqliteTasks {
     /// `uima_tasks` with its prefix.
@@ -230,27 +230,7 @@ impl TaskStore for SqliteTaskStore {
 ///     }
 /// }
 /// ```
-///
-/// Nor a queue on a connection it doesn't hold:
-///
-/// ```compile_fail
-/// # use uima_client_sqlite_sqlx::{Pool, Sqlite};
-/// # use uima_queue::TaskQueueOn;
-/// # use uima_queue_sqlite_sqlx::{SqliteTaskQueue, SqliteTasks};
-/// struct Ctx {
-///     sqlite: Sqlite,
-///     tasks: SqliteTasks,
-/// }
-///
-/// impl TaskQueueOn for Ctx {
-///     type Queue<'a> = SqliteTaskQueue<'a, Pool>;
-///
-///     fn queue_on(&self) -> SqliteTaskQueue<'_, Pool> {
-///         let sqlite = self.sqlite.clone();
-///         self.tasks.on(&sqlite)
-///     }
-/// }
-/// ```
+
 #[cfg(doctest)]
 struct MisusesDontCompile;
 

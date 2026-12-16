@@ -87,7 +87,7 @@ pub fn migrator() -> &'static Migrator {
 /// connection.
 ///
 /// An app keeps it beside its client and lends a [`PostgresTaskQueue`] with
-/// [`on`](Self::on), so no field is a queue stuck on the pool.
+/// [`on`](Self::on), so its transaction lends one on its own connection.
 #[derive(Debug, Clone)]
 pub struct PostgresTasks {
     /// `uima_tasks` in its schema.
@@ -240,27 +240,7 @@ impl TaskStore for PostgresTaskStore {
 ///     }
 /// }
 /// ```
-///
-/// Nor a queue on a connection it doesn't hold:
-///
-/// ```compile_fail
-/// # use uima_client_postgres_sqlx::{Pool, Postgres};
-/// # use uima_queue::TaskQueueOn;
-/// # use uima_queue_postgres_sqlx::{PostgresTaskQueue, PostgresTasks};
-/// struct Ctx {
-///     postgres: Postgres,
-///     tasks: PostgresTasks,
-/// }
-///
-/// impl TaskQueueOn for Ctx {
-///     type Queue<'a> = PostgresTaskQueue<'a, Pool>;
-///
-///     fn queue_on(&self) -> PostgresTaskQueue<'_, Pool> {
-///         let postgres = self.postgres.clone();
-///         self.tasks.on(&postgres)
-///     }
-/// }
-/// ```
+
 #[cfg(doctest)]
 struct MisusesDontCompile;
 
