@@ -2,11 +2,13 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use serde::{Deserialize, Serialize};
+use std::error::Error as StdError;
 use tracing::Level;
 use uima_log_tracing_subscriber::testing::{CapturedEvent, LogCapture};
 use uima_metrics::testing::MetricsCapture;
 use uima_queue::testing::MemoryTaskStore;
-use uima_queue::{TaskId, TaskQueue as _, TaskStats};
+
+use uima_queue::{TaskId, TaskQueue as _, TaskStats, error_text};
 use uima_testing::{assert, check};
 
 use super::*;
@@ -88,6 +90,8 @@ async fn a_failed_task_is_retried_later_each_time_then_given_up() {
     let given_up = logged(&logs, Level::ERROR, "task given up after its last attempt");
     assert!(let [given_up] = &given_up[..]);
     check!(given_up.fields["attempt"] == "3");
+    let down = || "delete: down".to_owned();
+    check!(store.kept() == [("retry", down()), ("retry", down()), ("give up", down())]);
     check!(
         store.stats_now().await
             == TaskStats {
@@ -167,6 +171,9 @@ async fn a_task_that_can_t_be_read_fails_with_an_error_that_leaves_it_out() {
     assert!(let [failed] = &failed[..]);
     check!(failed.fields["error"] == "the payload can't be read as a task of kind note");
     check!(!logs.mentions(SECRET));
+    let kept = store.kept();
+    assert!(let [("retry", error)] = &kept[..]);
+    check!(error == "the payload can't be read as a task of kind note");
     check!(store.stats_now().await.pending == 1);
 }
 
@@ -191,6 +198,8 @@ async fn a_task_claimed_past_its_last_attempt_is_given_up_without_running() {
         Level::ERROR,
         "task given up, as it was claimed past its last attempt"
     ));
+    let kept = store.kept();
+    check!(kept == [("give up", "claimed past its last attempt".to_owned())]);
     check!(store.stats_now().await.given_up == 1);
 }
 
@@ -549,7 +558,8 @@ fn claim(id: i64, attempt: u32) -> Claim {
     }
 }
 
-/// A store, a worker running its notes through a [`Handler`] on `config`, and what it handled.
+/// A store, a worker running its notes through a [`Handler`] on `config`, and what
+/// it handled.
 fn setup(config: TaskConfig) -> (Store, TaskWorker<Store, Handler>, Handled) {
     let store = Store::default();
     let handled = Handled::new();
@@ -728,7 +738,8 @@ impl Drop for Ended {
     }
 }
 
-/// A [`MemoryTaskStore`] whose calls can be made to fail, slow or panic, shared with the worker.
+/// A [`MemoryTaskStore`] whose calls can be made to fail, slow or panic, shared
+/// with the worker.
 #[derive(Clone, Default)]
 struct Store(Arc<Inner>);
 
@@ -750,6 +761,8 @@ struct Inner {
     writes_fail: AtomicBool,
     writes_take: Mutex<Duration>,
     writes_panic: AtomicBool,
+    /// Each retry and give up, with the error it keeps.
+    kept: Mutex<Vec<(&'static str, String)>>,
 }
 
 impl Inner {
@@ -758,6 +771,15 @@ impl Inner {
             text: text.to_owned(),
         };
         self.tasks.enqueue(&note).await.unwrap();
+    }
+
+    fn keep(&self, what: &'static str, error: &(dyn StdError + Send + Sync)) {
+        let kept = (what, error_text(error));
+        self.kept.lock().unwrap().push(kept);
+    }
+
+    fn kept(&self) -> Vec<(&'static str, String)> {
+        self.kept.lock().unwrap().clone()
     }
 
     async fn stats_now(&self) -> TaskStats {
@@ -804,14 +826,25 @@ impl TaskStore for Store {
         self.tasks.complete(claim).await
     }
 
-    async fn retry(&self, claim: &Claim, delay: Duration) -> PortResult<Written> {
+    async fn retry(
+        &self,
+        claim: &Claim,
+        delay: Duration,
+        error: &(dyn StdError + Send + Sync),
+    ) -> PortResult<Written> {
         self.write().await?;
-        self.tasks.retry(claim, delay).await
+        self.keep("retry", error);
+        self.tasks.retry(claim, delay, error).await
     }
 
-    async fn give_up(&self, claim: &Claim) -> PortResult<Written> {
+    async fn give_up(
+        &self,
+        claim: &Claim,
+        error: &(dyn StdError + Send + Sync),
+    ) -> PortResult<Written> {
         self.write().await?;
-        self.tasks.give_up(claim).await
+        self.keep("give up", error);
+        self.tasks.give_up(claim, error).await
     }
 
     async fn stats(&self, kind: TaskKind) -> PortResult<TaskStats> {

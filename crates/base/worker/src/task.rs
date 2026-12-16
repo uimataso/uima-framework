@@ -1,4 +1,5 @@
-//! [`TaskWorker`], a [`Subsystem`] that runs the due tasks of one kind from a [`TaskStore`].
+//! [`TaskWorker`], a [`Subsystem`] that runs the due tasks of one kind from a
+//! [`TaskStore`].
 
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
@@ -20,15 +21,18 @@ use crate::panic_error;
 #[cfg(test)]
 mod tests;
 
-/// How long past a task's timeout its claim lasts, for writing what came of its run.
+/// How long past a task's timeout its claim lasts, for writing what came of its
+/// run.
 const LEASE_MARGIN: Duration = Duration::from_secs(30);
 /// How often a worker sets its [`TaskMetrics`] from the store's stats.
 const STATS_EVERY: Duration = Duration::from_secs(60);
-/// The most a task waits before its second attempt, doubling for each attempt after.
+/// The most a task waits before its second attempt, doubling for each attempt
+/// after.
 const FIRST_DELAY: Duration = Duration::from_secs(30);
 /// The longest delay before any attempt, when its failure asks for no wait.
 const LONGEST_DELAY: Duration = Duration::from_secs(60 * 60);
-/// The most a retry waits past the wait a [`Failure`] asks for, as a share of that wait.
+/// The most a retry waits past the wait a [`Failure`] asks for, as a share of that
+/// wait.
 const ASKED_SPREAD: f64 = 0.1;
 
 /// Runs the tasks of one kind.
@@ -39,11 +43,11 @@ pub trait TaskHandler: Send + Sync + 'static {
     ///
     /// A task can run again after it succeeded, so running it twice must do no harm.
     ///
-    /// An error retries the task later. When a [`Failure`] in the error's chain asks for a wait,
-    /// the retry waits that long, and up to a tenth longer.
+    /// An error retries the task later. When a [`Failure`] in the error's chain asks
+    /// for a wait, the retry waits that long, and up to a tenth longer.
     ///
-    /// `?` keeps that wait only for a port whose error is `PortError<!>`, one with no contract
-    /// errors. Turn another port's error into a [`Failure`] with
+    /// `?` keeps that wait only for a port whose error is `PortError<!>`, one with no
+    /// contract errors. Turn another port's error into a [`Failure`] with
     /// [`failure_context`](uima_core::FailureContext::failure_context) to keep it.
     fn handle(&self, task: Self::Task) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
@@ -81,8 +85,8 @@ uima_core::duration!(
     pub TaskPoll, range = Duration::from_secs(1)..=Duration::from_secs(60 * 60)
 );
 
-/// The metrics of a [`TaskWorker`]'s tasks, with their kind as their `task_kind` label, from the
-/// store when the worker starts, every minute, and as it stops.
+/// The metrics of a [`TaskWorker`]'s tasks, with their kind as their `task_kind`
+/// label, from the store when the worker starts, every minute, and as it stops.
 #[metrics(labels(task_kind: &str))]
 pub struct TaskMetrics {
     /// Tasks to do, claimed ones and those waiting to be retried included.
@@ -98,7 +102,8 @@ pub struct TaskMetrics {
     given_up: Gauge,
 }
 
-/// A [`Subsystem`] that runs the due tasks of its [`TaskHandler`]'s kind. Its name is the kind.
+/// A [`Subsystem`] that runs the due tasks of its [`TaskHandler`]'s kind. Its name
+/// is the kind.
 ///
 /// ```
 /// use serde::{Deserialize, Serialize};
@@ -138,20 +143,24 @@ pub struct TaskMetrics {
 /// }
 /// ```
 ///
-/// It claims due tasks whenever it has room for them, and looks again [`TaskConfig::poll`] after
-/// finding none. Each task runs on its own tokio task, and when it:
+/// It claims due tasks whenever it has room for them, and looks again
+/// [`TaskConfig::poll`] after finding none. Each task runs on its own tokio task,
+/// and when it:
 ///
 /// - succeeds, it is completed;
-/// - fails, times out or panics, it is retried 15 to 30 seconds later, the delay doubling with
-///   each attempt up to an hour, or up to a tenth past the wait its error asks for;
+/// - fails, times out or panics, it is retried 15 to 30 seconds later, the delay
+///   doubling with each attempt up to an hour, or up to a tenth past the wait its
+///   error asks for;
 /// - fails its last attempt, it is given up with an error log.
 ///
-/// A task that can't be read as its kind fails, with an error log that leaves its payload out.
-/// A task claimed past its last attempt, as when the instances running it keep stopping, is
-/// given up without running. A claim that fails is logged and made again later.
+/// A task that can't be read as its kind fails, with an error log that leaves its
+/// payload out. A task claimed past its last attempt, as when the instances running
+/// it keep stopping, is given up without running. A claim that fails is logged and
+/// made again later.
 ///
-/// Once cancelled, it claims no more and ends when its tasks do, at most 30 seconds past
-/// [`TaskConfig::timeout`]. A task cut off by a stop runs again once its claim ends.
+/// Once cancelled, it claims no more and ends when its tasks do, at most 30 seconds
+/// past [`TaskConfig::timeout`]. A task cut off by a stop runs again once its claim
+/// ends.
 pub struct TaskWorker<S, H> {
     shared: Arc<Shared<S, H>>,
 }
@@ -244,7 +253,8 @@ struct Shared<S, H> {
 }
 
 impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
-    /// Claims up to `limit` due tasks for `lease`, or none when the claim fails, which it logs.
+    /// Claims up to `limit` due tasks for `lease`, or none when the claim fails, which
+    /// it logs.
     async fn claim(&self, limit: u32, lease: Duration) -> Vec<ClaimedTask> {
         let kind = H::Task::KIND;
         let task_kind = kind.as_str();
@@ -265,7 +275,8 @@ impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
         Vec::new()
     }
 
-    /// Runs `task` and writes what came of it, or settles it without running when it can't run.
+    /// Runs `task` and writes what came of it, or settles it without running when it
+    /// can't run.
     async fn settle(self: Arc<Self>, task: ClaimedTask) {
         let ClaimedTask { claim, payload } = task;
         if claim.attempt > self.config.max_attempts.get() {
@@ -274,7 +285,8 @@ impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
                 task_kind,
                 task_id, attempt, "task given up, as it was claimed past its last attempt"
             );
-            self.write(&claim, Write::GiveUp).await;
+            let error = anyhow::anyhow!("claimed past its last attempt");
+            self.write(&claim, Write::GiveUp(&error)).await;
             return;
         }
         // The task's `Deserialize` may panic too.
@@ -328,7 +340,7 @@ impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
                 error = &*error,
                 "task given up after its last attempt"
             );
-            self.write(&claim, Write::GiveUp).await;
+            self.write(&claim, Write::GiveUp(&error)).await;
             return;
         }
 
@@ -338,17 +350,19 @@ impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
         } else {
             warn!(task_kind, task_id, attempt, error = &*error, retry_in = ?delay, "task failed");
         }
-        self.write(&claim, Write::Retry(delay)).await;
+        self.write(&claim, Write::Retry(delay, &error)).await;
     }
 
-    /// Makes `write` to the task of `claim` within the claim's margin, and logs it when it isn't
-    /// made.
-    async fn write(&self, claim: &Claim, write: Write) {
+    /// Makes `write` to the task of `claim` within the claim's margin, and logs it when
+    /// it isn't made.
+    async fn write(&self, claim: &Claim, write: Write<'_>) {
         let store = &self.store;
         let (what, written) = match write {
             Write::Complete => ("complete", in_time(store.complete(claim)).await),
-            Write::Retry(delay) => ("retry", in_time(store.retry(claim, delay)).await),
-            Write::GiveUp => ("give up", in_time(store.give_up(claim)).await),
+            Write::Retry(delay, error) => {
+                ("retry", in_time(store.retry(claim, delay, &**error)).await)
+            }
+            Write::GiveUp(error) => ("give up", in_time(store.give_up(claim, &**error)).await),
         };
         let (task_kind, task_id, attempt) = fields(H::Task::KIND, claim);
         match written {
@@ -378,8 +392,8 @@ impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
         }
     }
 
-    /// Sets the [`TaskMetrics`] from the store's stats every [`STATS_EVERY`] until `cancel`, each
-    /// read within that time.
+    /// Sets the [`TaskMetrics`] from the store's stats every [`STATS_EVERY`] until
+    /// `cancel`, each read within that time.
     async fn record_stats_until(&self, cancel: &CancelToken) {
         loop {
             let next = Instant::now() + STATS_EVERY;
@@ -391,7 +405,8 @@ impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
         }
     }
 
-    /// Sets the [`TaskMetrics`] from the store's stats, unless they aren't read by `by`.
+    /// Sets the [`TaskMetrics`] from the store's stats, unless they aren't read by
+    /// `by`.
     async fn record_stats(&self, by: Instant) {
         let kind = H::Task::KIND;
         let task_kind = kind.as_str();
@@ -449,10 +464,12 @@ fn fields(kind: TaskKind, claim: &Claim) -> (&'static str, i64, u32) {
 }
 
 /// A write to a claimed task.
-enum Write {
+enum Write<'a> {
     Complete,
-    Retry(Duration),
-    GiveUp,
+    /// After the delay, keeping the error.
+    Retry(Duration, &'a anyhow::Error),
+    /// Keeping the error.
+    GiveUp(&'a anyhow::Error),
 }
 
 /// Why a task's run failed.
@@ -464,9 +481,9 @@ enum Failed {
 
 /// The delay before the attempt after `claim`'s, which failed with `error`.
 ///
-/// It is the wait a [`Failure`] in `error` asks for, up to [`ASKED_SPREAD`] of it longer, or the
-/// [`backoff`] when none asks. Where in that range is set by the task and attempt, so tasks asked
-/// to wait together are retried apart.
+/// It is the wait a [`Failure`] in `error` asks for, up to [`ASKED_SPREAD`] of it
+/// longer, or the [`backoff`] when none asks. Where in that range is set by the
+/// task and attempt, so tasks asked to wait together are retried apart.
 fn retry_delay(claim: &Claim, error: &anyhow::Error) -> Duration {
     match asked_wait(error) {
         Some(asked) => asked.saturating_add(asked.mul_f64(ASKED_SPREAD * spread(claim))),
@@ -489,9 +506,10 @@ fn asked_wait(error: &anyhow::Error) -> Option<Duration> {
     asked.filter(|asked| !asked.is_zero())
 }
 
-/// The delay before the attempt after `claim`'s, between half and all of [`FIRST_DELAY`]
-/// doubled for each attempt before, up to [`LONGEST_DELAY`]. Where in that range is set by the
-/// task and attempt, so tasks failing together are retried apart.
+/// The delay before the attempt after `claim`'s, between half and all of
+/// [`FIRST_DELAY`] doubled for each attempt before, up to [`LONGEST_DELAY`]. Where
+/// in that range is set by the task and attempt, so tasks failing together are
+/// retried apart.
 fn backoff(claim: &Claim) -> Duration {
     let doublings = claim.attempt.saturating_sub(1).min(31);
     let full = FIRST_DELAY
@@ -500,7 +518,8 @@ fn backoff(claim: &Claim) -> Duration {
     full.mul_f64(0.5 + 0.5 * spread(claim))
 }
 
-/// A number in `0.0..1.0` that looks random, the same for the same task and attempt.
+/// A number in `0.0..1.0` that looks random, the same for the same task and
+/// attempt.
 fn spread(claim: &Claim) -> f64 {
     // SplitMix64's finalizer.
     let mut x = claim.id.get().cast_unsigned() ^ (u64::from(claim.attempt) << 40);
