@@ -22,7 +22,7 @@
 //!     RefreshToken, RefreshTokenIssuer, RefreshTokenManager, RefreshTokenRotator, Revoked,
 //! };
 //! use uima_auth_postgres_sqlx::{PostgresRefreshTokenStore, migrator};
-//! use uima_client_postgres_sqlx::{PostgresClient, PostgresTransaction, Schema};
+//! use uima_client_postgres_sqlx::{InTransaction, Postgres, Schema};
 //! use uima_core::Failure;
 //! use uima_port_macro::HasPort;
 //! use uima_time::jiff::Timestamp;
@@ -36,14 +36,14 @@
 //! }
 //!
 //! struct Transaction {
-//!     postgres: PostgresTransaction,
+//!     postgres: Postgres<InTransaction>,
 //!     sign_ins: PostgresRefreshTokenStore,
 //! }
 //!
 //! impl Transaction {
 //!     fn issuer(
 //!         &self,
-//!     ) -> RefreshTokenManager<PostgresRefreshTokenStore<&PostgresTransaction>> {
+//!     ) -> RefreshTokenManager<PostgresRefreshTokenStore<&Postgres<InTransaction>>> {
 //!         RefreshTokenManager::new(self.sign_ins.on(&self.postgres), IDLE)
 //!     }
 //! }
@@ -69,7 +69,7 @@
 //!     }
 //! }
 //!
-//! async fn app(postgres: PostgresClient) -> anyhow::Result<App> {
+//! async fn app(postgres: Postgres) -> anyhow::Result<App> {
 //!     let schema = Schema::new("auth_users")?;
 //!     postgres.migrate_in(&schema, migrator()).await?;
 //!     let sign_ins = PostgresRefreshTokenStore::new(postgres, &schema);
@@ -88,7 +88,7 @@ use sqlx::migrate::Migrator;
 use uima_auth::refresh::{
     Family, FamilyUid, Found, NewFamily, RefreshTokenStore, Rotation, Subject, TokenHash, Written,
 };
-use uima_client_postgres_sqlx::{PgContext as _, PostgresClient, PostgresTransaction, Schema};
+use uima_client_postgres_sqlx::{InTransaction, PgContext as _, Postgres, Schema};
 use uima_core::{Failure, FailureKind, PortResult, Uuid};
 use uima_time::jiff::Timestamp;
 
@@ -98,7 +98,7 @@ use uima_time::jiff::Timestamp;
 const PURGE_BATCH: u64 = 10;
 
 /// The migrations that make the `uima_refresh_families` and `uima_refresh_tokens`
-/// tables, to run with [`PostgresClient::migrate_in`].
+/// tables, to run with [`Postgres::migrate_in`].
 ///
 /// Running instances of the release before keep working after a later release's
 /// migrations, but can't start again.
@@ -114,14 +114,14 @@ pub fn migrator() -> &'static Migrator {
 /// A [`RefreshTokenStore`] on the tables that [`migrator`] makes in a schema,
 /// writing on `P`, the pool or, from [`on`](Self::on), a transaction.
 #[derive(Debug, Clone)]
-pub struct PostgresRefreshTokenStore<P = PostgresClient> {
+pub struct PostgresRefreshTokenStore<P = Postgres> {
     postgres: P,
     tables: Arc<Tables>,
 }
 
 impl PostgresRefreshTokenStore {
     /// A store on `postgres`, in `schema`, where [`migrator`] must have run.
-    pub fn new(postgres: PostgresClient, schema: &Schema) -> Self {
+    pub fn new(postgres: Postgres, schema: &Schema) -> Self {
         Self {
             postgres,
             tables: Arc::new(Tables {
@@ -138,8 +138,8 @@ impl PostgresRefreshTokenStore {
     /// sign-ins last before committing.
     pub fn on<'t>(
         &self,
-        tx: &'t PostgresTransaction,
-    ) -> PostgresRefreshTokenStore<&'t PostgresTransaction> {
+        tx: &'t Postgres<InTransaction>,
+    ) -> PostgresRefreshTokenStore<&'t Postgres<InTransaction>> {
         PostgresRefreshTokenStore {
             postgres: tx,
             tables: self.tables.clone(),
@@ -195,7 +195,7 @@ impl RefreshTokenStore for PostgresRefreshTokenStore {
     }
 }
 
-impl RefreshTokenStore for PostgresRefreshTokenStore<&PostgresTransaction> {
+impl RefreshTokenStore for PostgresRefreshTokenStore<&Postgres<InTransaction>> {
     async fn create(&self, family: &NewFamily, token: &TokenHash) -> PortResult<()> {
         query::create(
             &mut *self.postgres.conn().await?,
@@ -563,7 +563,7 @@ mod tests {
         RefreshError, RefreshIdleTtl, RefreshMaxTtl, RefreshToken, RefreshTokenIssuer as _,
         RefreshTokenManager, RefreshTokenRotator as _, contract,
     };
-    use uima_client_postgres_sqlx::PostgresTransaction;
+    use uima_client_postgres_sqlx::InTransaction;
     use uima_client_postgres_sqlx::testing::TestPostgres;
     use uima_core::{HasTransaction as _, Transaction as _};
     use uima_migrations_lock::check_migrations_lock;
@@ -604,10 +604,11 @@ mod tests {
     #[tokio::test]
     async fn it_passes_the_contract_on_a_transaction() {
         let postgres = TestPostgres::start(&app()).await;
-        contract::run_all(async || {
+        // One call at a time, as its one connection takes them.
+        contract::run_one_at_a_time(async || {
             let (postgres, store) = isolated(&postgres).await;
             // Never committed; each case sees its own writes on it.
-            let tx: &'static PostgresTransaction =
+            let tx: &'static Postgres<InTransaction> =
                 Box::leak(Box::new(postgres.begin().await.unwrap()));
             store.on(tx)
         })
@@ -769,7 +770,7 @@ mod tests {
     }
 
     /// A store in the schema `auth` of a database of its own.
-    async fn isolated(postgres: &TestPostgres) -> (PostgresClient, PostgresRefreshTokenStore) {
+    async fn isolated(postgres: &TestPostgres) -> (Postgres, PostgresRefreshTokenStore) {
         let postgres = postgres.isolated().await;
         let schema = Schema::new("auth").unwrap();
         // Beside another migrator's, as two crates share a schema.
@@ -1055,7 +1056,7 @@ mod tests {
     }
 
     /// Waits until `count` statements wait on a lock in `postgres`'s database.
-    async fn waiting(postgres: &PostgresClient, count: i64) {
+    async fn waiting(postgres: &Postgres, count: i64) {
         for _ in 0..1000 {
             let waiting: i64 = sqlx::query_scalar(indoc::indoc! {"
                 SELECT count(*) FROM pg_stat_activity
@@ -1099,7 +1100,7 @@ mod tests {
     }
 
     /// How many sign-ins the store in `postgres`'s `auth` keeps.
-    async fn kept(postgres: &PostgresClient) -> i64 {
+    async fn kept(postgres: &Postgres) -> i64 {
         sqlx::query_scalar("SELECT count(*) FROM auth.uima_refresh_families")
             .fetch_one(postgres.pool())
             .await

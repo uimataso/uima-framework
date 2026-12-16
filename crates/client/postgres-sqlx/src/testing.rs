@@ -15,7 +15,7 @@ use testcontainers::{ContainerAsync, ContainerRequest, GenericImage, ImageExt as
 
 use uima_core::Uuid;
 
-use crate::{PostgresClient, PostgresConfig, PostgresUrl};
+use crate::{Postgres, PostgresConfig, PostgresUrl};
 
 /// The superuser's password, distinct so a test can check it isn't shown.
 pub(crate) const PASSWORD: &str = "pg-test-password";
@@ -72,7 +72,7 @@ impl TestPostgres {
         let name = container_name();
         let container = start_container(image(&name, LIFETIME), &name).await;
         let url = server_url(&container).await;
-        let admin = PostgresClient::connect(&url, &PostgresConfig::default())
+        let admin = Postgres::connect(&url, &PostgresConfig::default())
             .await
             .expect("the postgres database is reachable");
         let admin = admin.pool().clone();
@@ -91,7 +91,7 @@ impl TestPostgres {
     /// # Panics
     ///
     /// If the database can't be created or connected to.
-    pub async fn isolated(&self) -> PostgresClient {
+    pub async fn isolated(&self) -> Postgres {
         self.isolated_with(&PostgresConfig::default()).await
     }
 
@@ -101,7 +101,7 @@ impl TestPostgres {
     /// # Panics
     ///
     /// If the database can't be created or connected to, or `config` is invalid.
-    pub async fn isolated_with(&self, config: &PostgresConfig) -> PostgresClient {
+    pub async fn isolated_with(&self, config: &PostgresConfig) -> Postgres {
         let name = format!("case_{}", self.created.fetch_add(1, Ordering::Relaxed));
         // `name` and `TEMPLATE` are fixed identifiers, never input.
         let create = format!(r#"CREATE DATABASE "{name}" TEMPLATE "{TEMPLATE}""#);
@@ -109,7 +109,7 @@ impl TestPostgres {
             .execute(&self.admin)
             .await
             .expect("the case's database is created from the template");
-        PostgresClient::connect(&self.url.with_database(&name), config)
+        Postgres::connect(&self.url.with_database(&name), config)
             .await
             .expect("the case's database is reachable")
     }
@@ -266,10 +266,9 @@ async fn migrate_template(url: &PostgresUrl, admin: &PgPool, migrator: &Migrator
         .execute(admin)
         .await
         .expect("the template database is created");
-    let template =
-        PostgresClient::connect(&url.with_database(TEMPLATE), &PostgresConfig::default())
-            .await
-            .expect("the template database is reachable");
+    let template = Postgres::connect(&url.with_database(TEMPLATE), &PostgresConfig::default())
+        .await
+        .expect("the template database is reachable");
     template
         .migrate(migrator)
         .await
@@ -292,7 +291,7 @@ mod tests {
     use super::*;
     use crate::LockTimeout;
 
-    async fn names(postgres: &PostgresClient) -> Vec<String> {
+    async fn names(postgres: &Postgres) -> Vec<String> {
         sqlx::query_scalar("SELECT name FROM users ORDER BY id")
             .fetch_all(postgres.pool())
             .await
@@ -390,7 +389,7 @@ mod tests {
         std::mem::forget(container);
         // A session still open, as a killed test's would be, keeps a server that's only asked to
         // stop running.
-        let client = PostgresClient::connect(&url, &PostgresConfig::default())
+        let client = Postgres::connect(&url, &PostgresConfig::default())
             .await
             .unwrap();
         let _session = client.pool().acquire().await.unwrap();

@@ -169,7 +169,7 @@ mod tests {
 
         use super::*;
         use crate::testing::{TestPostgres, test_migrator};
-        use crate::{LockTimeout, PostgresClient, PostgresConfig};
+        use crate::{LockTimeout, Postgres, PostgresConfig};
 
         #[tokio::test]
         async fn errors_take_their_causes_kind_or_the_contracts_error() {
@@ -217,7 +217,7 @@ mod tests {
             NoGroup,
         }
 
-        async fn add_member(postgres: &PostgresClient) -> PortResult<(), MemberError> {
+        async fn add_member(postgres: &Postgres) -> PortResult<(), MemberError> {
             sqlx::query("INSERT INTO members (group_id) VALUES (7)")
                 .execute(postgres.pool())
                 .await
@@ -230,7 +230,7 @@ mod tests {
             Ok(())
         }
 
-        async fn with_members(server: &TestPostgres) -> PostgresClient {
+        async fn with_members(server: &TestPostgres) -> Postgres {
             let postgres = server.isolated().await;
             sqlx::raw_sql(
                 "CREATE TABLE groups (id INT PRIMARY KEY); \

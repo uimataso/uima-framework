@@ -22,7 +22,7 @@
 //!     RefreshToken, RefreshTokenIssuer, RefreshTokenManager, RefreshTokenRotator, Revoked,
 //! };
 //! use uima_auth_sqlite_sqlx::{SqliteRefreshTokenStore, migrator};
-//! use uima_client_sqlite_sqlx::{SqliteClient, SqliteTransaction, TablePrefix};
+//! use uima_client_sqlite_sqlx::{InTransaction, Sqlite, TablePrefix};
 //! use uima_core::Failure;
 //! use uima_port_macro::HasPort;
 //! use uima_time::jiff::Timestamp;
@@ -36,12 +36,12 @@
 //! }
 //!
 //! struct Transaction {
-//!     sqlite: SqliteTransaction,
+//!     sqlite: Sqlite<InTransaction>,
 //!     sign_ins: SqliteRefreshTokenStore,
 //! }
 //!
 //! impl Transaction {
-//!     fn issuer(&self) -> RefreshTokenManager<SqliteRefreshTokenStore<&SqliteTransaction>> {
+//!     fn issuer(&self) -> RefreshTokenManager<SqliteRefreshTokenStore<&Sqlite<InTransaction>>> {
 //!         RefreshTokenManager::new(self.sign_ins.on(&self.sqlite), IDLE)
 //!     }
 //! }
@@ -67,7 +67,7 @@
 //!     }
 //! }
 //!
-//! async fn app(sqlite: SqliteClient) -> anyhow::Result<App> {
+//! async fn app(sqlite: Sqlite) -> anyhow::Result<App> {
 //!     let prefix = TablePrefix::new("auth_users")?;
 //!     sqlite.migrate_in(&prefix, migrator()).await?;
 //!     let sign_ins = SqliteRefreshTokenStore::new(sqlite, &prefix);
@@ -87,7 +87,7 @@ use sqlx::migrate::Migrator;
 use uima_auth::refresh::{
     Family, FamilyUid, Found, NewFamily, RefreshTokenStore, Rotation, Subject, TokenHash, Written,
 };
-use uima_client_sqlite_sqlx::{SqliteClient, SqliteContext as _, SqliteTransaction, TablePrefix};
+use uima_client_sqlite_sqlx::{InTransaction, Sqlite, SqliteContext as _, TablePrefix};
 use uima_core::{Failure, FailureKind, PortResult, Uuid};
 use uima_time::jiff::Timestamp;
 
@@ -99,7 +99,7 @@ mod tests;
 const PURGE_BATCH: u64 = 10;
 
 /// The migrations that make the `uima_refresh_families` and `uima_refresh_tokens`
-/// tables, to run with [`SqliteClient::migrate_in`].
+/// tables, to run with [`Sqlite::migrate_in`].
 ///
 /// Running instances of the release before keep working after a later release's
 /// migrations, but can't start again.
@@ -115,14 +115,14 @@ pub fn migrator() -> &'static Migrator {
 /// A [`RefreshTokenStore`] on the tables that [`migrator`] makes with a prefix,
 /// writing on `P`, the pool or, from [`on`](Self::on), a transaction.
 #[derive(Debug, Clone)]
-pub struct SqliteRefreshTokenStore<P = SqliteClient> {
+pub struct SqliteRefreshTokenStore<P = Sqlite> {
     sqlite: P,
     tables: Arc<Tables>,
 }
 
 impl SqliteRefreshTokenStore {
     /// A store on `sqlite`, with `prefix`, where [`migrator`] must have run.
-    pub fn new(sqlite: SqliteClient, prefix: &TablePrefix) -> Self {
+    pub fn new(sqlite: Sqlite, prefix: &TablePrefix) -> Self {
         Self {
             sqlite,
             tables: Arc::new(Tables {
@@ -139,8 +139,8 @@ impl SqliteRefreshTokenStore {
     /// sign-ins last before committing.
     pub fn on<'t>(
         &self,
-        tx: &'t SqliteTransaction,
-    ) -> SqliteRefreshTokenStore<&'t SqliteTransaction> {
+        tx: &'t Sqlite<InTransaction>,
+    ) -> SqliteRefreshTokenStore<&'t Sqlite<InTransaction>> {
         SqliteRefreshTokenStore {
             sqlite: tx,
             tables: self.tables.clone(),
@@ -199,7 +199,7 @@ macro_rules! store_on {
 }
 
 store_on!(SqliteRefreshTokenStore);
-store_on!(SqliteRefreshTokenStore<&SqliteTransaction>);
+store_on!(SqliteRefreshTokenStore<&Sqlite<InTransaction>>);
 
 /// The tables with their prefix, for a statement to name them by.
 #[derive(Debug)]

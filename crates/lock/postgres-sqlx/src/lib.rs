@@ -4,7 +4,7 @@
 //! # Examples
 //!
 //! ```no_run
-//! # async fn run(postgres: uima_client_postgres_sqlx::PostgresClient) -> anyhow::Result<()> {
+//! # async fn run(postgres: uima_client_postgres_sqlx::Postgres) -> anyhow::Result<()> {
 //! use uima_client_postgres_sqlx::Schema;
 //! use uima_lock_postgres_sqlx::{PostgresLockProvider, migrator};
 //!
@@ -20,12 +20,12 @@ use std::collections::HashSet;
 use std::sync::{Arc, LazyLock};
 
 use sqlx::migrate::Migrator;
-use uima_client_postgres_sqlx::{PgContext as _, PostgresClient, Schema};
+use uima_client_postgres_sqlx::{PgContext as _, Postgres, Schema};
 use uima_core::{PortResult, Uuid};
 use uima_lock::{Extended, Lease, LockKey, LockProvider, TryAcquire, Ttl};
 
 /// The migrations that make the `uima_locks` table, to run with
-/// [`PostgresClient::migrate_in`].
+/// [`Postgres::migrate_in`].
 ///
 /// Running instances of the release before keep working after a later release's
 /// migrations, but can't start again.
@@ -45,14 +45,14 @@ pub fn migrator() -> &'static Migrator {
 /// the table until its key is taken again.
 #[derive(Debug, Clone)]
 pub struct PostgresLockProvider {
-    postgres: PostgresClient,
+    postgres: Postgres,
     /// `uima_locks` in its schema.
     table: Arc<str>,
 }
 
 impl PostgresLockProvider {
     /// A provider on `postgres`, in `schema`, where [`migrator`] must have run.
-    pub fn new(postgres: PostgresClient, schema: &Schema) -> Self {
+    pub fn new(postgres: Postgres, schema: &Schema) -> Self {
         Self {
             postgres,
             table: schema.table("uima_locks").into(),
@@ -212,7 +212,7 @@ mod tests {
         providers_in_two_schemas_keep_their_keys_apart(&postgres).await;
     }
 
-    async fn providers_in_two_schemas_keep_their_keys_apart(postgres: &PostgresClient) {
+    async fn providers_in_two_schemas_keep_their_keys_apart(postgres: &Postgres) {
         let (jobs, mail) = (Schema::new("jobs").unwrap(), Schema::new("mail").unwrap());
         for schema in [&jobs, &mail] {
             postgres.migrate_in(schema, migrator()).await.unwrap();

@@ -42,6 +42,32 @@ pub async fn run_all<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) {
     cases.run(rotate_and_purge_at_once_leave_no_token).await;
 }
 
+/// Runs every case but those calling the store at once, for a store on one
+/// transaction, whose one connection takes one call at a time.
+pub async fn run_one_at_a_time<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) {
+    let mut cases = Cases::new(&isolated);
+    cases.run(create_keeps_a_family_at_generation_0).await;
+    cases.run(create_keeps_a_family_without_a_max).await;
+    cases.run(find_of_an_unknown_token_is_none).await;
+    cases.run(times_far_ahead_are_kept_to_the_microsecond).await;
+    cases
+        .run(rotate_moves_the_family_to_the_next_generation)
+        .await;
+    cases.run(rotate_keeps_each_token_at_its_generation).await;
+    cases.run(rotate_from_another_generation_is_stale).await;
+    cases.run(rotate_of_a_revoked_or_gone_family_is_stale).await;
+    cases.run(add_puts_a_token_beside_the_newest).await;
+    cases.run(add_at_another_generation_is_stale).await;
+    cases.run(add_to_a_revoked_or_gone_family_is_stale).await;
+    cases.run(revoke_deletes_the_family_with_its_tokens).await;
+    cases.run(revoke_subject_deletes_only_its_families).await;
+    cases
+        .run(purge_deletes_each_family_that_ended_with_its_tokens)
+        .await;
+    cases.run(families_are_kept_apart).await;
+    cases.run(subjects_are_kept_as_given).await;
+}
+
 async fn create_keeps_a_family_at_generation_0(
     store: &impl RefreshTokenStore,
 ) -> anyhow::Result<()> {

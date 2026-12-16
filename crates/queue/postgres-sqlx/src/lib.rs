@@ -5,13 +5,13 @@
 //! An app adds tasks in its transaction by implementing [`TaskQueue`] on it:
 //!
 //! ```no_run
-//! use uima_client_postgres_sqlx::{PostgresClient, PostgresTransaction, Schema};
+//! use uima_client_postgres_sqlx::{InTransaction, Postgres, Schema};
 //! use uima_core::PortResult;
 //! use uima_queue::{Task, TaskQueue};
 //! use uima_queue_postgres_sqlx::{PostgresTaskStore, migrator};
 //!
 //! struct Transaction {
-//!     postgres: PostgresTransaction,
+//!     postgres: Postgres<InTransaction>,
 //!     tasks: PostgresTaskStore,
 //! }
 //!
@@ -22,7 +22,7 @@
 //!     }
 //! }
 //!
-//! async fn tasks(postgres: PostgresClient) -> anyhow::Result<PostgresTaskStore> {
+//! async fn tasks(postgres: Postgres) -> anyhow::Result<PostgresTaskStore> {
 //!     let schema = Schema::new("queue")?;
 //!     postgres.migrate_in(&schema, migrator()).await?;
 //!     Ok(PostgresTaskStore::new(postgres, &schema))
@@ -54,7 +54,7 @@ use std::time::Duration;
 use anyhow::Context as _;
 use sqlx::PgExecutor;
 use sqlx::migrate::Migrator;
-use uima_client_postgres_sqlx::{PgContext as _, PostgresClient, Schema};
+use uima_client_postgres_sqlx::{PgContext as _, Postgres, Schema};
 use uima_core::PortResult;
 use uima_queue::{
     Claim, ClaimedTask, Payload, Task, TaskId, TaskKind, TaskQueue, TaskStats, TaskStore, Written,
@@ -62,7 +62,7 @@ use uima_queue::{
 };
 
 /// The migrations that make the `uima_tasks` table, to run with
-/// [`PostgresClient::migrate_in`].
+/// [`Postgres::migrate_in`].
 ///
 /// Running instances of the release before keep working after a later release's
 /// migrations, but can't start again.
@@ -81,14 +81,14 @@ pub fn migrator() -> &'static Migrator {
 /// transaction. For one inside, use [`enqueue_on`](Self::enqueue_on).
 #[derive(Debug, Clone)]
 pub struct PostgresTaskStore {
-    postgres: PostgresClient,
+    postgres: Postgres,
     /// `uima_tasks` in its schema.
     table: Arc<str>,
 }
 
 impl PostgresTaskStore {
     /// A store on `postgres`, in `schema`, where [`migrator`] must have run.
-    pub fn new(postgres: PostgresClient, schema: &Schema) -> Self {
+    pub fn new(postgres: Postgres, schema: &Schema) -> Self {
         Self {
             postgres,
             table: schema.table("uima_tasks").into(),
@@ -379,7 +379,7 @@ mod tests {
     }
 
     /// A store in the schema `queue` of a database of its own.
-    async fn isolated(postgres: &TestPostgres) -> (PostgresClient, PostgresTaskStore) {
+    async fn isolated(postgres: &TestPostgres) -> (Postgres, PostgresTaskStore) {
         let postgres = postgres.isolated().await;
         let schema = Schema::new("queue").unwrap();
         // Beside another migrator's, as two crates share a schema.

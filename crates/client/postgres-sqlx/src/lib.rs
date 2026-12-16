@@ -6,7 +6,7 @@
 //! # async fn run() -> anyhow::Result<()> {
 //! use sqlx::migrate::Migrator;
 //! use uima_config::Env;
-//! use uima_client_postgres_sqlx::{PostgresClient, PostgresConfig, PostgresUrl};
+//! use uima_client_postgres_sqlx::{Postgres, PostgresConfig, PostgresUrl};
 //!
 //! # static MIGRATOR: Migrator = Migrator::DEFAULT;
 //! // static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
@@ -16,7 +16,7 @@
 //! let url = PostgresUrl::from_env(&env, "POSTGRES")?;
 //! let config = PostgresConfig::default().with_env(&env, "POSTGRES")?;
 //!
-//! let postgres = PostgresClient::connect(&url, &config).await?;
+//! let postgres = Postgres::connect(&url, &config).await?;
 //! postgres.migrate(&MIGRATOR).await?;
 //! # Ok(())
 //! # }
@@ -27,22 +27,20 @@
 //! - `testing`: adds the `testing` module, with `TestPostgres` for a database per
 //!   test case.
 
-use std::fmt;
 use std::time::Duration;
 
 use anyhow::Context as _;
 use sqlx::migrate::Migrator;
-use sqlx::pool::PoolConnection;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use tracing::info;
-use uima_core::Failure;
 
 mod config;
 mod error;
 mod max_connections;
 mod postgres_url;
 mod schema;
+mod source;
 #[cfg(feature = "testing")]
 pub mod testing;
 #[cfg(test)]
@@ -55,15 +53,29 @@ pub use error::PgContext;
 pub use max_connections::{InvalidMaxConnections, MaxConnections};
 pub use postgres_url::{PostgresUrl, PostgresUrlErrorKind};
 pub use schema::{Schema, SchemaErrorKind};
-pub use transaction::PostgresTransaction;
+pub use source::{InTransaction, Pool, Source};
 
-/// A pool of connections to one database.
-#[derive(Clone)]
-pub struct PostgresClient {
-    pool: PgPool,
+/// One database, reached through the pool (`Postgres<Pool>`, the default) or
+/// through an open transaction (`Postgres<InTransaction>`, from
+/// [`begin`](uima_core::HasTransaction::begin)).
+///
+/// An app writes each repo once on `Postgres<S>` for any [`Source`], so it runs on
+/// the pool and in a transaction alike.
+#[derive(Debug, Clone)]
+pub struct Postgres<S = Pool> {
+    pub(crate) source: S,
 }
 
-impl PostgresClient {
+impl<S: Source> Postgres<S> {
+    /// A connection from the source, given back when dropped: from the pool, or the
+    /// transaction's own, which fails while taken elsewhere rather than waiting.
+    /// Session state on it follows the rule on [`pool`](Postgres::pool).
+    pub async fn conn(&self) -> Result<S::Conn<'_>, uima_core::Failure> {
+        self.source.conn().await
+    }
+}
+
+impl Postgres {
     /// Connects to the URL's database, giving up after `acquire_timeout`.
     ///
     /// Fails when the database doesn't exist, as the app doesn't create it. Fails with
@@ -104,7 +116,9 @@ impl PostgresClient {
 
         info!(%url, "connected to postgres");
 
-        Ok(Self { pool })
+        Ok(Self {
+            source: Pool { pool },
+        })
     }
 
     /// Runs `migrator` on its own connection, without `lock_timeout`, so instances
@@ -145,22 +159,12 @@ impl PostgresClient {
     }
 
     /// The pool, whose connections carry `lock_timeout` for their whole session.
-    /// Session state stays on a connection for whoever takes it next, so inside a
-    /// transaction change a setting with `SET LOCAL` and take an advisory lock with
-    /// `pg_advisory_xact_lock`.
+    /// Session state stays on a connection for whoever takes it next, so a repo changes
+    /// none, and takes an advisory lock inside a transaction with
+    /// `pg_advisory_xact_lock`. A repo changes no setting inside a transaction either,
+    /// as [`Source::begin`] says.
     pub fn pool(&self) -> &PgPool {
-        &self.pool
-    }
-
-    /// A connection from the pool, back in it when dropped, so a repo runs a statement
-    /// the same way here and on a [`PostgresTransaction`]. Session state on it follows
-    /// the rule on
-    /// [`pool`](Self::pool).
-    pub async fn conn(&self) -> Result<PoolConnection<sqlx::Postgres>, Failure> {
-        self.pool
-            .acquire()
-            .await
-            .pg_context("failed to take a pooled connection")
+        &self.source.pool
     }
 
     /// A pool of one connection for migrating, without `lock_timeout`, whose
@@ -169,7 +173,7 @@ impl PostgresClient {
         let search_path = schema.map(|schema| format!(r#""{schema}""#));
         PgPoolOptions::new()
             .max_connections(1)
-            .acquire_timeout(self.pool.options().get_acquire_timeout())
+            .acquire_timeout(self.pool().options().get_acquire_timeout())
             .after_connect(move |connection, _| {
                 let search_path = search_path.clone();
                 Box::pin(async move {
@@ -179,18 +183,9 @@ impl PostgresClient {
                     Ok(())
                 })
             })
-            .connect_with(self.pool.connect_options().as_ref().clone())
+            .connect_with(self.pool().connect_options().as_ref().clone())
             .await
             .context("failed to connect to postgres for migrating")
-    }
-}
-
-impl fmt::Debug for PostgresClient {
-    /// Shows the database, not the connect options, which hold the password.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("PostgresClient")
-            .field("database", &self.pool.connect_options().get_database())
-            .finish_non_exhaustive()
     }
 }
 

@@ -28,7 +28,7 @@ async fn creates_a_missing_file_and_opens_it_again(sqlite: &TestSqlite) {
     let path = path_in(sqlite, "new.sqlite3");
     check!(!path.as_path().exists());
 
-    let created = SqliteClient::connect(&path, &SqliteConfig::default())
+    let created = Sqlite::connect(&path, &SqliteConfig::default())
         .await
         .unwrap();
     sqlx::raw_sql("CREATE TABLE kept (id INTEGER PRIMARY KEY); INSERT INTO kept VALUES (1)")
@@ -37,7 +37,7 @@ async fn creates_a_missing_file_and_opens_it_again(sqlite: &TestSqlite) {
         .unwrap();
     created.pool().close().await;
 
-    let opened = SqliteClient::connect(&path, &SqliteConfig::default())
+    let opened = Sqlite::connect(&path, &SqliteConfig::default())
         .await
         .unwrap();
     let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM kept")
@@ -50,7 +50,7 @@ async fn creates_a_missing_file_and_opens_it_again(sqlite: &TestSqlite) {
 async fn fails_in_a_directory_that_isnt_there(sqlite: &TestSqlite) {
     let path = path_in(sqlite, "missing/app.sqlite3");
 
-    let error = SqliteClient::connect(&path, &SqliteConfig::default())
+    let error = Sqlite::connect(&path, &SqliteConfig::default())
         .await
         .unwrap_err();
     check!(
@@ -68,7 +68,7 @@ async fn fails_in_a_directory_it_cant_read(sqlite: &TestSqlite) {
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
     let path = path_in(sqlite, "locked/data/app.sqlite3");
 
-    let error = SqliteClient::connect(&path, &SqliteConfig::default()).await;
+    let error = Sqlite::connect(&path, &SqliteConfig::default()).await;
     // Before checking, so the directory can be removed when it fails.
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
 
@@ -86,7 +86,7 @@ async fn fails_on_a_file_that_isnt_a_database(sqlite: &TestSqlite) {
     )
     .unwrap();
 
-    let error = SqliteClient::connect(&path, &SqliteConfig::default())
+    let error = Sqlite::connect(&path, &SqliteConfig::default())
         .await
         .unwrap_err();
     check!(error.to_string() == format!("failed to open {path}"));
@@ -100,7 +100,7 @@ async fn the_pool_takes_its_size_and_acquire_timeout(sqlite: &TestSqlite) {
         acquire_timeout,
         ..SqliteConfig::default()
     };
-    let client = SqliteClient::connect(&path_in(sqlite, "pool.sqlite3"), &config)
+    let client = Sqlite::connect(&path_in(sqlite, "pool.sqlite3"), &config)
         .await
         .unwrap();
 
@@ -260,7 +260,11 @@ async fn debug_shows_the_path() {
     // A pool that never connects, as `Debug` needs none.
     let pool = SqlitePoolOptions::new()
         .connect_lazy_with(SqliteConnectOptions::new().filename(path.as_path()));
-    let client = SqliteClient { pool, path };
+    let client = Sqlite {
+        source: crate::Pool { pool, path },
+    };
 
-    assert!(format!("{client:?}") == r#"SqliteClient { path: "/data/app.sqlite3", .. }"#);
+    assert!(
+        format!("{client:?}") == r#"Sqlite { source: Pool { path: "/data/app.sqlite3", .. } }"#
+    );
 }
