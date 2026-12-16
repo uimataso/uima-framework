@@ -1,5 +1,4 @@
-//! [`Source`], where a [`Postgres`](crate::Postgres) takes its connection, and the
-//! two there are, [`Pool`] and [`InTransaction`].
+//! [`Source`] and the two sources there are, [`Pool`] and [`InTransaction`].
 
 use std::fmt;
 use std::ops::DerefMut;
@@ -20,36 +19,6 @@ pub(crate) const BEGIN: &str = "BEGIN ISOLATION LEVEL READ COMMITTED";
 
 /// Where a [`Postgres`](crate::Postgres) takes its connection, the [`Pool`] or the
 /// one connection of an open transaction ([`InTransaction`]).
-///
-/// An app writes each repo once, over any source:
-///
-/// ```
-/// use uima_client_postgres_sqlx::{PgContext as _, Postgres, Source};
-/// use uima_core::Failure;
-///
-/// trait PullRepo {
-///     async fn save(&self, id: i64) -> Result<(), Failure>;
-/// }
-///
-/// impl<S: Source> PullRepo for Postgres<S> {
-///     async fn save(&self, id: i64) -> Result<(), Failure> {
-///         let mut conn = self.conn().await?;
-///         // BEGIN on the pool, SAVEPOINT in a transaction
-///         let mut tx = S::begin(&mut conn).await?;
-///         sqlx::query("INSERT INTO pulls (id) VALUES ($1)")
-///             .bind(id)
-///             .execute(&mut *tx)
-///             .await
-///             .pg_context("failed to save the pull")?;
-///         sqlx::query("INSERT INTO pull_items (pull_id) VALUES ($1)")
-///             .bind(id)
-///             .execute(&mut *tx)
-///             .await
-///             .pg_context("failed to save the pull's items")?;
-///         tx.commit().await.pg_context("failed to commit the pull")
-///     }
-/// }
-/// ```
 ///
 /// It is sealed, so [`Pool`] and [`InTransaction`] are the only sources.
 pub trait Source: fmt::Debug + Send + Sync + sealed::Sealed {
@@ -118,9 +87,11 @@ pub struct InTransaction {
 impl Source for InTransaction {
     type Conn<'a> = MappedMutexGuard<'a, PgConnection>;
 
-    /// Fails, rather than waiting, while a connection taken before is still held, as
-    /// one taken while calling another port of the same transaction would wait for
-    /// itself.
+    /// Takes the transaction's connection.
+    ///
+    /// Fails as [`Other`](FailureKind::Other), rather than waiting, while a connection
+    /// taken before is still held, as one taken while calling another port of the same
+    /// transaction would wait for itself.
     async fn conn(&self) -> Result<Self::Conn<'_>, Failure> {
         let guard = self.tx.try_lock().map_err(|_| {
             Failure::new(

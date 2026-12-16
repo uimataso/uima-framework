@@ -55,12 +55,39 @@ pub use postgres_url::{PostgresUrl, PostgresUrlErrorKind};
 pub use schema::{Schema, SchemaErrorKind};
 pub use source::{InTransaction, Pool, Source};
 
-/// One database, reached through the pool (`Postgres<Pool>`, the default) or
-/// through an open transaction (`Postgres<InTransaction>`, from
-/// [`begin`](uima_core::HasTransaction::begin)).
+/// One database, reached through its pool or through an open transaction.
 ///
-/// An app writes each repo once on `Postgres<S>` for any [`Source`], so it runs on
-/// the pool and in a transaction alike.
+/// `Postgres` is `Postgres<Pool>`, and [`begin`](uima_core::HasTransaction::begin)
+/// gives a `Postgres<InTransaction>`. An app writes each repo once over any
+/// [`Source`], so it runs on both:
+///
+/// ```
+/// use uima_client_postgres_sqlx::{PgContext as _, Postgres, Source};
+/// use uima_core::Failure;
+///
+/// trait PullRepo {
+///     async fn save(&self, id: i64) -> Result<(), Failure>;
+/// }
+///
+/// impl<S: Source> PullRepo for Postgres<S> {
+///     async fn save(&self, id: i64) -> Result<(), Failure> {
+///         let mut conn = self.conn().await?;
+///         // BEGIN on the pool, SAVEPOINT in a transaction
+///         let mut tx = S::begin(&mut conn).await?;
+///         sqlx::query("INSERT INTO pulls (id) VALUES ($1)")
+///             .bind(id)
+///             .execute(&mut *tx)
+///             .await
+///             .pg_context("failed to save the pull")?;
+///         sqlx::query("INSERT INTO pull_items (pull_id) VALUES ($1)")
+///             .bind(id)
+///             .execute(&mut *tx)
+///             .await
+///             .pg_context("failed to save the pull's items")?;
+///         tx.commit().await.pg_context("failed to commit the pull")
+///     }
+/// }
+/// ```
 #[derive(Debug, Clone)]
 pub struct Postgres<S = Pool> {
     pub(crate) source: S,
