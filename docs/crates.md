@@ -1,7 +1,8 @@
 # Crates
 
 How the crates in this repo are laid out and named. For how to write each crate's `Cargo.toml`
-and code, see the [style guide](style-guide/README.md).
+and code, see the [style guide](style-guide/README.md). Rules here are written as the style guide's
+[Rules](style-guide/README.md#rules) says.
 
 ## Roles
 
