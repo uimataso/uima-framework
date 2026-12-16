@@ -22,6 +22,36 @@
 //! # }
 //! ```
 //!
+//! A repo, written once for the pool and a transaction:
+//!
+//! ```
+//! use uima_client_sqlite_sqlx::{Source, Sqlite, SqliteContext as _};
+//! use uima_core::Failure;
+//!
+//! trait PullRepo {
+//!     async fn save(&self, id: i64) -> Result<(), Failure>;
+//! }
+//!
+//! impl<S: Source> PullRepo for Sqlite<S> {
+//!     async fn save(&self, id: i64) -> Result<(), Failure> {
+//!         let mut conn = self.conn().await?;
+//!         // BEGIN IMMEDIATE on the pool, SAVEPOINT in a transaction
+//!         let mut tx = S::begin(&mut conn).await?;
+//!         sqlx::query("INSERT INTO pulls (id) VALUES ($1)")
+//!             .bind(id)
+//!             .execute(&mut *tx)
+//!             .await
+//!             .sqlite_context("failed to save the pull")?;
+//!         sqlx::query("INSERT INTO pull_items (pull_id) VALUES ($1)")
+//!             .bind(id)
+//!             .execute(&mut *tx)
+//!             .await
+//!             .sqlite_context("failed to save the pull's items")?;
+//!         tx.commit().await.sqlite_context("failed to commit the pull")
+//!     }
+//! }
+//! ```
+//!
 //! # The database file
 //!
 //! - One process opens it, so a service on it runs one instance.
@@ -65,36 +95,7 @@ pub const PREFIX_PLACEHOLDER: &str = "{prefix}";
 /// One database file, reached through its pool or through an open transaction.
 ///
 /// `Sqlite` is `Sqlite<Pool>`, and [`begin`](uima_core::HasTransaction::begin)
-/// gives a `Sqlite<InTransaction>`. An app writes each repo once over any
-/// [`Source`], so it runs on both:
-///
-/// ```
-/// use uima_client_sqlite_sqlx::{Source, Sqlite, SqliteContext as _};
-/// use uima_core::Failure;
-///
-/// trait PullRepo {
-///     async fn save(&self, id: i64) -> Result<(), Failure>;
-/// }
-///
-/// impl<S: Source> PullRepo for Sqlite<S> {
-///     async fn save(&self, id: i64) -> Result<(), Failure> {
-///         let mut conn = self.conn().await?;
-///         // BEGIN IMMEDIATE on the pool, SAVEPOINT in a transaction
-///         let mut tx = S::begin(&mut conn).await?;
-///         sqlx::query("INSERT INTO pulls (id) VALUES ($1)")
-///             .bind(id)
-///             .execute(&mut *tx)
-///             .await
-///             .sqlite_context("failed to save the pull")?;
-///         sqlx::query("INSERT INTO pull_items (pull_id) VALUES ($1)")
-///             .bind(id)
-///             .execute(&mut *tx)
-///             .await
-///             .sqlite_context("failed to save the pull's items")?;
-///         tx.commit().await.sqlite_context("failed to commit the pull")
-///     }
-/// }
-/// ```
+/// gives a `Sqlite<InTransaction>`.
 #[derive(Debug, Clone)]
 pub struct Sqlite<S = Pool> {
     pub(crate) source: S,
