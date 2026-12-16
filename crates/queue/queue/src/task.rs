@@ -10,12 +10,64 @@ use uima_core::{Failure, FailureKind, PortResult};
 
 /// The port use cases add tasks through.
 ///
-/// An app implements it on its transaction, so a task is added only if the rest of
-/// the transaction is kept.
+/// An app serves it through [`TaskQueueOn`] on its context and its transaction, so
+/// a task added in a transaction is kept only if the rest of it is.
 #[uima_port_macro::has_port]
 pub trait TaskQueue: Send + Sync {
     /// Adds `task`, due at once.
     fn enqueue<T: Task>(&self, task: &T) -> impl Future<Output = PortResult<()>> + Send;
+}
+
+/// Serves [`TaskQueue`] through a queue it lends per call, which borrows its
+/// connection from `self`.
+///
+/// A store's crate gives the queue, and an app implements this on its context and
+/// its transaction, so a task added in the transaction goes on its connection:
+///
+/// ```
+/// use uima_core::PortResult;
+/// use uima_queue::{Task, TaskQueue, TaskQueueOn};
+///
+/// // A store crate's queue, on a borrowed connection.
+/// struct Queue<'a> {
+///     conn: &'a Conn,
+/// }
+///
+/// impl TaskQueue for Queue<'_> {
+///     async fn enqueue<T: Task>(&self, task: &T) -> PortResult<()> {
+///         # let _ = (self.conn, task);
+///         Ok(())
+///     }
+/// }
+///
+/// // The app's transaction.
+/// struct Transaction {
+///     conn: Conn,
+/// }
+///
+/// impl TaskQueueOn for Transaction {
+///     type Queue<'a> = Queue<'a>;
+///
+///     fn queue_on(&self) -> Queue<'_> {
+///         Queue { conn: &self.conn }
+///     }
+/// }
+/// # struct Conn;
+/// ```
+pub trait TaskQueueOn: Send + Sync {
+    /// The queue lent, which borrows from `self`.
+    type Queue<'a>: TaskQueue
+    where
+        Self: 'a;
+
+    /// Lends the queue.
+    fn queue_on(&self) -> Self::Queue<'_>;
+}
+
+impl<U: TaskQueueOn> TaskQueue for U {
+    async fn enqueue<T: Task>(&self, task: &T) -> PortResult<()> {
+        self.queue_on().enqueue(task).await
+    }
 }
 
 /// What a service does in the background, kept in the queue as JSON.

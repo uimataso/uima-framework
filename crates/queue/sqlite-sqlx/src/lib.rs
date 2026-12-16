@@ -2,30 +2,38 @@
 //!
 //! # Examples
 //!
-//! An app adds tasks in its transaction by implementing [`TaskQueue`] on it:
+//! The app keeps [`SqliteTasks`] beside its client, and lends a queue on the
+//! client's connection, so with `Db<InTransaction>` as its transaction a task added
+//! in it is kept only if it commits. A worker runs the tasks with a
+//! [`SqliteTaskStore`] of its own.
 //!
 //! ```no_run
-//! use uima_client_sqlite_sqlx::{InTransaction, Sqlite, TablePrefix};
-//! use uima_core::PortResult;
-//! use uima_queue::{Task, TaskQueue};
-//! use uima_queue_sqlite_sqlx::{SqliteTaskStore, migrator};
+//! use uima_client_sqlite_sqlx::{Pool, Source, Sqlite, TablePrefix};
+//! use uima_queue::TaskQueueOn;
+//! use uima_queue_sqlite_sqlx::{SqliteTaskQueue, SqliteTaskStore, SqliteTasks, migrator};
 //!
-//! struct Transaction {
-//!     sqlite: Sqlite<InTransaction>,
-//!     tasks: SqliteTaskStore,
+//! struct Db<S = Pool> {
+//!     sqlite: Sqlite<S>,
+//!     tasks: SqliteTasks,
 //! }
 //!
-//! impl TaskQueue for Transaction {
-//!     async fn enqueue<T: Task>(&self, task: &T) -> PortResult<()> {
-//!         let mut conn = self.sqlite.conn().await?;
-//!         self.tasks.enqueue_on(&mut *conn, task).await
+//! impl<S: Source> TaskQueueOn for Db<S> {
+//!     type Queue<'a>
+//!         = SqliteTaskQueue<'a, S>
+//!     where
+//!         Self: 'a;
+//!
+//!     fn queue_on(&self) -> SqliteTaskQueue<'_, S> {
+//!         self.tasks.on(&self.sqlite)
 //!     }
 //! }
 //!
-//! async fn tasks(sqlite: Sqlite) -> anyhow::Result<SqliteTaskStore> {
+//! async fn db(sqlite: Sqlite) -> anyhow::Result<(Db, SqliteTaskStore)> {
 //!     let prefix = TablePrefix::new("queue")?;
 //!     sqlite.migrate_in(&prefix, migrator()).await?;
-//!     Ok(SqliteTaskStore::new(sqlite, &prefix))
+//!     let tasks = SqliteTasks::new(&prefix);
+//!     let store = tasks.store(sqlite.clone());
+//!     Ok((Db { sqlite, tasks }, store))
 //! }
 //! ```
 //!
@@ -51,11 +59,11 @@ use std::time::Duration;
 use anyhow::Context as _;
 use sqlx::SqliteExecutor;
 use sqlx::migrate::Migrator;
-use uima_client_sqlite_sqlx::{Sqlite, SqliteContext as _, TablePrefix};
+use uima_client_sqlite_sqlx::{Pool, Source, Sqlite, SqliteContext as _, TablePrefix};
 use uima_core::PortResult;
 use uima_queue::{
-    Claim, ClaimedTask, Payload, Task, TaskId, TaskKind, TaskQueue, TaskStats, TaskStore, Written,
-    error_text,
+    Claim, ClaimedTask, Payload, Task, TaskId, TaskKind, TaskQueue, TaskQueueOn, TaskStats,
+    TaskStore, Written, error_text,
 };
 
 /// The migrations that make the `uima_tasks` table, to run with
@@ -72,39 +80,74 @@ pub fn migrator() -> &'static Migrator {
     &MIGRATOR
 }
 
-/// A [`TaskStore`] on the `uima_tasks` table of a prefix, which [`migrator`] makes.
+/// The `uima_tasks` table of a prefix, which [`migrator`] makes, holding no
+/// connection.
 ///
-/// As a [`TaskQueue`] it adds a task on a connection of its own, outside any
-/// transaction. For one inside, use [`enqueue_on`](Self::enqueue_on).
+/// An app keeps it beside its client and lends a [`SqliteTaskQueue`] with
+/// [`on`](Self::on), so its transaction lends one on its own connection.
 #[derive(Debug, Clone)]
-pub struct SqliteTaskStore {
-    sqlite: Sqlite,
+pub struct SqliteTasks {
     /// `uima_tasks` with its prefix.
     table: Arc<str>,
 }
 
-impl SqliteTaskStore {
-    /// A store on `sqlite`, with `prefix`, where [`migrator`] must have run.
-    pub fn new(sqlite: Sqlite, prefix: &TablePrefix) -> Self {
+impl SqliteTasks {
+    /// The table with `prefix`, where [`migrator`] must have run.
+    pub fn new(prefix: &TablePrefix) -> Self {
         Self {
-            sqlite,
             table: prefix.table("uima_tasks").into(),
         }
     }
 
-    /// Adds `task` on `e`, such as a transaction's connection.
-    pub async fn enqueue_on<'c, T: Task>(
-        &self,
-        e: impl SqliteExecutor<'c>,
-        task: &T,
-    ) -> PortResult<()> {
-        query::insert(e, &self.table, T::KIND, &Payload::of(task)?).await
+    /// A queue that adds tasks on `sqlite`'s connection, in its transaction when it is
+    /// one.
+    pub fn on<'a, S: Source>(&'a self, sqlite: &'a Sqlite<S>) -> SqliteTaskQueue<'a, S> {
+        SqliteTaskQueue {
+            sqlite,
+            table: &self.table,
+        }
+    }
+
+    /// The store a worker runs tasks with, on `sqlite`'s pool.
+    ///
+    /// It is for a worker and tests. A use case's context lends a queue with
+    /// [`on`](Self::on) instead, so its transaction lends one on its own connection.
+    pub fn store(&self, sqlite: Sqlite) -> SqliteTaskStore {
+        SqliteTaskStore {
+            sqlite,
+            tasks: self.clone(),
+        }
     }
 }
 
-impl TaskQueue for SqliteTaskStore {
+/// A [`TaskQueue`] on a [`Sqlite`]'s connection, lent by [`SqliteTasks::on`].
+#[derive(Debug)]
+pub struct SqliteTaskQueue<'a, S: Source> {
+    sqlite: &'a Sqlite<S>,
+    table: &'a str,
+}
+
+impl<S: Source> TaskQueue for SqliteTaskQueue<'_, S> {
     async fn enqueue<T: Task>(&self, task: &T) -> PortResult<()> {
-        self.enqueue_on(self.sqlite.pool(), task).await
+        let payload = Payload::of(task)?;
+        let mut conn = self.sqlite.conn().await?;
+        query::insert(&mut *conn, self.table, T::KIND, &payload).await
+    }
+}
+
+/// A [`TaskStore`] on a [`SqliteTasks`] table, on the pool, from
+/// [`SqliteTasks::store`].
+#[derive(Debug, Clone)]
+pub struct SqliteTaskStore {
+    sqlite: Sqlite,
+    tasks: SqliteTasks,
+}
+
+impl TaskQueueOn for SqliteTaskStore {
+    type Queue<'a> = SqliteTaskQueue<'a, Pool>;
+
+    fn queue_on(&self) -> SqliteTaskQueue<'_, Pool> {
+        self.tasks.on(&self.sqlite)
     }
 }
 
@@ -115,11 +158,11 @@ impl TaskStore for SqliteTaskStore {
         limit: u32,
         lease: Duration,
     ) -> PortResult<Vec<ClaimedTask>> {
-        query::claim(self.sqlite.pool(), &self.table, kind, limit, lease).await
+        query::claim(self.sqlite.pool(), &self.tasks.table, kind, limit, lease).await
     }
 
     async fn complete(&self, claim: &Claim) -> PortResult<Written> {
-        query::delete(self.sqlite.pool(), &self.table, claim).await
+        query::delete(self.sqlite.pool(), &self.tasks.table, claim).await
     }
 
     async fn retry(
@@ -129,7 +172,7 @@ impl TaskStore for SqliteTaskStore {
         error: &(dyn Error + Send + Sync),
     ) -> PortResult<Written> {
         let error = error_text(error);
-        query::set_due(self.sqlite.pool(), &self.table, claim, delay, &error).await
+        query::set_due(self.sqlite.pool(), &self.tasks.table, claim, delay, &error).await
     }
 
     async fn give_up(
@@ -138,11 +181,11 @@ impl TaskStore for SqliteTaskStore {
         error: &(dyn Error + Send + Sync),
     ) -> PortResult<Written> {
         let error = error_text(error);
-        query::set_given_up(self.sqlite.pool(), &self.table, claim, &error).await
+        query::set_given_up(self.sqlite.pool(), &self.tasks.table, claim, &error).await
     }
 
     async fn stats(&self, kind: TaskKind) -> PortResult<TaskStats> {
-        query::stats(self.sqlite.pool(), &self.table, kind).await
+        query::stats(self.sqlite.pool(), &self.tasks.table, kind).await
     }
 }
 
@@ -327,6 +370,50 @@ mod query {
     }
 }
 
+/// A queue can't be used once its transaction ends:
+///
+/// ```compile_fail
+/// # use uima_client_sqlite_sqlx::Sqlite;
+/// # use uima_core::{HasTransaction as _, Transaction as _};
+/// # use uima_queue::TaskQueue as _;
+/// # use uima_queue_sqlite_sqlx::SqliteTasks;
+/// # #[derive(serde::Serialize, serde::Deserialize)]
+/// # struct Ping;
+/// # impl uima_queue::Task for Ping {
+/// #     const KIND: uima_queue::TaskKind = uima_queue::TaskKind::from_static("ping");
+/// # }
+/// async fn add(sqlite: &Sqlite, tasks: &SqliteTasks) -> anyhow::Result<()> {
+///     let tx = sqlite.begin().await?;
+///     let queue = tasks.on(&tx);
+///     tx.commit().await?;
+///     queue.enqueue(&Ping).await?;
+///     Ok(())
+/// }
+/// ```
+///
+/// A transaction lends no queue on the pool:
+///
+/// ```compile_fail
+/// # use uima_client_sqlite_sqlx::{InTransaction, Sqlite};
+/// # use uima_queue::TaskQueueOn;
+/// # use uima_queue_sqlite_sqlx::{SqliteTaskQueue, SqliteTasks};
+/// struct Tx {
+///     sqlite: Sqlite<InTransaction>,
+///     pool: Sqlite,
+///     tasks: SqliteTasks,
+/// }
+///
+/// impl TaskQueueOn for Tx {
+///     type Queue<'a> = SqliteTaskQueue<'a, InTransaction>;
+///
+///     fn queue_on(&self) -> SqliteTaskQueue<'_, InTransaction> {
+///         self.tasks.on(&self.pool)
+///     }
+/// }
+/// ```
+#[cfg(doctest)]
+struct MisusesDontCompile;
+
 #[cfg(test)]
 mod tests {
     use serde::{Deserialize, Serialize};
@@ -383,7 +470,7 @@ mod tests {
         // Beside another migrator's, as two crates share a prefix.
         sqlite.migrate_in(&prefix, &app()).await.unwrap();
         sqlite.migrate_in(&prefix, migrator()).await.unwrap();
-        let store = SqliteTaskStore::new(sqlite.clone(), &prefix);
+        let store = SqliteTasks::new(&prefix).store(sqlite.clone());
         (sqlite, store)
     }
 
@@ -422,9 +509,7 @@ mod tests {
 
         for (key, commit) in [("rolled back", false), ("committed", true)] {
             let tx = sqlite.begin().await.unwrap();
-            let mut conn = tx.conn().await.unwrap();
-            store.enqueue_on(&mut *conn, &file(key)).await.unwrap();
-            drop(conn);
+            store.tasks.on(&tx).enqueue(&file(key)).await.unwrap();
             // Read outside, beside the transaction that holds the write lock.
             check!(stats(&store).await.pending == 0, "before the end");
             if commit {
@@ -503,7 +588,7 @@ mod tests {
         for name in ["media", "mail"] {
             let prefix = TablePrefix::new(name).unwrap();
             sqlite.migrate_in(&prefix, migrator()).await.unwrap();
-            let store = SqliteTaskStore::new(sqlite.clone(), &prefix);
+            let store = SqliteTasks::new(&prefix).store(sqlite.clone());
             store.enqueue(&file(name)).await.unwrap();
             // A trigger adds to its own table too.
             sqlx::raw_sql(sqlx::AssertSqlSafe(format!(

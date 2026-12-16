@@ -98,17 +98,29 @@ Light crates keep an app that needs no database or OpenAPI from building them.
 ## Tables
 
 A crate that keeps tables in Postgres puts them in a schema the app gives it, so two stores of one
-crate, such as refresh tokens for users and for admins, each have tables of their own. Its store
-takes a `Schema`, and the app runs its migrator there with `Postgres::migrate_in`.
+crate, such as refresh tokens for users and for admins, each have tables of their own. The app
+gives the crate a `Schema` when it builds its store, and runs its migrator there with
+`Postgres::migrate_in`.
 
 The migrator records what it ran in `_uima_<port>_migrations`, such as `_uima_lock_migrations`, so
 two crates can share a schema. Migrations use only Postgres' built-in types, and are locked as
 [a service's are](project-setup.md#tests).
 
-In SQLite, which has no schemas, a store takes a `TablePrefix` instead, and the app runs its
+In SQLite, which has no schemas, the app gives a `TablePrefix` instead, and runs its
 migrator with `Sqlite::migrate_in`. Its migrations write `{prefix}` in front of every table
 and index name, which the client replaces, so the tables all stay in one file, where the app's
 transaction can write them together with its own.
+
+## Transactions
+
+A port whose writes go with the app's database transaction, such as a queue's tasks, gets a second
+trait in its crate, named for the port with `On` (`TaskQueueOn`), which lends the port on a
+connection it borrows, with a blanket impl of the port for every type that has it. Its impl crate
+gives a type that holds the settings and no connection, whose `on(&client)` lends the port on the
+client's connection. The app keeps the settings beside its client in a type generic over where the
+client's connection comes from, and implements the `On` trait once for it, so its context and its
+transaction both serve the port. The forwarding to each of the port's methods is the framework's,
+so a method added to the port changes nothing in the app.
 
 ## Test helpers
 
