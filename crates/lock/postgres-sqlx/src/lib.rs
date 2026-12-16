@@ -179,8 +179,9 @@ mod query {
 mod tests {
     use std::time::Duration;
 
-    use uima_client_postgres_sqlx::testing::{TestPostgres, check_migrations_lock};
+    use uima_client_postgres_sqlx::testing::TestPostgres;
     use uima_lock::contract;
+    use uima_migrations_lock::check_migrations_lock;
     use uima_testing::{assert, check};
 
     use super::*;

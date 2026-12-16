@@ -24,8 +24,7 @@
 //!
 //! # Features
 //!
-//! - `testing`: adds the `testing` module, with `TestPostgres` for a database per test case
-//!   and `check_migrations_lock` for keeping migrations safe to run.
+//! - `testing`: adds the `testing` module, with `TestPostgres` for a database per test case.
 
 use std::fmt;
 use std::time::Duration;

@@ -1,0 +1,23 @@
+[package]
+name = "uima-migrations-lock"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[package.metadata.uima]
+role = "helper"
+
+[dependencies]
+# workspace dependencies
+sqlx = { workspace = true, features = ["migrate", "runtime-tokio"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
+uima-testing = { workspace = true }
+
+# crate-local dependencies
+tempfile = "3"
+
+[lints]
+workspace = true

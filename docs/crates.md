@@ -110,7 +110,9 @@ two crates can share a schema. Migrations use only Postgres' built-in types, and
 `uima-testing` holds test helpers any crate can use, and depends on no other `uima-*` crate:
 crates use it as a dev-dependency, so a dependency back on one of them would build that crate
 twice with two incompatible copies of its types. Helpers tied to one crate go behind that crate's
-`testing` feature instead.
+`testing` feature instead. A helper tied to no crate but with a heavy dependency gets a crate of
+its own, as `uima-migrations-lock` does for sqlx, so that a crate using `uima-testing` doesn't
+build that dependency too.
 
 ## Depending on the framework
 

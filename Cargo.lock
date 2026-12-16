@@ -3991,6 +3991,7 @@ dependencies = [
  "uima-auth",
  "uima-client-postgres-sqlx",
  "uima-core",
+ "uima-migrations-lock",
  "uima-port-macro",
  "uima-testing",
  "uima-time",
@@ -4032,7 +4033,6 @@ dependencies = [
  "anyhow",
  "proptest",
  "sqlx",
- "tempfile",
  "testcontainers",
  "tokio",
  "tracing",
@@ -4166,6 +4166,7 @@ dependencies = [
  "uima-client-postgres-sqlx",
  "uima-core",
  "uima-lock",
+ "uima-migrations-lock",
  "uima-testing",
 ]
 
@@ -4229,6 +4230,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "uima-migrations-lock"
+version = "0.0.0"
+dependencies = [
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "uima-testing",
+]
+
+[[package]]
 name = "uima-port-macro"
 version = "0.0.0"
 dependencies = [
@@ -4266,6 +4277,7 @@ dependencies = [
  "tokio",
  "uima-client-postgres-sqlx",
  "uima-core",
+ "uima-migrations-lock",
  "uima-queue",
  "uima-testing",
 ]

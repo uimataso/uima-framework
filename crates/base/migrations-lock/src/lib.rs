@@ -1,3 +1,18 @@
+//! Keeps a project's migrations safe to run, with a `migrations.lock` committed beside them.
+//!
+//! # Examples
+//!
+//! ```no_run
+//! use uima_migrations_lock::check_migrations_lock;
+//!
+//! # /*
+//! #[tokio::test]
+//! # */
+//! async fn migrations_are_locked() {
+//!     check_migrations_lock(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations")).await;
+//! }
+//! ```
+
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::{env, fs, io};
@@ -23,17 +38,6 @@ const UPDATE: &str = "UPDATE_MIGRATIONS_LOCK";
 ///
 /// Run the test with `UPDATE_MIGRATIONS_LOCK=1` to lock the new migrations, which leaves the lines
 /// already there alone. Down migrations aren't checked.
-///
-/// ```no_run
-/// use uima_client_postgres_sqlx::testing::check_migrations_lock;
-///
-/// # /*
-/// #[tokio::test]
-/// # */
-/// async fn migrations_are_locked() {
-///     check_migrations_lock(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations")).await;
-/// }
-/// ```
 ///
 /// # Panics
 ///
@@ -360,9 +364,9 @@ mod tests {
         );
         check!(
             problem.ends_with(
-                "UPDATE_MIGRATIONS_LOCK=1 cargo test -p uima-client-postgres-sqlx --all-features \
+                "UPDATE_MIGRATIONS_LOCK=1 cargo test -p uima-migrations-lock --all-features \
                  -- --exact \
-                 testing::migrations_lock::tests::a_new_migration_fails_until_locked_at_the_end"
+                 tests::a_new_migration_fails_until_locked_at_the_end"
             ),
             "{problem}"
         );
