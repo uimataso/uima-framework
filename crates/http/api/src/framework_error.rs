@@ -53,8 +53,7 @@ pub enum FrameworkError {
     /// A page's limit is 0.
     #[api(status = 400)]
     InvalidLimit,
-    /// A request names or asks for more items than the route takes, such as a page
-    /// limit above the max.
+    /// A request names more items than the route takes, such as the ids of a batch.
     #[api(status = 400)]
     TooManyItems { limit: usize, actual: usize },
     /// The service couldn't answer in time, such as waiting for a database connection.
@@ -105,8 +104,7 @@ impl From<anyhow::Error> for FrameworkError {
     }
 }
 
-/// `invalid-limit` for a limit of 0, and `too-many-items` for one above the rule's
-/// max.
+/// `invalid-limit` for a limit of 0, the one page a rule refuses.
 ///
 /// `?` converts only once, so an app error that wraps [`FrameworkError`] converts
 /// the refusal through it:
@@ -140,10 +138,6 @@ impl From<InvalidPage> for FrameworkError {
     fn from(e: InvalidPage) -> Self {
         match e {
             InvalidPage::ZeroLimit => Self::InvalidLimit,
-            InvalidPage::AboveMax { received, max } => Self::TooManyItems {
-                limit: usize::try_from(max).expect("a u32 fits in a usize"),
-                actual: usize::try_from(received).expect("a u32 fits in a usize"),
-            },
         }
     }
 }
@@ -159,13 +153,11 @@ mod tests {
     use crate::ErrorResponse;
 
     #[test]
-    fn a_zero_limit_is_an_invalid_limit_and_one_above_the_max_too_many_items() {
+    fn a_zero_limit_is_an_invalid_limit() {
         const RULE: PageRule = PageRule::new(20, 100);
         let zero = RULE.offset_query(Some(0), None).unwrap_err();
-        let above = RULE.offset_query(Some(250), None).unwrap_err();
 
         check!(let FrameworkError::InvalidLimit = zero.into());
-        check!(let FrameworkError::TooManyItems { limit: 100, actual: 250 } = above.into());
     }
 
     #[test]
