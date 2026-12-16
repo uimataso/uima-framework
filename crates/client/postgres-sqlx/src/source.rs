@@ -37,7 +37,11 @@ impl<S: Source> Conn<'_, S> {
     /// either way. A repo begins with this, not with sqlx's `begin`, whose plain
     /// `BEGIN` takes the database's default isolation.
     ///
-    /// Its locks last until the outermost transaction ends.
+    /// Its locks last until the outermost transaction ends, and so does the
+    /// subtransaction of each one in a transaction that writes, even once released.
+    /// Past 64 of them Postgres no longer caches them for the transaction, and every
+    /// session's reads then look them up in `pg_subtrans`, so a use case writing many
+    /// rows in one transaction writes them in one repo call rather than one per row.
     pub async fn begin(&mut self) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, Failure> {
         S::begin(&mut self.inner).await
     }
