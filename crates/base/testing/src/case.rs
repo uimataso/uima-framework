@@ -12,7 +12,8 @@ use std::task::Poll;
 /// case fails when it or `isolated` panics, or it returns an error; the next case
 /// runs all the same. When `Cases` is dropped after any failed, it panics listing
 /// each failed case with its name, the line that ran it, and the panic message or
-/// the error.
+/// the error. Dropped while another panic unwinds, it prints that list to stderr
+/// instead, so the other panic is the one shown.
 ///
 /// ```
 /// use uima_testing::{Cases, check};
@@ -71,7 +72,7 @@ impl<'a, I> Cases<'a, I> {
 
 impl<I> Drop for Cases<'_, I> {
     fn drop(&mut self) {
-        if self.failures.is_empty() || std::thread::panicking() {
+        if self.failures.is_empty() {
             return;
         }
         let list: String = self
@@ -79,11 +80,23 @@ impl<I> Drop for Cases<'_, I> {
             .iter()
             .map(|failure| format!("\n- {failure}"))
             .collect();
-        panic!(
+        let message = format!(
             "{} of {} cases failed:{list}",
             self.failures.len(),
             self.ran
         );
+        // A second panic while one unwinds would abort with neither message shown.
+        if std::thread::panicking() {
+            #[expect(
+                clippy::print_stderr,
+                reason = "a test's stderr is the only place left to show the failures"
+            )]
+            {
+                eprintln!("{message}");
+            }
+            return;
+        }
+        panic!("{message}");
     }
 }
 
@@ -295,6 +308,19 @@ mod tests {
         assert!(message.starts_with("1 of 1 cases failed:\n- case `returns_an_error`, run at "));
         check!(message.contains(&at));
         check!(message.ends_with(r#"returned an error: "no row 7""#));
+    }
+
+    #[tokio::test]
+    async fn a_panic_outside_the_cases_is_the_one_shown() {
+        let message = panic_of(async {
+            let isolated = async || Ctx { id: 7 };
+            let mut cases = Cases::new(&isolated);
+            cases.run(fails_a_check).await;
+            panic!("outside");
+        })
+        .await;
+
+        check!(message == "outside");
     }
 
     #[tokio::test]
