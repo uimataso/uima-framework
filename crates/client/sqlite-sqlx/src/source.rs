@@ -12,9 +12,11 @@ use uima_core::{Failure, FailureKind};
 use crate::SqlitePath;
 use crate::error::SqliteContext as _;
 
-/// What a transaction begins with. A deferred transaction that has read fails at
-/// once on its first write when another connection wrote since, where an immediate
-/// one waits its turn, up to `busy_timeout`, before reading.
+/// What a transaction begins with.
+///
+/// A deferred transaction that has read fails at once on its first write when
+/// another connection wrote since, where an immediate one waits its turn, up to
+/// `busy_timeout`, before reading.
 pub(crate) const BEGIN: &str = "BEGIN IMMEDIATE";
 
 /// Where a [`Sqlite`](crate::Sqlite) takes its connection, the [`Pool`] or the one
@@ -50,7 +52,7 @@ pub(crate) const BEGIN: &str = "BEGIN IMMEDIATE";
 /// }
 /// ```
 ///
-/// Sealed: [`Pool`] and [`InTransaction`] are the only sources.
+/// It is sealed, so [`Pool`] and [`InTransaction`] are the only sources.
 pub trait Source: fmt::Debug + Send + Sync + sealed::Sealed {
     /// A connection taken from the source, given back when dropped.
     type Conn<'a>: DerefMut<Target = SqliteConnection> + Send
@@ -60,7 +62,8 @@ pub trait Source: fmt::Debug + Send + Sync + sealed::Sealed {
     /// Takes a connection.
     fn conn(&self) -> impl Future<Output = Result<Self::Conn<'_>, Failure>> + Send;
 
-    /// Begins a transaction of the repo's own on `conn`, a connection from this source.
+    /// Begins the repo's own transaction on `conn`, a connection from this source.
+    ///
     /// On the pool it begins with `BEGIN IMMEDIATE`, and in a transaction it is a
     /// `SAVEPOINT`, so the repo's statements land all or none either way. A repo begins
     /// with this, not with sqlx's `begin`, whose plain `BEGIN` is deferred.

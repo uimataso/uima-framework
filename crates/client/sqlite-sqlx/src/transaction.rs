@@ -228,7 +228,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_repo_s_own_transaction_in_one_is_a_savepoint() {
+    async fn a_repo_s_own_transaction_in_a_transaction_is_a_savepoint() {
         let sqlite = TestSqlite::new(&test_migrator().await).await;
         let client = sqlite.isolated().await;
         let (before, dropped, after) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());

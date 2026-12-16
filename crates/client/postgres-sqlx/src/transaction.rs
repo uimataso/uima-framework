@@ -289,7 +289,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_repo_s_own_transaction_in_one_is_a_savepoint() {
+    async fn a_repo_s_own_transaction_in_a_transaction_is_a_savepoint() {
         let server = TestPostgres::start(&test_migrator().await).await;
         let postgres = server.isolated().await;
         let (before, dropped, after) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());

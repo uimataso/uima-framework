@@ -11,10 +11,11 @@ use uima_core::{Failure, FailureKind};
 
 use crate::error::PgContext as _;
 
-/// What a transaction begins with. READ COMMITTED whatever the database's default,
-/// so a row another transaction deleted is not found rather than a serialization
-/// failure, and a repo's locking reads see the rows committed since its last
-/// statement.
+/// What a transaction begins with.
+///
+/// READ COMMITTED whatever the database's default, so a row another transaction
+/// deleted is not found rather than a serialization failure, and a repo's locking
+/// reads see the rows committed since its last statement.
 pub(crate) const BEGIN: &str = "BEGIN ISOLATION LEVEL READ COMMITTED";
 
 /// Where a [`Postgres`](crate::Postgres) takes its connection, the [`Pool`] or the
@@ -50,7 +51,7 @@ pub(crate) const BEGIN: &str = "BEGIN ISOLATION LEVEL READ COMMITTED";
 /// }
 /// ```
 ///
-/// Sealed: [`Pool`] and [`InTransaction`] are the only sources.
+/// It is sealed, so [`Pool`] and [`InTransaction`] are the only sources.
 pub trait Source: fmt::Debug + Send + Sync + sealed::Sealed {
     /// A connection taken from the source, given back when dropped.
     type Conn<'a>: DerefMut<Target = PgConnection> + Send
@@ -60,7 +61,8 @@ pub trait Source: fmt::Debug + Send + Sync + sealed::Sealed {
     /// Takes a connection.
     fn conn(&self) -> impl Future<Output = Result<Self::Conn<'_>, Failure>> + Send;
 
-    /// Begins a transaction of the repo's own on `conn`, a connection from this source.
+    /// Begins the repo's own transaction on `conn`, a connection from this source.
+    ///
     /// On the pool it begins with `BEGIN ISOLATION LEVEL READ COMMITTED`, and in a
     /// transaction it is a `SAVEPOINT`, so the repo's statements land all or none
     /// either way. A repo begins with this, not with sqlx's `begin`, whose plain

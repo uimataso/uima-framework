@@ -75,6 +75,10 @@ pub struct Sqlite<S = Pool> {
 
 impl<S: Source> Sqlite<S> {
     /// A connection from the source, given back when dropped.
+    ///
+    /// A repo changes no setting on it with `PRAGMA`, which stays on a pooled
+    /// connection for whoever takes it next, even when set in a transaction that rolls
+    /// back.
     pub async fn conn(&self) -> Result<S::Conn<'_>, uima_core::Failure> {
         self.source.conn().await
     }
