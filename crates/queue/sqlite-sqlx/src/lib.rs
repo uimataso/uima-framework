@@ -528,23 +528,26 @@ mod tests {
                 .await
                 .unwrap()
         };
-        let failed = |text: &str| std::io::Error::other(text.to_owned());
+        // With a cause and a NUL, so only text from `error_text` matches.
+        let failed = |text: &str| {
+            anyhow::Error::new(std::io::Error::other(format!("{text}\0"))).context("failed to send")
+        };
         store.enqueue(&file("a")).await.unwrap();
         check!(last_error().await == None);
 
         let held = claim_one(&store).await;
         store
-            .retry(&held, Duration::ZERO, &failed("first"))
+            .retry(&held, Duration::ZERO, &*failed("first"))
             .await
             .unwrap();
-        check!(last_error().await.as_deref() == Some("first"));
+        check!(last_error().await.as_deref() == Some("failed to send: first"));
 
         let lost = held;
         let held = claim_one(&store).await;
-        let written = store.give_up(&lost, &failed("lost")).await.unwrap();
+        let written = store.give_up(&lost, &*failed("lost")).await.unwrap();
         check!(written == Written::LostClaim);
-        store.give_up(&held, &failed("second")).await.unwrap();
-        check!(last_error().await.as_deref() == Some("second"));
+        store.give_up(&held, &*failed("second")).await.unwrap();
+        check!(last_error().await.as_deref() == Some("failed to send: second"));
     }
 
     /// A claim on the task before, from a worker that lost it, must not reach the new
