@@ -454,6 +454,10 @@ uima_core::text!(
 uima_core::secret!(
     /// A refresh token, 64 lowercase hex characters of 32 random bytes, kept out of
     /// logs.
+    ///
+    /// It has no `Deserialize`, so that a malformed one is refused as an invalid
+    /// refresh token, not as an invalid body. A request body takes it as a `String` and
+    /// makes it with `new`.
     pub RefreshToken,
     len = 64..=64,
     chars = |c| matches!(c, '0'..='9' | 'a'..='f'),

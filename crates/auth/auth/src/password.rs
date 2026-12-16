@@ -207,6 +207,8 @@ uima_core::secret!(
     /// included.
     ///
     /// How short a new password may be is the service's rule.
+    #[derive(serde::Deserialize)]
+    #[serde(try_from = "String")]
     pub Password,
     len = 1..=1024,
     chars = |_| true,
@@ -381,6 +383,15 @@ mod tests {
         check!(empty.to_string() == "Password must have at least 1 character");
         let long = Password::new("a".repeat(1025)).unwrap_err();
         check!(long.to_string() == "Password must have at most 1024 characters");
+    }
+
+    #[test]
+    fn a_password_reads_from_json_through_its_checks() {
+        let typed: Password = serde_json::from_str(r#"" pass word ""#).unwrap();
+        check!(typed.expose() == " pass word ");
+
+        let empty = serde_json::from_str::<Password>(r#""""#).unwrap_err();
+        check!(empty.to_string() == "Password must have at least 1 character");
     }
 
     #[tokio::test]
