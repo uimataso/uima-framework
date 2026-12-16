@@ -419,8 +419,20 @@ mod query {
         now: Timestamp,
         limit: u64,
     ) -> PortResult<u64> {
+        let deleted = sqlx::query(AssertSqlSafe(purge_statement(tables)))
+            .bind(now.as_microsecond())
+            .bind(i64::try_from(limit).expect("a purge's batch fits in i64"))
+            .execute(conn)
+            .await
+            .sqlite_context("failed to purge the sign-ins that ended")?;
+        Ok(deleted.rows_affected())
+    }
+
+    /// The statement [`purge`] runs, which must find the families by the index on when
+    /// each ends, so [`ENDS_AT`] is written as the index has it.
+    pub(crate) fn purge_statement(tables: &Tables) -> String {
         let Tables { families, .. } = tables;
-        let deleted = sqlx::query(AssertSqlSafe(formatdoc! {"
+        formatdoc! {"
             DELETE FROM {families}
             WHERE uid IN (
               SELECT uid FROM {families}
@@ -428,13 +440,7 @@ mod query {
               ORDER BY {ENDS_AT}
               LIMIT ?2
             )
-        "}))
-        .bind(now.as_microsecond())
-        .bind(i64::try_from(limit).expect("a purge's batch fits in i64"))
-        .execute(conn)
-        .await
-        .sqlite_context("failed to purge the sign-ins that ended")?;
-        Ok(deleted.rows_affected())
+        "}
     }
 
     /// The failure of a row that doesn't hold what the store writes.

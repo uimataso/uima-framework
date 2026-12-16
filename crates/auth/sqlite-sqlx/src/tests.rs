@@ -31,6 +31,7 @@ async fn it_passes_the_contract() {
     create_on_a_transaction_with_a_token_kept_already_keeps_the_transaction_s_writes(&sqlite).await;
     purge_deletes_in_batches_every_sign_in_that_ended(&sqlite).await;
     purge_finds_a_sign_in_without_a_max_by_its_idle_expiry(&sqlite).await;
+    purge_finds_the_sign_ins_that_ended_by_the_index(&sqlite).await;
     stores_with_two_prefixes_keep_their_sign_ins_apart(&sqlite).await;
     a_sign_in_issued_on_a_transaction_is_kept_once_it_commits(&sqlite).await;
     revoke_subject_on_a_transaction_signs_out_once_it_commits(&sqlite).await;
@@ -377,6 +378,28 @@ async fn purge_finds_a_sign_in_without_a_max_by_its_idle_expiry(sqlite: &TestSql
     );
     check!(store.purge(family.idle_expires_at).await.unwrap() == 1);
     check!(kept(&sqlite).await == 0);
+}
+
+/// Rather than reading every sign-in, which an expression that only means the same
+/// as the index's would.
+async fn purge_finds_the_sign_ins_that_ended_by_the_index(sqlite: &TestSqlite) {
+    let (sqlite, store) = isolated(sqlite).await;
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN QUERY PLAN {}",
+        query::purge_statement(&store.tables)
+    )))
+    .bind(0_i64)
+    .bind(1_i64)
+    .fetch_all(sqlite.pool())
+    .await
+    .unwrap();
+    let plan: Vec<String> = plan.into_iter().map(|(.., detail)| detail).collect();
+
+    check!(
+        plan.iter()
+            .any(|step| step.contains("USING INDEX auth_uima_refresh_families_ends_at")),
+        "{plan:?}"
+    );
 }
 
 async fn stores_with_two_prefixes_keep_their_sign_ins_apart(sqlite: &TestSqlite) {
