@@ -9,11 +9,14 @@ use std::any::Any;
 use std::panic::AssertUnwindSafe;
 use std::time::Duration;
 
+use anyhow::Context as _;
+use croner::errors::CronError;
 use futures_util::FutureExt as _;
 use tokio::time::Instant;
 use tracing::{debug, error, info, warn};
 use uima_cancel::{CancelExt as _, CancelToken};
 use uima_lock::{Lock, LockKey, Ttl};
+use uima_time::jiff::Timestamp;
 use uima_time::{Clock, SystemClock, TimestampExt as _};
 
 use uima_metrics::{Gauge, metrics};
@@ -21,8 +24,15 @@ use uima_subsystem::Subsystem;
 
 use crate::{Job, Locked, Measured};
 
+mod cron;
 #[cfg(test)]
 mod tests;
+
+pub use self::cron::{CronSchedule, InvalidCronSchedule};
+
+/// The longest a cron schedule's wait goes without reading the clock again, so a
+/// clock set forward while it waits delays a run by at most this.
+const RECHECK: Duration = Duration::from_secs(60);
 
 /// The metrics of a [`Runner`], with the job's name as their `job_name` label, as
 /// in its logs. Times are in unix seconds.
@@ -34,7 +44,7 @@ pub struct RunnerMetrics {
 }
 
 /// When a job runs.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Config {
     pub behavior: Behavior,
     pub first_run: FirstRun,
@@ -60,7 +70,7 @@ uima_core::duration!(
 );
 
 /// How the next run is scheduled from the last one.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum Behavior {
     /// `every` after the last run started; a run that takes longer is followed right
     /// away.
@@ -70,6 +80,9 @@ pub enum Behavior {
     /// On a grid of `every` from when the first run is due, without scheduling drift; a
     /// run that takes longer skips the slots it overran.
     Aligned { every: Period },
+    /// At each time `schedule` matches on the clock; a run that takes longer skips the
+    /// times it overran, and a time missed while no runner ran isn't made up.
+    Cron { schedule: CronSchedule },
 }
 
 /// When the first run happens.
@@ -77,7 +90,8 @@ pub enum Behavior {
 pub enum FirstRun {
     /// As soon as the runner starts.
     Immediately,
-    /// Once [`Behavior`]'s `every` has passed.
+    /// Once [`Behavior`]'s `every` has passed, or at the first time its `schedule`
+    /// matches.
     OnSchedule,
 }
 
@@ -164,22 +178,27 @@ impl<J: Job> Runner<J> {
 
         info!(job_name, "started");
 
-        let behavior = self.config.behavior;
+        let Config {
+            behavior,
+            first_run,
+        } = self.config;
 
         let launched = Instant::now();
-        let mut next = match self.config.first_run {
-            FirstRun::Immediately => launched,
-            FirstRun::OnSchedule => launched + behavior.every().get(),
+        let mut next = match first_run {
+            FirstRun::Immediately => Due::At(launched),
+            FirstRun::OnSchedule => behavior
+                .first_due(launched, clock.now())
+                .with_context(|| format!("{job_name} has no time to run on its schedule"))?,
         };
 
         // Checked again after the wait, which may see its time come and the cancel at once.
-        while tokio::time::sleep_until(next)
-            .until_cancelled(&cancel)
-            .await
-            .is_some_and(|()| !cancel.is_cancelled())
-        {
-            let scheduled = next;
+        while wait_for(next, clock, &cancel).await && !cancel.is_cancelled() {
             let started = Instant::now();
+            // A cron schedule's run uses neither its instant nor `started` to find the next.
+            let scheduled = match next {
+                Due::At(at) => at,
+                Due::On(_) => started,
+            };
 
             // Called inside the caught future, so a panic before `run_once` gives its future is
             // caught too.
@@ -188,11 +207,19 @@ impl<J: Job> Runner<J> {
                 .await;
 
             let finished = Instant::now();
-            next = behavior.next_run(Ran {
-                scheduled,
-                started,
-                finished,
-            });
+            let due = behavior.next_due(
+                Ran {
+                    scheduled,
+                    started,
+                    finished,
+                },
+                // Never before the time this run was due, so a clock set back past it doesn't run
+                // that time again.
+                match next {
+                    Due::On(on) => clock.now().max(on),
+                    Due::At(_) => clock.now(),
+                },
+            );
             let took = finished - started;
 
             let stopping = cancel.is_cancelled();
@@ -214,6 +241,7 @@ impl<J: Job> Runner<J> {
                     error!(job_name, ?took, error = &*error, "run panicked");
                 }
             }
+            next = due.with_context(|| format!("{job_name} has no next time on its schedule"))?;
         }
 
         info!(job_name, "stopped");
@@ -222,26 +250,29 @@ impl<J: Job> Runner<J> {
 }
 
 impl Behavior {
-    fn every(self) -> Period {
+    /// When the first run is due, without one right away, for a runner launched at
+    /// `launched`, at `now` on the clock.
+    fn first_due(&self, launched: Instant, now: Timestamp) -> Result<Due, CronError> {
         match self {
             Self::AfterStart { every } | Self::AfterEnd { every } | Self::Aligned { every } => {
-                every
+                Ok(Due::At(launched + every.get()))
             }
+            Self::Cron { schedule } => schedule.next_after(now).map(Due::On),
         }
     }
 
-    /// When the run after `ran` is due.
-    fn next_run(self, ran: Ran) -> Instant {
+    /// When the run after `ran` is due, at `now` on the clock once it finished.
+    fn next_due(&self, ran: Ran, now: Timestamp) -> Result<Due, CronError> {
         let Ran {
             scheduled,
             started,
             finished,
         } = ran;
-        let every = self.every().get();
-        match self {
-            Self::AfterStart { .. } => started + every,
-            Self::AfterEnd { .. } => finished + every,
-            Self::Aligned { .. } => {
+        let at = match self {
+            Self::AfterStart { every } => started + every.get(),
+            Self::AfterEnd { every } => finished + every.get(),
+            Self::Aligned { every } => {
+                let every = every.get();
                 // The first slot at or after `finished`, but always a later one than `scheduled`.
                 let overran = finished.saturating_duration_since(scheduled);
                 let slots = overran.as_nanos().div_ceil(every.as_nanos()).max(1);
@@ -249,7 +280,44 @@ impl Behavior {
                 let ahead = Duration::from_nanos_u128(every.as_nanos() * slots);
                 scheduled + ahead
             }
-        }
+            Self::Cron { schedule } => return schedule.next_after(now).map(Due::On),
+        };
+        Ok(Due::At(at))
+    }
+}
+
+/// When a run is due, at an instant of tokio's clock for a period, or at a time on
+/// the clock for a cron schedule.
+#[derive(Clone, Copy, Debug)]
+enum Due {
+    At(Instant),
+    On(Timestamp),
+}
+
+/// Waits until `due`, giving whether it came before `cancel` did.
+async fn wait_for(due: Due, clock: &impl Clock, cancel: &CancelToken) -> bool {
+    match due {
+        Due::At(at) => tokio::time::sleep_until(at)
+            .until_cancelled(cancel)
+            .await
+            .is_some(),
+        // The clock is read again after each sleep, as it may have been set back or forward
+        // meanwhile.
+        Due::On(on) => loop {
+            let Some(left) = on
+                .checked_duration_since(clock.now())
+                .filter(|left| !left.is_zero())
+            else {
+                return true;
+            };
+            if tokio::time::sleep(left.min(RECHECK))
+                .until_cancelled(cancel)
+                .await
+                .is_none()
+            {
+                return false;
+            }
+        },
     }
 }
 

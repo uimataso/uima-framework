@@ -133,7 +133,12 @@ async fn each_behavior_schedules_the_next_run_from_its_own_point() {
     check!(started == [0, 15, 40]);
 
     let aligned = Behavior::Aligned { every: EVERY };
-    let (started, _) = play(aligned, FirstRun::Immediately, &taking(&[0, 15, 3, 0])).await;
+    let (started, _) = play(
+        aligned.clone(),
+        FirstRun::Immediately,
+        &taking(&[0, 15, 3, 0]),
+    )
+    .await;
     check!(
         started == [0, 10, 30, 40],
         "a long run skips the slot it overran"
@@ -152,7 +157,7 @@ async fn aligned_keeps_its_grid_when_a_run_wakes_late() {
         behavior: Behavior::Aligned { every: EVERY },
         first_run: FirstRun::OnSchedule,
     };
-    let mut run = pin!(Runner::new(job, config).run(CancelToken::new()));
+    let mut run = pin!(Runner::new(job, config.clone()).run(CancelToken::new()));
     check!(run.as_mut().now_or_never().is_none());
 
     tokio::time::advance(Duration::from_secs(13)).await;
@@ -186,7 +191,7 @@ async fn a_period_of_a_year_waits_a_year() {
     ] {
         let (job, started) = script(&taking(&[0, 0]));
         let config = Config {
-            behavior,
+            behavior: behavior.clone(),
             first_run: FirstRun::Immediately,
         };
         let ended = Runner::new(job, config)
@@ -206,7 +211,7 @@ async fn the_first_run_waits_a_period_when_on_schedule() {
         Behavior::AfterEnd { every: EVERY },
         Behavior::Aligned { every: EVERY },
     ] {
-        let (started, _) = play(behavior, FirstRun::OnSchedule, &taking(&[0, 0])).await;
+        let (started, _) = play(behavior.clone(), FirstRun::OnSchedule, &taking(&[0, 0])).await;
         check!(started == [10, 20], "{behavior:?}");
     }
 }
@@ -230,7 +235,7 @@ async fn a_failed_or_panicking_run_is_followed_on_schedule() {
     ];
     let behavior = Behavior::AfterStart { every: EVERY };
     let logs = LogCapture::start();
-    let (started, ended) = play(behavior, FirstRun::Immediately, &runs).await;
+    let (started, ended) = play(behavior.clone(), FirstRun::Immediately, &runs).await;
 
     check!(started == [0, 10, 20]);
     check!(ended.is_ok());
@@ -299,11 +304,21 @@ async fn a_run_failing_or_panicking_while_stopping_is_the_error_it_ends_with() {
 
     let logs = LogCapture::start();
 
-    let (_, ended) = play(behavior, FirstRun::Immediately, &[(0, Outcome::Fail)]).await;
+    let (_, ended) = play(
+        behavior.clone(),
+        FirstRun::Immediately,
+        &[(0, Outcome::Fail)],
+    )
+    .await;
     assert!(let Err(error) = ended);
     check!(format!("{error:#}") == "script failed while stopping: purge: down");
 
-    let (_, ended) = play(behavior, FirstRun::Immediately, &[(0, Outcome::Panic)]).await;
+    let (_, ended) = play(
+        behavior.clone(),
+        FirstRun::Immediately,
+        &[(0, Outcome::Panic)],
+    )
+    .await;
     assert!(let Err(error) = ended);
     check!(format!("{error:#}") == "script panicked while stopping: broken");
     check!(error.root_cause().to_string() == "broken");
@@ -405,7 +420,10 @@ async fn cancelling_by_the_time_a_run_is_due_skips_it() {
 
     let runs = Arc::new(AtomicUsize::new(0));
     let cancel = CancelToken::new();
-    let task = spawn(Runner::new(Stopper(runs.clone()), config), cancel.clone());
+    let task = spawn(
+        Runner::new(Stopper(runs.clone()), config.clone()),
+        cancel.clone(),
+    );
     tokio::time::sleep(EVERY.get()).await;
     cancel.cancel();
     let ended = task.timeout(GIVE_UP).await;
@@ -438,7 +456,7 @@ async fn any_period_from_a_nanosecond_to_the_longest_runs_until_cancelled() {
         ] {
             for first_run in [FirstRun::Immediately, FirstRun::OnSchedule] {
                 let config = Config {
-                    behavior,
+                    behavior: behavior.clone(),
                     first_run,
                 };
                 let cancel = CancelToken::new();
@@ -618,4 +636,184 @@ async fn the_metrics_mark_the_start_each_run_and_each_success() {
             },
         "it marks the start before the first run"
     );
+}
+
+/// A clock that keeps pace with tokio's, so a paused runtime moves both, from
+/// [`SimulatedClock::START`] (08:00 in Taipei), and can be set back or forward.
+#[derive(Clone)]
+struct PacedClock {
+    launched: Instant,
+    set_by: Arc<Mutex<uima_time::jiff::SignedDuration>>,
+}
+
+impl PacedClock {
+    fn new() -> Self {
+        Self {
+            launched: Instant::now(),
+            set_by: Arc::default(),
+        }
+    }
+
+    /// Sets the clock `by` seconds forward, or back when negative.
+    fn set(&self, by: i64) {
+        *self.set_by.lock().unwrap() += uima_time::jiff::SignedDuration::from_secs(by);
+    }
+}
+
+impl Clock for PacedClock {
+    fn now(&self) -> Timestamp {
+        SimulatedClock::START + (Instant::now() - self.launched) + *self.set_by.lock().unwrap()
+    }
+}
+
+/// A cron schedule of `pattern` in Taipei.
+fn taipei(pattern: &str) -> Behavior {
+    Behavior::Cron {
+        schedule: CronSchedule::new(pattern, "Asia/Taipei".parse().unwrap()).unwrap(),
+    }
+}
+
+/// [`play`] on `clock`.
+async fn play_on(
+    behavior: Behavior,
+    first_run: FirstRun,
+    runs: &[(u64, Outcome)],
+    clock: &PacedClock,
+) -> (Vec<u64>, anyhow::Result<()>) {
+    let (job, started) = script(runs);
+    let config = Config {
+        behavior,
+        first_run,
+    };
+    let ended = Runner::new(job, config)
+        .run_on(CancelToken::new(), clock)
+        .timeout(GIVE_UP * 24 * 7)
+        .await
+        .expect("it ends once its last run does");
+    (secs(&started), ended)
+}
+
+const HOUR: u64 = 60 * 60;
+const DAY: u64 = 24 * HOUR;
+
+#[tokio::test(start_paused = true)]
+async fn a_cron_schedule_runs_at_each_time_it_matches() {
+    // 03:00 in Taipei is 19 hours after the clock's 08:00.
+    let (started, ended) = play_on(
+        taipei("0 3 * * *"),
+        FirstRun::OnSchedule,
+        &taking(&[0, 0, 0]),
+        &PacedClock::new(),
+    )
+    .await;
+    check!(ended.is_ok());
+    check!(started == [19 * HOUR, 19 * HOUR + DAY, 19 * HOUR + 2 * DAY]);
+
+    let (started, _) = play_on(
+        taipei("0 3 * * *"),
+        FirstRun::Immediately,
+        &taking(&[0, 0]),
+        &PacedClock::new(),
+    )
+    .await;
+    check!(started == [0, 19 * HOUR]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cron_run_that_overruns_skips_the_times_it_overran() {
+    let (started, _) = play_on(
+        taipei("*/10 * * * *"),
+        FirstRun::OnSchedule,
+        &taking(&[25 * 60, 0, 0]),
+        &PacedClock::new(),
+    )
+    .await;
+
+    check!(started == [600, 2400, 3000]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cron_schedule_runs_on_the_clock_set_back_or_forward_while_it_waits() {
+    for (by, first) in [(-3600, 20 * HOUR), (3600, 18 * HOUR)] {
+        let clock = PacedClock::new();
+        tokio::spawn({
+            let clock = clock.clone();
+            async move {
+                tokio::time::sleep(Duration::from_secs(1000)).await;
+                clock.set(by);
+            }
+        });
+
+        let (started, _) = play_on(
+            taipei("0 3 * * *"),
+            FirstRun::OnSchedule,
+            &taking(&[0]),
+            &clock,
+        )
+        .await;
+
+        check!(started == [first], "set by {by}s");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cron_schedule_runs_a_time_once_when_the_clock_is_set_back_past_it() {
+    let clock = PacedClock::new();
+    tokio::spawn({
+        let clock = clock.clone();
+        async move {
+            // During the first run, which takes 10 seconds from 03:00.
+            tokio::time::sleep(Duration::from_secs(19 * HOUR + 5)).await;
+            clock.set(-3600);
+        }
+    });
+
+    let (started, _) = play_on(
+        taipei("0 3 * * *"),
+        FirstRun::OnSchedule,
+        &taking(&[10, 0]),
+        &clock,
+    )
+    .await;
+
+    check!(started == [19 * HOUR, 20 * HOUR + DAY]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cron_schedule_that_matches_no_time_fails() {
+    let (job, started) = script(&taking(&[0]));
+    let config = Config {
+        // There's no 30 February.
+        behavior: taipei("0 0 30 2 *"),
+        first_run: FirstRun::OnSchedule,
+    };
+
+    let ended = Runner::new(job, config)
+        .run_on(CancelToken::new(), &PacedClock::new())
+        .timeout(GIVE_UP)
+        .await;
+
+    assert!(let Ok(Err(error)) = ended);
+    check!(error.to_string() == "script has no time to run on its schedule");
+    check!(secs(&started).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cron_schedule_s_wait_ends_once_cancelled() {
+    let cancel = CancelToken::new();
+    let clock = PacedClock::new();
+    let config = Config {
+        behavior: taipei("0 3 * * *"),
+        first_run: FirstRun::OnSchedule,
+    };
+    let task = tokio::spawn({
+        let cancel = cancel.clone();
+        async move { Runner::new(Idle, config).run_on(cancel, &clock).await }
+    });
+
+    tokio::time::sleep(Duration::from_secs(HOUR)).await;
+    cancel.cancel();
+    let ended = task.timeout(Duration::from_secs(1)).await;
+
+    check!(matches!(ended, Ok(Ok(Ok(())))), "{ended:?}");
 }

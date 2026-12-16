@@ -23,6 +23,12 @@ futures-util = { workspace = true, features = ["std"] }
 tokio = { workspace = true, features = ["macros", "time"] }
 tracing = { workspace = true }
 
+# crate-local dependencies
+croner = { version = "5.0.2", default-features = false, features = [
+  "std",
+  "jiff",
+] }
+
 [dev-dependencies]
 # local crates
 uima-lock = { workspace = true, features = ["testing"] }
