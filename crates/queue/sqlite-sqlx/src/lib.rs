@@ -31,9 +31,10 @@
 //!
 //! # Triggers
 //!
-//! A trigger adds a task by inserting its `kind` and `payload` into the prefix's `uima_tasks`
-//! table. Those two columns are the table's to write from SQL; the others are the store's. The
-//! payload is JSON text, and isn't checked against the [`Task`] of that kind.
+//! A trigger adds a task by inserting its `kind` and `payload` into the prefix's
+//! `uima_tasks` table. Those two columns are the table's to write from SQL; the
+//! others are the store's. The payload is JSON text, and isn't checked against the
+//! [`Task`] of that kind.
 //!
 //! ```sql
 //! CREATE TRIGGER photo_deleted AFTER DELETE ON photos
@@ -56,10 +57,11 @@ use uima_queue::{
     Claim, ClaimedTask, Payload, Task, TaskId, TaskKind, TaskQueue, TaskStats, TaskStore, Written,
 };
 
-/// The migrations that make the `uima_tasks` table, to run with [`SqliteClient::migrate_in`].
+/// The migrations that make the `uima_tasks` table, to run with
+/// [`SqliteClient::migrate_in`].
 ///
-/// Running instances of the release before keep working after a later release's migrations, but
-/// can't start again.
+/// Running instances of the release before keep working after a later release's
+/// migrations, but can't start again.
 pub fn migrator() -> &'static Migrator {
     static MIGRATOR: LazyLock<Migrator> = LazyLock::new(|| {
         let mut migrator = sqlx::migrate!("./migrations");
@@ -71,8 +73,8 @@ pub fn migrator() -> &'static Migrator {
 
 /// A [`TaskStore`] on the `uima_tasks` table of a prefix, which [`migrator`] makes.
 ///
-/// As a [`TaskQueue`] it adds a task on a connection of its own, outside any transaction. For one
-/// inside, use [`enqueue_on`](Self::enqueue_on).
+/// As a [`TaskQueue`] it adds a task on a connection of its own, outside any
+/// transaction. For one inside, use [`enqueue_on`](Self::enqueue_on).
 #[derive(Debug, Clone)]
 pub struct SqliteTaskStore {
     sqlite: SqliteClient,
@@ -146,8 +148,8 @@ impl TaskStore for SqliteTaskStore {
 /// The most characters of an error a task keeps.
 const ERROR_LEN: usize = 2048;
 
-/// `error` and its causes, joined by `: `, without NULs, as the Postgres store keeps it, and cut to
-/// [`ERROR_LEN`] characters, the last of them a `…` when cut.
+/// `error` and its causes, joined by `: `, without NULs, and cut to [`ERROR_LEN`]
+/// characters, the last of them a `…` when cut.
 fn error_text(error: &dyn Error) -> String {
     let mut chain = error.to_string();
     let mut cause = error.source();
@@ -181,8 +183,9 @@ mod query {
     //
     // `table` is a checked prefix and a fixed name, never input.
 
-    /// Now, in microseconds since the Unix epoch by SQLite's clock, which keeps milliseconds. A
-    /// statement reads it once, after any wait on another connection's write.
+    /// Now, in microseconds since the Unix epoch by SQLite's clock, which keeps
+    /// milliseconds. A statement reads it once, after any wait on another connection's
+    /// write.
     const NOW: &str = "CAST(unixepoch('subsec') * 1000000 AS INTEGER)";
 
     /// Adds a task of `kind` to `table`.
@@ -203,8 +206,8 @@ mod query {
         Ok(())
     }
 
-    /// Takes up to `limit` due tasks of `kind` in `table`. Writes take turns, so no other claim
-    /// sees them due.
+    /// Takes up to `limit` due tasks of `kind` in `table`. Writes take turns, so no
+    /// other claim sees them due.
     pub async fn claim<'c>(
         e: impl SqliteExecutor<'c>,
         table: &str,
@@ -340,7 +343,8 @@ mod query {
         }
     }
 
-    /// `duration` in whole microseconds, at most a century, as the Postgres store moves a time by.
+    /// `duration` in whole microseconds, at most a century, so a time moved by it stays
+    /// within an `i64`.
     fn micros(duration: Duration) -> i64 {
         const CENTURY: Duration = Duration::from_secs(100 * 365 * 24 * 60 * 60);
         i64::try_from(duration.min(CENTURY).as_micros())
@@ -377,7 +381,7 @@ mod tests {
 
     #[tokio::test]
     async fn it_passes_the_contract() {
-        let sqlite = TestSqlite::start(&app()).await;
+        let sqlite = TestSqlite::new(&Migrator::DEFAULT).await;
         contract::run_all(async || isolated(&sqlite).await.1).await;
 
         // The store's own cases, on the directory the contract ran in.
@@ -421,6 +425,8 @@ mod tests {
     async fn isolated(sqlite: &TestSqlite) -> (SqliteClient, SqliteTaskStore) {
         let sqlite = sqlite.isolated().await;
         let prefix = TablePrefix::new("queue").unwrap();
+        // Beside another migrator's, as two crates share a prefix.
+        sqlite.migrate_in(&prefix, &app()).await.unwrap();
         sqlite.migrate_in(&prefix, migrator()).await.unwrap();
         let store = SqliteTaskStore::new(sqlite.clone(), &prefix);
         (sqlite, store)
@@ -467,8 +473,8 @@ mod tests {
         check!(claim(&store).await == [file("deleted")]);
     }
 
-    /// Such a table, shadowing the store's on the connection that made it, mustn't get the
-    /// trigger's task, which would then go nowhere.
+    /// Such a table, shadowing the store's on the connection that made it, mustn't get
+    /// the trigger's task, which would then go nowhere.
     async fn a_trigger_s_task_is_kept_from_a_temporary_table(sqlite: &TestSqlite) {
         let (sqlite, store) = isolated(sqlite).await;
         with_photos(&sqlite).await;
@@ -556,7 +562,8 @@ mod tests {
         check!(last_error().await.as_deref() == Some("second"));
     }
 
-    /// A claim on the task before, from a worker that lost it, must not reach the new one.
+    /// A claim on the task before, from a worker that lost it, must not reach the new
+    /// one.
     async fn a_completed_task_s_id_isnt_given_again(sqlite: &TestSqlite) {
         let (_, store) = isolated(sqlite).await;
         store.enqueue(&file("first")).await.unwrap();

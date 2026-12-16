@@ -1,3 +1,3 @@
-CREATE TABLE app (
+CREATE TABLE {prefix}_app (
   id INTEGER PRIMARY KEY
 ) STRICT;
