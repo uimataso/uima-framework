@@ -2,7 +2,8 @@
 
 How Rust is written in uima-framework and every service built on it.
 
-How strictly a rule holds depends on its level; see [Rules](#rules).
+How strictly a rule holds depends on its level; see [Rules](#rules). A rule not yet written in that
+format counts as should.
 
 - [Cargo](cargo.md): features and `Cargo.toml`.
 - [Conventions](conventions.md): how code is organized and written.
@@ -33,14 +34,14 @@ fields:
 
 The level says what not following the rule takes:
 
-| Level    | Not following it                                                                                   |
-| -------- | -------------------------------------------------------------------------------------------------- |
-| must     | Only in a case its Exceptions list. A case the rule didn't foresee changes the rule, not the code. |
-| should   | Allowed with the reason at the site, in `#[expect(lint, reason = "...")]` or a comment.            |
-| consider | Allowed with no reason; review may suggest it.                                                     |
+| Level    | Not following it                                                                                          |
+| -------- | --------------------------------------------------------------------------------------------------------- |
+| must     | Only in a case its Exceptions field lists. A case the rule didn't foresee changes the rule, not the code. |
+| should   | Allowed with the reason at the site, in `#[expect(lint, reason = "...")]` or a comment.                   |
+| consider | Allowed with no reason; review may suggest it.                                                            |
 
-The rule's wording matches its level, "always", "never" or a plain statement for must, "prefer" or
-"by default" for should, and "consider" for consider.
+The rule's wording matches its level. A must rule says "always" or "never", or states the rule
+plainly; a should rule says "prefer" or "by default"; a consider rule says "consider".
 
 Why and How to check are always lists, even with one item. Why's items say what the rule gains or
 prevents, and a last item starting `Cost:` says what it costs, when it has a cost.
@@ -51,10 +52,13 @@ How to check starts with one of three words:
 - **partly automated**: CI rejects some violations, and the items say how to find the rest.
 - **manual**: CI rejects none.
 
+A consider rule is always manual, since CI would reject what the rule allows.
+
 Each of its items starts with the kind of check and says how it finds a violation. The kinds are
 `Compiler`, `Lint`, `Test`, `CI` (another CI check, such as treefmt), `Review`, `Tool` (one run by
-hand, such as `just mutants`) and `Audit`. A lint or check that enforces a rule names its ID in its
-message, e.g. `reason = "U-CHECK: use uima_testing::check"` in `clippy.toml`.
+hand, such as `just mutants`) and `Audit` (a pass over the whole codebase, not over one change). A
+lint or check that enforces a rule names its ID in its message, e.g.
+`reason = "U-CHECK: use uima_testing::check"` in `clippy.toml`.
 
 IDs are `U-` and a name, unique across this guide, [docs/crates.md](../crates.md) and
 [docs/project-setup.md](../project-setup.md). Refer to a rule by its ID, not by a link to its
