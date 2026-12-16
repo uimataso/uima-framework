@@ -43,6 +43,8 @@ pub trait TaskHandler: Send + Sync + 'static {
     ///
     /// A task can run again after it succeeded, so running it twice must do no harm.
     ///
+    /// It must not block its thread, as its timeout can drop it only where it awaits.
+    ///
     /// An error retries the task later. When a [`Failure`] in the error's chain asks
     /// for a wait, the retry waits that long, and up to a tenth longer.
     ///
@@ -160,7 +162,7 @@ pub struct TaskMetrics {
 ///
 /// Once cancelled, it claims no more and ends when its tasks do, at most 30 seconds
 /// past [`TaskConfig::timeout`]. A task cut off by a stop runs again once its claim
-/// ends.
+/// ends, or is given up then if that was its last attempt.
 pub struct TaskWorker<S, H> {
     shared: Arc<Shared<S, H>>,
 }
@@ -294,12 +296,11 @@ impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
         let task = match read {
             Ok(Ok(task)) => task,
             Ok(Err(unreadable)) => {
-                self.fail(claim, Failed::Unreadable(unreadable.into()))
-                    .await;
+                self.fail(claim, Failed::Bug(unreadable.into())).await;
                 return;
             }
             Err(panic) => {
-                self.fail(claim, Failed::Panicked(panic_error(panic))).await;
+                self.fail(claim, Failed::Bug(panic_error(panic))).await;
                 return;
             }
         };
@@ -319,7 +320,7 @@ impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
             }
             Ok(Ok(Err(error))) => Failed::Error(error),
             Ok(Err(_)) => Failed::Error(anyhow::anyhow!("timed out after {timeout:?}")),
-            Err(panic) => Failed::Panicked(panic_error(panic)),
+            Err(panic) => Failed::Bug(panic_error(panic)),
         };
         self.fail(claim, failed).await;
     }
@@ -329,7 +330,7 @@ impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
         let (task_kind, task_id, attempt) = fields(H::Task::KIND, &claim);
         let (error, bug) = match failed {
             Failed::Error(error) => (error, false),
-            Failed::Panicked(error) | Failed::Unreadable(error) => (error, true),
+            Failed::Bug(error) => (error, true),
         };
 
         if attempt >= self.config.max_attempts.get() {
@@ -474,9 +475,10 @@ enum Write<'a> {
 
 /// Why a task's run failed.
 enum Failed {
+    /// An error the handler gave, or a timeout.
     Error(anyhow::Error),
-    Panicked(anyhow::Error),
-    Unreadable(anyhow::Error),
+    /// A panic or a payload that can't be read, logged as an error.
+    Bug(anyhow::Error),
 }
 
 /// The delay before the attempt after `claim`'s, which failed with `error`.
