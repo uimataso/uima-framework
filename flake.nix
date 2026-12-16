@@ -55,6 +55,8 @@
             ./crates/lock/sqlite-sqlx/testdata
             ./crates/queue/postgres-sqlx/migrations
             ./crates/queue/postgres-sqlx/testdata
+            ./crates/queue/sqlite-sqlx/migrations
+            ./crates/queue/sqlite-sqlx/testdata
           ];
           devPackages = pkgs: [ pkgs.cargo-mutants ];
         };
