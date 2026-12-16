@@ -4186,6 +4186,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "uima-lock-sqlite-sqlx"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "indoc",
+ "sqlx",
+ "tokio",
+ "uima-client-sqlite-sqlx",
+ "uima-core",
+ "uima-lock",
+ "uima-migrations-lock",
+ "uima-testing",
+]
+
+[[package]]
 name = "uima-log-tracing-subscriber"
 version = "0.0.0"
 dependencies = [

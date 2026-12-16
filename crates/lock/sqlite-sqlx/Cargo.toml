@@ -1,0 +1,37 @@
+[package]
+name = "uima-lock-sqlite-sqlx"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[package.metadata.uima]
+role = "impl"
+
+[dependencies]
+# local crates
+uima-client-sqlite-sqlx = { workspace = true }
+uima-core = { workspace = true }
+uima-lock = { workspace = true }
+
+# workspace dependencies
+sqlx = { workspace = true, features = [
+  "macros",
+  "migrate",
+  "sqlite-bundled",
+  "uuid",
+] }
+
+# crate-local dependencies
+indoc = "2"
+
+[dev-dependencies]
+anyhow = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
+uima-client-sqlite-sqlx = { workspace = true, features = ["testing"] }
+uima-lock = { workspace = true, features = ["testing"] }
+uima-migrations-lock = { workspace = true }
+uima-testing = { workspace = true }
+
+[lints]
+workspace = true
