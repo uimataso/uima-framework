@@ -241,6 +241,61 @@ async fn the_grace_ends_10_seconds_after_the_token_was_traded() {
 }
 
 #[tokio::test]
+async fn a_grace_given_ends_that_long_after_the_token_was_traded() {
+    let issuer = issuer().with_grace(RefreshGrace::from_secs(30));
+    let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+    issuer
+        .refresh::<UserUid>(&issued.token, at(60))
+        .await
+        .unwrap();
+    let just_before = at(90) - Duration::from_micros(1);
+
+    check!(
+        issuer
+            .refresh::<UserUid>(&issued.token, just_before)
+            .await
+            .is_ok()
+    );
+    assert!(let Err(RefreshError::Reused) = issuer.refresh::<UserUid>(&issued.token, at(90)).await);
+}
+
+#[tokio::test]
+async fn without_a_grace_a_token_traded_again_revokes_its_sign_in() {
+    let issuer = issuer().with_grace(RefreshGrace::ZERO);
+    let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+    let first = issuer
+        .refresh::<UserUid>(&issued.token, at(60))
+        .await
+        .unwrap();
+
+    assert!(let Err(RefreshError::Reused) = issuer.refresh::<UserUid>(&issued.token, at(60)).await);
+    assert!(let Err(RefreshError::Invalid) = issuer.refresh::<UserUid>(&first.token, at(61)).await);
+}
+
+#[tokio::test]
+async fn without_a_grace_of_refreshes_at_once_at_most_one_gets_a_token() {
+    let issuer = issuer().with_grace(RefreshGrace::ZERO);
+    let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+
+    let (a, b, c) = tokio::join!(
+        issuer.refresh::<UserUid>(&issued.token, at(60)),
+        issuer.refresh::<UserUid>(&issued.token, at(60)),
+        issuer.refresh::<UserUid>(&issued.token, at(60)),
+    );
+
+    let mut tokens_got = 0;
+    for result in [a, b, c] {
+        match result {
+            Ok(_) => tokens_got += 1,
+            Err(RefreshError::Reused | RefreshError::Invalid) => {}
+            Err(RefreshError::Failed(failure)) if failure.kind() == FailureKind::Conflict => {}
+            Err(error) => panic!("a refresh failed otherwise: {error:?}"),
+        }
+    }
+    check!(tokens_got <= 1);
+}
+
+#[tokio::test]
 async fn refreshes_at_once_of_one_token_each_get_a_token() {
     let issuer = issuer();
     let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
