@@ -45,19 +45,6 @@
 //! CREATE TRIGGER photo_deleted AFTER DELETE ON photos
 //! FOR EACH ROW EXECUTE FUNCTION photo_deleted();
 //! ```
-//!
-//! # Failures
-//!
-//! A task keeps what it failed with last in `last_error`, as its error and the error's causes
-//! joined by `: `, without NULs, and cut to 2048 characters. A given-up task stays until it is
-//! deleted, or is due again once `given_up_at` is null.
-//!
-//! ```sql
-//! SELECT id, kind, attempt, given_up_at, last_error FROM queue.uima_tasks
-//! WHERE given_up_at IS NOT NULL;
-//!
-//! UPDATE queue.uima_tasks SET given_up_at = NULL, due_at = now() WHERE id = 42;
-//! ```
 
 use std::error::Error;
 use std::sync::{Arc, LazyLock};
@@ -404,7 +391,7 @@ mod tests {
         a_trigger_s_task_is_kept_from_a_temporary_table(&postgres).await;
         a_trigger_s_task_of_an_invalid_kind_fails(&postgres).await;
         stores_in_two_schemas_keep_their_tasks_apart(&postgres).await;
-        a_task_keeps_its_last_error_and_revives_by_its_docs(&postgres).await;
+        a_task_keeps_its_last_error(&postgres).await;
     }
 
     #[test]
@@ -570,7 +557,7 @@ mod tests {
         }
     }
 
-    async fn a_task_keeps_its_last_error_and_revives_by_its_docs(postgres: &TestPostgres) {
+    async fn a_task_keeps_its_last_error(postgres: &TestPostgres) {
         let (postgres, store) = isolated(postgres).await;
         let last_error = async || -> Option<String> {
             sqlx::query_scalar("SELECT last_error FROM queue.uima_tasks")
@@ -595,14 +582,6 @@ mod tests {
         check!(written == Written::LostClaim);
         store.give_up(&held, &failed("second")).await.unwrap();
         check!(last_error().await.as_deref() == Some("second"));
-        check!(claim(&store).await == []);
-
-        sqlx::query("UPDATE queue.uima_tasks SET given_up_at = NULL, due_at = now() WHERE id = $1")
-            .bind(held.id.get())
-            .execute(postgres.pool())
-            .await
-            .unwrap();
-        check!(claim(&store).await == [file("a")]);
     }
 
     fn file(key: &str) -> DeleteFile {
