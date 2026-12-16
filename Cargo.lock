@@ -4313,6 +4313,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "uima-queue-sqlite-sqlx"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "indoc",
+ "serde",
+ "sqlx",
+ "tokio",
+ "uima-client-sqlite-sqlx",
+ "uima-core",
+ "uima-migrations-lock",
+ "uima-queue",
+ "uima-testing",
+]
+
+[[package]]
 name = "uima-runtime"
 version = "0.0.0"
 dependencies = [
