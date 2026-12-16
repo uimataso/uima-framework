@@ -25,8 +25,8 @@ use uima_lock::{Extended, Lease, LockKey, LockProvider, TryAcquire, Ttl};
 /// The migrations that make the `uima_locks` table, to run with
 /// [`SqliteClient::migrate_in`].
 ///
-/// Running instances of the release before keep working after a later release's migrations, but
-/// can't start again.
+/// Running instances of the release before keep working after a later release's
+/// migrations, but can't start again.
 pub fn migrator() -> &'static Migrator {
     static MIGRATOR: LazyLock<Migrator> = LazyLock::new(|| {
         let mut migrator = sqlx::migrate!("./migrations");
@@ -36,11 +36,12 @@ pub fn migrator() -> &'static Migrator {
     &MIGRATOR
 }
 
-/// A [`LockProvider`] on the `uima_locks` table of a prefix, which [`migrator`] makes.
+/// A [`LockProvider`] on the `uima_locks` table of a prefix, which [`migrator`]
+/// makes.
 ///
-/// Providers with two prefixes keep their keys apart. A lease never let go stays in the table
-/// until its key is taken again. Leases expire by SQLite's clock, which is the machine's, to the
-/// millisecond.
+/// Providers with two prefixes keep their keys apart. A lease never let go stays in
+/// the table until its key is taken again. Leases expire by SQLite's clock, which
+/// is the machine's, to the millisecond.
 #[derive(Debug, Clone)]
 pub struct SqliteLockProvider {
     sqlite: SqliteClient,
@@ -98,12 +99,13 @@ mod query {
 
     // `table` is a checked prefix and a fixed name, never input.
 
-    /// Now, in microseconds since the Unix epoch by SQLite's clock, which keeps milliseconds. A
-    /// statement reads it once, after any wait on another connection's write.
+    /// Now, in microseconds since the Unix epoch by SQLite's clock, which keeps
+    /// milliseconds. A statement reads it once, after any wait on another connection's
+    /// write.
     const NOW: &str = "CAST(unixepoch('subsec') * 1000000 AS INTEGER)";
 
-    /// Takes `key` for `token` in `table` when it is free or its lease has expired, giving whether
-    /// it did.
+    /// Takes `key` for `token` in `table` when it is free or its lease has expired,
+    /// giving whether it did.
     pub async fn acquire<'c>(
         e: impl SqliteExecutor<'c>,
         table: &str,
@@ -128,7 +130,8 @@ mod query {
         Ok(taken.is_some())
     }
 
-    /// Extends `lease` by its own ttl if it is still held in `table`, giving whether it did.
+    /// Extends `lease` by its own ttl if it is still held in `table`, giving whether it
+    /// did.
     pub async fn extend<'c>(
         e: impl SqliteExecutor<'c>,
         table: &str,
@@ -192,10 +195,12 @@ mod tests {
     #[tokio::test]
     async fn it_passes_the_contract() {
         let app = sqlx::migrate!("./testdata/app-migrations");
-        let sqlite = TestSqlite::new(&app).await;
+        let sqlite = TestSqlite::new(&Migrator::DEFAULT).await;
         let prefix = TablePrefix::new("locks").unwrap();
         contract::run_all(async || {
             let sqlite = sqlite.isolated().await;
+            // Beside another migrator's, as two crates share a prefix.
+            sqlite.migrate_in(&prefix, &app).await.unwrap();
             sqlite.migrate_in(&prefix, migrator()).await.unwrap();
             SqliteLockProvider::new(sqlite, &prefix)
         })
