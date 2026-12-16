@@ -1023,9 +1023,7 @@ mod tests {
             postgres.migrate_in(&schema, migrator()).await.unwrap();
             stores.push(PostgresRefreshTokenStore::new(postgres.clone(), &schema));
         }
-        let [users, admins] = &stores[..] else {
-            unreachable!("two schemas make two stores")
-        };
+        assert!(let [users, admins] = &stores[..]);
         let subject = Subject::new("user-7").unwrap();
 
         // The same sign-in in both, which one table would refuse.

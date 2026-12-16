@@ -337,9 +337,8 @@ async fn a_runner_on_one_instance_counts_only_the_runs_it_ran() {
     // The holder first, so it takes the lock before the first run.
     let ((), ended, driven) = tokio::join!(
         async {
-            let TryLock::Locked(guard) = locks.try_lock(&KEY, TTL).await.unwrap() else {
-                panic!("the key is free before the first run");
-            };
+            // The key is free before the first run.
+            assert!(let TryLock::Locked(guard) = locks.try_lock(&KEY, TTL).await.unwrap());
             // Past the runs due at 0s, 10s and 20s.
             tokio::time::sleep(Duration::from_secs(25)).await;
             guard.release().await.unwrap();

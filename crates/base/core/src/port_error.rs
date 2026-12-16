@@ -211,7 +211,7 @@ impl Error for Failure {
 #[cfg(test)]
 mod tests {
     use anyhow::Context as _;
-    use uima_testing::check;
+    use uima_testing::{assert, check};
 
     use super::*;
 
@@ -273,9 +273,7 @@ mod tests {
     #[test]
     fn an_anyhow_error_is_an_unclassified_failure() {
         let error: PortError<NotFound> = with_context().into();
-        let PortError::Failed(failure) = error else {
-            panic!("expected Failed, got {error:?}");
-        };
+        assert!(let PortError::Failed(failure) = error);
         check!(failure.kind() == FailureKind::Other);
     }
 
