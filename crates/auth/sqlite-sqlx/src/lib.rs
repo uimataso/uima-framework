@@ -3,80 +3,49 @@
 //!
 //! # Examples
 //!
-//! An app issues and revokes on its own transaction, so a new user's first sign-in
-//! or a password change commits with the rest of it, by implementing
-//! [`RefreshTokenIssuer`] on the transaction as on its pool, each method on a
-//! [`RefreshTokenManager`] on the store [`on`](SqliteRefreshTokenStore::on) the
-//! transaction. It serves [`RefreshTokenRotator`] from its pool's context only:
+//! The app keeps [`SqliteRefreshTokens`] and its [`RefreshPolicy`] beside its
+//! client, and lends an issuer on the client's connection, so with
+//! `Db<InTransaction>` as its transaction a new user's first sign-in or a password
+//! change commits with the rest of it. It serves [`RefreshTokenRotator`] from a
+//! [`SqliteRefreshTokenStore`] on its pool only, as its doc says.
 //!
-//! [`RefreshTokenIssuer`]: uima_auth::refresh::RefreshTokenIssuer
+//! [`RefreshPolicy`]: uima_auth::refresh::RefreshPolicy
 //! [`RefreshTokenRotator`]: uima_auth::refresh::RefreshTokenRotator
-//! [`RefreshTokenManager`]: uima_auth::refresh::RefreshTokenManager
 //!
 //! ```no_run
-//! use std::fmt::Display;
-//! use std::str::FromStr;
-//!
 //! use uima_auth::refresh::{
-//!     HasRefreshTokenIssuer, HasRefreshTokenRotator, IssuedRefreshToken, PurgeJob, RefreshIdleTtl,
-//!     RefreshToken, RefreshTokenIssuer, RefreshTokenManager, RefreshTokenRotator, Revoked,
+//!     PurgeJob, RefreshIdleTtl, RefreshPolicy, RefreshTokenIssuerOn, RefreshTokenManager,
 //! };
-//! use uima_auth_sqlite_sqlx::{SqliteRefreshTokenStore, migrator};
-//! use uima_client_sqlite_sqlx::{InTransaction, Sqlite, TablePrefix};
-//! use uima_core::Failure;
-//! use uima_port_macro::HasPort;
-//! use uima_time::jiff::Timestamp;
+//! use uima_auth_sqlite_sqlx::{SqliteRefreshTokenStore, SqliteRefreshTokens, migrator};
+//! use uima_client_sqlite_sqlx::{Pool, Source, Sqlite, TablePrefix};
 //!
-//! const IDLE: RefreshIdleTtl = RefreshIdleTtl::from_secs(30 * 24 * 60 * 60);
+//! const POLICY: RefreshPolicy = RefreshPolicy::new(RefreshIdleTtl::from_secs(30 * 24 * 60 * 60));
 //!
-//! #[derive(HasPort)]
-//! struct App {
-//!     #[has_port(RefreshTokenIssuer, RefreshTokenRotator)]
-//!     sign_ins: RefreshTokenManager<SqliteRefreshTokenStore>,
+//! struct Db<S = Pool> {
+//!     sqlite: Sqlite<S>,
+//!     sign_ins: SqliteRefreshTokens,
 //! }
 //!
-//! struct Transaction {
-//!     sqlite: Sqlite<InTransaction>,
-//!     sign_ins: SqliteRefreshTokenStore,
-//! }
+//! impl<S: Source> RefreshTokenIssuerOn for Db<S> {
+//!     type Issuer<'a>
+//!         = RefreshTokenManager<SqliteRefreshTokenStore<&'a Sqlite<S>>>
+//!     where
+//!         Self: 'a;
 //!
-//! impl Transaction {
-//!     fn issuer(&self) -> RefreshTokenManager<SqliteRefreshTokenStore<&Sqlite<InTransaction>>> {
-//!         RefreshTokenManager::new(self.sign_ins.on(&self.sqlite), IDLE)
+//!     fn issuer_on(&self) -> Self::Issuer<'_> {
+//!         RefreshTokenManager::new(self.sign_ins.on(&self.sqlite), POLICY)
 //!     }
 //! }
 //!
-//! impl RefreshTokenIssuer for Transaction {
-//!     async fn issue<T: Display + FromStr + Sync>(
-//!         &self,
-//!         subject: &T,
-//!         now: Timestamp,
-//!     ) -> Result<IssuedRefreshToken, Failure> {
-//!         self.issuer().issue(subject, now).await
-//!     }
-//!
-//!     async fn revoke<T: FromStr + Send>(
-//!         &self,
-//!         token: &RefreshToken,
-//!     ) -> Result<Option<Revoked<T>>, Failure> {
-//!         self.issuer().revoke(token).await
-//!     }
-//!
-//!     async fn revoke_subject<T: Display + Sync>(&self, subject: &T) -> Result<u64, Failure> {
-//!         self.issuer().revoke_subject(subject).await
-//!     }
-//! }
-//!
-//! async fn app(sqlite: Sqlite) -> anyhow::Result<App> {
+//! async fn db(sqlite: Sqlite) -> anyhow::Result<(Db, RefreshTokenManager<SqliteRefreshTokenStore>)> {
 //!     let prefix = TablePrefix::new("auth_users")?;
 //!     sqlite.migrate_in(&prefix, migrator()).await?;
-//!     let sign_ins = SqliteRefreshTokenStore::new(sqlite, &prefix);
+//!     let sign_ins = SqliteRefreshTokens::new(&prefix);
+//!     let rotator = RefreshTokenManager::new(sign_ins.store(sqlite.clone()), POLICY);
 //!
 //!     // Run by a `uima_worker::periodic::Runner`.
-//!     let purge = PurgeJob::new("purge-user-sign-ins", sign_ins.clone());
-//!     Ok(App {
-//!         sign_ins: RefreshTokenManager::new(sign_ins, IDLE),
-//!     })
+//!     let purge = PurgeJob::new("purge-user-sign-ins", sign_ins.store(sqlite.clone()));
+//!     Ok((Db { sqlite, sign_ins }, rotator))
 //! }
 //! ```
 
@@ -87,7 +56,7 @@ use sqlx::migrate::Migrator;
 use uima_auth::refresh::{
     Family, FamilyUid, Found, NewFamily, RefreshTokenStore, Rotation, Subject, TokenHash, Written,
 };
-use uima_client_sqlite_sqlx::{InTransaction, Sqlite, SqliteContext as _, TablePrefix};
+use uima_client_sqlite_sqlx::{Source, Sqlite, SqliteContext as _, TablePrefix};
 use uima_core::{Failure, FailureKind, PortResult, Uuid};
 use uima_time::jiff::Timestamp;
 
@@ -112,19 +81,20 @@ pub fn migrator() -> &'static Migrator {
     &MIGRATOR
 }
 
-/// A [`RefreshTokenStore`] on the tables that [`migrator`] makes with a prefix,
-/// writing on `P`, the pool or, from [`on`](Self::on), a transaction.
+/// The `uima_refresh_families` and `uima_refresh_tokens` tables with a prefix,
+/// which [`migrator`] makes, holding no connection.
+///
+/// An app keeps it beside its client and lends a [`SqliteRefreshTokenStore`] with
+/// [`on`](Self::on), so its transaction lends one on its own connection.
 #[derive(Debug, Clone)]
-pub struct SqliteRefreshTokenStore<P = Sqlite> {
-    sqlite: P,
+pub struct SqliteRefreshTokens {
     tables: Arc<Tables>,
 }
 
-impl SqliteRefreshTokenStore {
-    /// A store on `sqlite`, with `prefix`, where [`migrator`] must have run.
-    pub fn new(sqlite: Sqlite, prefix: &TablePrefix) -> Self {
+impl SqliteRefreshTokens {
+    /// The tables with `prefix`, where [`migrator`] must have run.
+    pub fn new(prefix: &TablePrefix) -> Self {
         Self {
-            sqlite,
             tables: Arc::new(Tables {
                 families: prefix.table("uima_refresh_families"),
                 tokens: prefix.table("uima_refresh_tokens"),
@@ -132,37 +102,62 @@ impl SqliteRefreshTokenStore {
         }
     }
 
-    /// The store on `tx`, whose writes commit or roll back with it.
+    /// A store on `sqlite`'s connection, writing in its transaction when it is one.
     ///
-    /// `tx` holds the database's write lock until it ends, so a refresh on the pool
-    /// waits until then, and fails once that is longer than `busy_timeout`; write
+    /// A transaction holds the database's write lock until it ends, so a refresh on the
+    /// pool waits until then, and fails once that is longer than `busy_timeout`; write
     /// sign-ins last before committing.
-    pub fn on<'t>(
+    pub fn on<'a, S: Source>(
         &self,
-        tx: &'t Sqlite<InTransaction>,
-    ) -> SqliteRefreshTokenStore<&'t Sqlite<InTransaction>> {
+        sqlite: &'a Sqlite<S>,
+    ) -> SqliteRefreshTokenStore<&'a Sqlite<S>> {
         SqliteRefreshTokenStore {
-            sqlite: tx,
-            tables: self.tables.clone(),
+            sqlite,
+            tokens: self.clone(),
+        }
+    }
+
+    /// A store on `sqlite`'s pool, which it holds.
+    ///
+    /// It is for the [`RefreshTokenRotator`], a [`PurgeJob`] and tests. A use case's
+    /// context lends a store with [`on`](Self::on) instead, so its transaction lends
+    /// one on its own connection.
+    ///
+    /// [`RefreshTokenRotator`]: uima_auth::refresh::RefreshTokenRotator
+    /// [`PurgeJob`]: uima_auth::refresh::PurgeJob
+    pub fn store(&self, sqlite: Sqlite) -> SqliteRefreshTokenStore {
+        SqliteRefreshTokenStore {
+            sqlite,
+            tokens: self.clone(),
         }
     }
 }
 
+/// A [`RefreshTokenStore`] on [`SqliteRefreshTokens`], writing on `P`, a pool it
+/// holds from [`store`](SqliteRefreshTokens::store), or a [`Sqlite`] it borrows
+/// from
+/// [`on`](SqliteRefreshTokens::on).
+#[derive(Debug, Clone)]
+pub struct SqliteRefreshTokenStore<P = Sqlite> {
+    sqlite: P,
+    tokens: SqliteRefreshTokens,
+}
+
 /// The store's methods on `$store`, whose `sqlite` lends a connection with `conn`,
-/// alike on the pool and a transaction.
+/// alike on a pool it holds and a [`Sqlite`] it borrows.
 macro_rules! store_on {
-    ($store:ty) => {
-        impl RefreshTokenStore for $store {
+    ($store:ty $(where $source:ident: Source)?) => {
+        impl$(<$source: Source>)? RefreshTokenStore for $store {
             async fn create(&self, family: &NewFamily, token: &TokenHash) -> PortResult<()> {
-                query::create(&mut *self.sqlite.conn().await?, &self.tables, family, token).await
+                query::create(&mut self.sqlite.conn().await?, &self.tokens.tables, family, token).await
             }
 
             async fn find(&self, token: &TokenHash) -> PortResult<Option<Found>> {
-                query::find(&mut *self.sqlite.conn().await?, &self.tables, token).await
+                query::find(&mut *self.sqlite.conn().await?, &self.tokens.tables, token).await
             }
 
             async fn rotate(&self, rotation: &Rotation) -> PortResult<Written> {
-                query::rotate(&mut *self.sqlite.conn().await?, &self.tables, rotation).await
+                query::rotate(&mut self.sqlite.conn().await?, &self.tokens.tables, rotation).await
             }
 
             async fn add(
@@ -173,7 +168,7 @@ macro_rules! store_on {
             ) -> PortResult<Written> {
                 query::add(
                     &mut *self.sqlite.conn().await?,
-                    &self.tables,
+                    &self.tokens.tables,
                     family,
                     generation,
                     token,
@@ -182,24 +177,24 @@ macro_rules! store_on {
             }
 
             async fn revoke(&self, family: FamilyUid) -> PortResult<()> {
-                query::revoke(&mut *self.sqlite.conn().await?, &self.tables, family).await
+                query::revoke(&mut *self.sqlite.conn().await?, &self.tokens.tables, family).await
             }
 
             async fn revoke_subject(&self, subject: &Subject) -> PortResult<u64> {
-                query::revoke_subject(&mut *self.sqlite.conn().await?, &self.tables, subject).await
+                query::revoke_subject(&mut *self.sqlite.conn().await?, &self.tokens.tables, subject).await
             }
 
             async fn purge(&self, now: Timestamp) -> PortResult<u64> {
                 // Writes take turns, so every sign-in it finds ended is still there to delete.
                 let mut conn = self.sqlite.conn().await?;
-                query::purge(&mut *conn, &self.tables, now, PURGE_BATCH).await
+                query::purge(&mut *conn, &self.tokens.tables, now, PURGE_BATCH).await
             }
         }
     };
 }
 
 store_on!(SqliteRefreshTokenStore);
-store_on!(SqliteRefreshTokenStore<&Sqlite<InTransaction>>);
+store_on!(SqliteRefreshTokenStore<&Sqlite<S>> where S: Source);
 
 /// The tables with their prefix, for a statement to name them by.
 #[derive(Debug)]
@@ -210,7 +205,8 @@ struct Tables {
 
 mod query {
     use indoc::formatdoc;
-    use sqlx::{AssertSqlSafe, Connection as _};
+    use sqlx::AssertSqlSafe;
+    use uima_client_sqlite_sqlx::Conn;
 
     use super::*;
 
@@ -224,15 +220,15 @@ mod query {
     const ENDS_AT: &str = "min(idle_expires_at, ifnull(expires_at, idle_expires_at))";
 
     /// Keeps `family` at generation 0 with `token`.
-    pub async fn create(
-        conn: &mut SqliteConnection,
+    pub async fn create<S: Source>(
+        conn: &mut Conn<'_, S>,
         tables: &Tables,
         family: &NewFamily,
         token: &TokenHash,
     ) -> PortResult<()> {
         let Tables { families, tokens } = tables;
         let failed = || format!("failed to create the sign-in {}", family.uid);
-        let mut tx = conn.begin().await.sqlite_context(failed())?;
+        let mut tx = conn.begin().await?;
         sqlx::query(AssertSqlSafe(formatdoc! {"
             INSERT INTO {families}
               (uid, subject, generation, rotated_at, idle_expires_at, expires_at)
@@ -316,14 +312,14 @@ mod query {
     }
 
     /// Moves the family on from `rotation.from`, with its new token.
-    pub async fn rotate(
-        conn: &mut SqliteConnection,
+    pub async fn rotate<S: Source>(
+        conn: &mut Conn<'_, S>,
         tables: &Tables,
         rotation: &Rotation,
     ) -> PortResult<Written> {
         let Tables { families, tokens } = tables;
         let failed = || format!("failed to rotate the sign-in {}", rotation.family);
-        let mut tx = conn.begin().await.sqlite_context(failed())?;
+        let mut tx = conn.begin().await?;
         let moved: Option<i64> = sqlx::query_scalar(AssertSqlSafe(formatdoc! {"
             UPDATE {families}
             SET generation = generation + 1, rotated_at = ?2, idle_expires_at = ?3
@@ -472,3 +468,49 @@ mod query {
         }
     }
 }
+
+/// An issuer can't be used once its transaction ends:
+///
+/// ```compile_fail
+/// # use uima_auth::refresh::{RefreshPolicy, RefreshTokenIssuer as _, RefreshTokenManager};
+/// # use uima_auth_sqlite_sqlx::SqliteRefreshTokens;
+/// # use uima_client_sqlite_sqlx::Sqlite;
+/// # use uima_core::{HasTransaction as _, Transaction as _};
+/// # use uima_time::jiff::Timestamp;
+/// async fn sign_in(
+///     sqlite: &Sqlite,
+///     sign_ins: &SqliteRefreshTokens,
+///     policy: RefreshPolicy,
+///     now: Timestamp,
+/// ) -> anyhow::Result<()> {
+///     let tx = sqlite.begin().await?;
+///     let issuer = RefreshTokenManager::new(sign_ins.on(&tx), policy);
+///     tx.commit().await?;
+///     issuer.issue(&"user-7".to_owned(), now).await?;
+///     Ok(())
+/// }
+/// ```
+///
+/// A transaction lends no issuer on the pool:
+///
+/// ```compile_fail
+/// # use uima_auth::refresh::{RefreshPolicy, RefreshTokenIssuerOn, RefreshTokenManager};
+/// # use uima_auth_sqlite_sqlx::{SqliteRefreshTokenStore, SqliteRefreshTokens};
+/// # use uima_client_sqlite_sqlx::{InTransaction, Sqlite};
+/// struct Tx {
+///     sqlite: Sqlite<InTransaction>,
+///     pool: Sqlite,
+///     sign_ins: SqliteRefreshTokens,
+///     policy: RefreshPolicy,
+/// }
+///
+/// impl RefreshTokenIssuerOn for Tx {
+///     type Issuer<'a> = RefreshTokenManager<SqliteRefreshTokenStore<&'a Sqlite<InTransaction>>>;
+///
+///     fn issuer_on(&self) -> Self::Issuer<'_> {
+///         RefreshTokenManager::new(self.sign_ins.on(&self.pool), self.policy)
+///     }
+/// }
+/// ```
+#[cfg(doctest)]
+struct MisusesDontCompile;
