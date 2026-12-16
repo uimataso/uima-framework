@@ -37,18 +37,23 @@ impl OriginAuth {
     /// The header the proxy puts the secret in.
     pub const HEADER: &str = "x-origin-auth";
 
-    /// Checks for `secret`. With `None` the check is off, for running without the proxy, and this
-    /// logs a warning saying so.
-    pub fn new(secret: Option<OriginSecret>) -> Self {
-        if secret.is_none() {
-            warn!(
-                "no origin auth secret, accepting requests that bypass the proxy in front of the \
-                 service"
-            );
+    /// Checks for `secret`.
+    pub fn new(secret: OriginSecret) -> Self {
+        Self {
+            secret: Some(Arc::new(secret)),
+            exempt_paths: Paths::default(),
         }
+    }
+
+    /// Lets every request through, for running without the proxy, such as on a developer's
+    /// machine, and logs a warning saying so. When to turn the check off is the service's call.
+    pub fn disabled() -> Self {
+        warn!(
+            "origin auth is off, accepting requests that bypass the proxy in front of the service"
+        );
 
         Self {
-            secret: secret.map(Arc::new),
+            secret: None,
             exempt_paths: Paths::default(),
         }
     }
@@ -117,7 +122,7 @@ mod tests {
 
     #[tokio::test]
     async fn only_the_secret_passes() {
-        let auth = OriginAuth::new(Some(secret(SECRET)));
+        let auth = OriginAuth::new(secret(SECRET));
         check!(send(auth.clone(), "/", Some(SECRET)).await == StatusCode::OK);
 
         // the bytes differ by the same bit, so they'd cancel out in a careless compare
@@ -140,7 +145,7 @@ mod tests {
             flips in prop::collection::vec((any::<prop::sample::Index>(), 1..=u8::MAX), 0..4),
             other in prop::collection::vec(any::<u8>(), 0..80),
         ) {
-            let auth = OriginAuth::new(Some(OriginSecret::new(&secret).unwrap()));
+            let auth = OriginAuth::new(OriginSecret::new(&secret).unwrap());
             let mut near = secret.clone().into_bytes();
             for (index, mask) in &flips {
                 near[index.index(secret.len())] ^= mask;
@@ -154,14 +159,14 @@ mod tests {
 
     #[tokio::test]
     async fn the_secret_doesnt_reach_the_handler() {
-        let auth = OriginAuth::new(Some(secret(SECRET))).exempt(["/healthz"]);
+        let auth = OriginAuth::new(secret(SECRET)).exempt(["/healthz"]);
         check!(send(auth.clone(), "/header", Some(SECRET)).await == StatusCode::OK);
         check!(send(auth, "/healthz", Some("anything")).await == StatusCode::OK);
     }
 
     #[tokio::test]
     async fn a_refusal_is_a_bare_403_also_on_the_fallback() {
-        let auth = OriginAuth::new(Some(secret(SECRET)));
+        let auth = OriginAuth::new(secret(SECRET));
         for path in ["/", "/missing"] {
             let response = request(auth.clone(), path, None).await;
             check!(response.status() == StatusCode::FORBIDDEN, "{path}");
@@ -173,7 +178,7 @@ mod tests {
 
     #[tokio::test]
     async fn under_router_layer_axum_names_the_routes_methods() {
-        let auth = OriginAuth::new(Some(secret(SECRET)));
+        let auth = OriginAuth::new(secret(SECRET));
         let router = Router::new().route("/", get(|| async { "ok" })).layer(auth);
 
         let request = Request::post("/").body(Body::empty()).unwrap();
@@ -185,7 +190,7 @@ mod tests {
 
     #[tokio::test]
     async fn exempt_paths_match_exactly_and_add_up() {
-        let auth = OriginAuth::new(Some(secret(SECRET)))
+        let auth = OriginAuth::new(secret(SECRET))
             .exempt(["/healthz"])
             .exempt(["/"]);
         check!(send(auth.clone(), "/healthz", None).await == StatusCode::OK);
@@ -202,7 +207,7 @@ mod tests {
     #[tokio::test]
     async fn under_a_nest_exempt_paths_leave_out_its_prefix() {
         let nested = |exempt| {
-            let auth = OriginAuth::new(Some(secret(SECRET))).exempt([exempt]);
+            let auth = OriginAuth::new(secret(SECRET)).exempt([exempt]);
             let inner = Router::new()
                 .route("/healthz", get(|| async { "ok" }))
                 .layer(auth);
@@ -217,10 +222,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn no_secret_turns_the_check_off_with_a_warning() {
+    async fn disabled_lets_every_request_through_with_a_warning() {
         let logs = LogCapture::start();
-        let auth = OriginAuth::new(None);
-        check!(logs.has_message(Level::WARN, "no origin auth secret"));
+        let auth = OriginAuth::disabled();
+        check!(logs.has_message(Level::WARN, "origin auth is off"));
         check!(send(auth.clone(), "/", None).await == StatusCode::OK);
         check!(send(auth.clone(), "/", Some("anything")).await == StatusCode::OK);
         check!(send(auth, "/header", Some("anything")).await == StatusCode::OK);
@@ -229,8 +234,8 @@ mod tests {
     #[test]
     fn a_secret_logs_no_warning() {
         let logs = LogCapture::start();
-        OriginAuth::new(Some(secret(SECRET)));
-        check!(!logs.has_message(Level::WARN, "no origin auth secret"));
+        OriginAuth::new(secret(SECRET));
+        check!(!logs.has_message(Level::WARN, "origin auth is off"));
     }
 
     #[test]
@@ -265,7 +270,7 @@ mod tests {
 
     #[test]
     fn the_secret_is_kept_out_of_debug() {
-        let auth = OriginAuth::new(Some(secret(SECRET)));
+        let auth = OriginAuth::new(secret(SECRET));
         check!(!format!("{auth:?}").contains("s3cret"));
     }
 

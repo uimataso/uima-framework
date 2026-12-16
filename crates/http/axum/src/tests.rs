@@ -20,7 +20,7 @@ async fn trace_first_logs_refused_requests_too() {
     let router = Router::new().route("/", post(|| async { "ok" })).layer(
         ServiceBuilder::new()
             .layer(Trace::new())
-            .layer(OriginAuth::new(Some(secret)))
+            .layer(OriginAuth::new(secret))
             .layer(SameOrigin::new()),
     );
     let requests = [
@@ -56,7 +56,7 @@ async fn each_layer_goes_on_a_method_router() {
         .route("/trace", post(|| async { "ok" }).layer(Trace::new()))
         .route(
             "/origin-auth",
-            post(|| async { "ok" }).layer(OriginAuth::new(Some(secret))),
+            post(|| async { "ok" }).layer(OriginAuth::new(secret)),
         )
         .route(
             "/same-origin",
@@ -87,7 +87,7 @@ fn each_layer_passes_on_whether_the_service_inside_is_ready() {
     ] {
         let mut trace = Trace::new().layer(Readiness(inner));
         check!(readiness(&mut trace) == inner);
-        let mut auth = OriginAuth::new(Some(secret.clone())).layer(Readiness(inner));
+        let mut auth = OriginAuth::new(secret.clone()).layer(Readiness(inner));
         check!(readiness(&mut auth) == inner);
         let mut same_origin = SameOrigin::new().layer(Readiness(inner));
         check!(readiness(&mut same_origin) == inner);
@@ -126,7 +126,7 @@ async fn origin_auth_outside_same_origin_refuses_a_bypass_with_no_body() {
         SameOrigin::new().refuse_with(|| (StatusCode::IM_A_TEAPOT, "go away").into_response());
     let router: Router = Router::new().route("/", post(|| async { "ok" })).layer(
         ServiceBuilder::new()
-            .layer(OriginAuth::new(Some(secret)))
+            .layer(OriginAuth::new(secret))
             .layer(same_origin),
     );
     let request = Request::post("/")
