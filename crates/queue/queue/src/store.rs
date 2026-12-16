@@ -11,6 +11,9 @@ use crate::{Payload, TaskKind};
 #[cfg(feature = "testing")]
 pub mod contract;
 
+/// The most characters of an error a store keeps, as [`error_text`] cuts it.
+pub const ERROR_LEN: usize = 2048;
+
 /// The store tasks are kept in, such as a database table.
 ///
 /// A worker calls it to run the tasks a [`TaskQueue`](crate::TaskQueue) added.
@@ -94,9 +97,6 @@ pub struct TaskStats {
     /// Tasks given up.
     pub given_up: u64,
 }
-
-/// The most characters of an error a store keeps, as [`error_text`] cuts it.
-pub const ERROR_LEN: usize = 2048;
 
 /// `error` and its causes, joined by `: `, as a store keeps it for a task.
 ///
