@@ -144,8 +144,8 @@ fn the_table_lists_each_metric_with_every_label() {
     );
 }
 
-/// The doc comments on what `metrics(args)` generates from `item`, the struct's and then each
-/// function's.
+/// The doc comments on what `metrics(args)` generates from `item`, the struct's and
+/// then each function's.
 fn docs(args: TokenStream, item: TokenStream) -> (Vec<String>, Vec<(String, Vec<String>)>) {
     let texts = |attrs: &[syn::Attribute]| {
         attrs

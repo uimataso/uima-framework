@@ -1,4 +1,5 @@
-//! Process-level plumbing for a service's `main`, such as stopping it on a shutdown signal.
+//! Process-level plumbing for a service's `main`, such as stopping it on a shutdown
+//! signal.
 //!
 //! # Examples
 //!

@@ -43,8 +43,9 @@ mod with_a_server {
     use super::*;
     use crate::testing::{TestPostgres, test_migrator};
 
-    /// One case on a server it shares with the other cases. Databases and roles are the server's,
-    /// so a case names its own through `database` and `role` to keep them from the others'.
+    /// One case on a server it shares with the other cases. Databases and roles are the
+    /// server's, so a case names its own through `database` and `role` to keep them
+    /// from the others'.
     struct Case<'a> {
         server: &'a TestPostgres,
         id: u32,
@@ -75,7 +76,8 @@ mod with_a_server {
             database
         }
 
-        /// This case's database `name`, created when it is missing, as infra creates an app's.
+        /// This case's database `name`, created when it is missing, as infra creates an
+        /// app's.
         async fn existing_database(&self, name: &str) -> String {
             let database = self.database(name);
             if !exists(self.server, &database).await {
@@ -85,7 +87,8 @@ mod with_a_server {
             database
         }
 
-        /// Connects as the superuser to this case's database `name`, created when it is missing.
+        /// Connects as the superuser to this case's database `name`, created when it is
+        /// missing.
         async fn connect(&self, name: &str, config: &PostgresConfig) -> PostgresClient {
             connect(self.server, &self.existing_database(name).await, config).await
         }
@@ -288,8 +291,8 @@ mod with_a_server {
         check!(show(&postgres, "SELECT current_database()").await == database);
     }
 
-    /// A URL for `server` through a proxy that stops forwarding a connection once its client
-    /// sends `statement`.
+    /// A URL for `server` through a proxy that stops forwarding a connection once its
+    /// client sends `statement`.
     async fn stalls_on(server: &TestPostgres, statement: &'static [u8]) -> PostgresUrl {
         use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
         use tokio::net::{TcpListener, TcpStream};
@@ -325,8 +328,8 @@ mod with_a_server {
         PostgresUrl::new(url.as_str()).unwrap()
     }
 
-    /// Whether `connect` gives up within 10s on `database` at `url`, with an acquire timeout of
-    /// 500ms.
+    /// Whether `connect` gives up within 10s on `database` at `url`, with an acquire
+    /// timeout of 500ms.
     async fn gives_up(url: PostgresUrl, database: &str) -> bool {
         let target = url.with_database(database);
         let config = PostgresConfig {
@@ -643,7 +646,8 @@ mod with_a_server {
         );
     }
 
-    /// A client on this case's `app`, as a role that owns the schema `users` but can't make one.
+    /// A client on this case's `app`, as a role that owns the schema `users` but can't
+    /// make one.
     async fn as_a_role_that_cant_make_a_schema(case: &Case<'_>) -> PostgresClient {
         let role = case.role("app");
         admin(

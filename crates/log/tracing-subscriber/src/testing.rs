@@ -12,13 +12,15 @@ use tracing_subscriber::layer::{Context, SubscriberExt as _};
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::{Layer, Registry};
 
-/// Records every event logged on this thread from [`start`](Self::start) until it drops.
+/// Records every event logged on this thread from [`start`](Self::start) until it
+/// drops.
 ///
-/// Only events on this thread are recorded. A `#[tokio::test]` runs its tasks here, but
-/// `spawn_blocking` and a multi-thread runtime may run them elsewhere, so a check that something
-/// isn't logged covers only this thread. Spans created before `start` aren't recorded, so
-/// [`mentions`](Self::mentions) doesn't see their fields. Drop a capture started inside another
-/// before the outer one, or the inner one stops recording.
+/// Only events on this thread are recorded. A `#[tokio::test]` runs its tasks here,
+/// but `spawn_blocking` and a multi-thread runtime may run them elsewhere, so a
+/// check that something isn't logged covers only this thread. Spans created before
+/// `start` aren't recorded, so [`mentions`](Self::mentions) doesn't see their
+/// fields. Drop a capture started inside another before the outer one, or the inner
+/// one stops recording.
 ///
 /// ```
 /// use tracing::Level;
@@ -75,9 +77,9 @@ impl LogCapture {
             .count()
     }
 
-    /// Whether `text` is in any event's message or field values, or the field values of the spans
-    /// an event was logged in, at any level. Use it to check that something, such as a secret,
-    /// isn't logged.
+    /// Whether `text` is in any event's message or field values, or the field values of
+    /// the spans an event was logged in, at any level. Use it to check that something,
+    /// such as a secret, isn't logged.
     pub fn mentions(&self, text: &str) -> bool {
         let in_fields =
             |fields: &BTreeMap<String, String>| fields.values().any(|v| v.contains(text));
@@ -95,15 +97,15 @@ pub struct CapturedEvent {
     pub level: Level,
     pub target: String,
     pub message: String,
-    /// The fields other than the message, each formatted as the event's own `%` or `?` asked, and
-    /// an error as its message then its sources, joined by `: `.
+    /// The fields other than the message, each formatted as the event's own `%` or `?`
+    /// asked, and an error as its message then its sources, joined by `: `.
     pub fields: BTreeMap<String, String>,
     /// The spans the event was logged in, outermost first.
     pub spans: Vec<CapturedSpan>,
 }
 
-/// A span an event was logged in, with its fields, the message included, as they were at the
-/// event.
+/// A span an event was logged in, with its fields, the message included, as they
+/// were at the event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CapturedSpan {
     pub name: String,

@@ -7,7 +7,8 @@ use utoipa::openapi::schema::{Discriminator, ObjectBuilder, OneOfBuilder, Schema
 
 use crate::ApiError;
 
-/// One error code an [`ApiError`] can answer, with its status and the schema of its `data`.
+/// One error code an [`ApiError`] can answer, with its status and the schema of its
+/// `data`.
 pub struct CodeSchema {
     error_code: &'static str,
     status: StatusCode,
@@ -48,10 +49,11 @@ impl CodeSchema {
     }
 }
 
-/// The schema of `E`'s error bodies, one for each of its error codes, told apart by `error_code`.
+/// The schema of `E`'s error bodies, one for each of its error codes, told apart by
+/// `error_code`.
 ///
-/// A code `E` has twice, such as through a `transparent` variant, appears once. The derive
-/// already refuses two variants with one code.
+/// A code `E` has twice, such as through a `transparent` variant, appears once. The
+/// derive already refuses two variants with one code.
 ///
 /// # Panics
 ///
@@ -76,7 +78,8 @@ pub fn schema<E: ApiError>() -> Schema {
     Schema::OneOf(one_of.build())
 }
 
-/// Whether `a` and `b` are the same schema, whatever the order of their required fields.
+/// Whether `a` and `b` are the same schema, whatever the order of their required
+/// fields.
 fn same(a: &RefOr<Schema>, b: &RefOr<Schema>) -> bool {
     let normal = |schema| serde_json::to_value(schema).ok().map(sort_required);
     normal(a) == normal(b)

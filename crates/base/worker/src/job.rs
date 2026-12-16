@@ -1,4 +1,5 @@
-//! A [`Job`], work a service runs over and over, and [`Measured`], which keeps its metrics.
+//! A [`Job`], work a service runs over and over, and [`Measured`], which keeps its
+//! metrics.
 
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
@@ -11,21 +12,22 @@ use uima_time::{Clock, SystemClock, TimestampExt as _};
 /// A job that runs over and over, such as a cleanup, through a runner such as
 /// [`periodic::Runner`](crate::periodic::Runner).
 pub trait Job: Send {
-    /// Names the job as `job_name` in logs and metrics. Each job in a service needs its own,
-    /// non-empty name, since jobs sharing a name share their metrics.
+    /// Names the job as `job_name` in logs and metrics. Each job in a service needs its
+    /// own, non-empty name, since jobs sharing a name share their metrics.
     fn name(&self) -> &str;
 
     /// Runs the job once.
     ///
-    /// A run that can take long checks `cancel` to stop early. It gives `Ok` once it ends cleanly,
-    /// done or stopped where it is safe to, and an error when something went wrong. After a run
-    /// panics, the next one runs on the same `self`, as the panic left it.
+    /// A run that can take long checks `cancel` to stop early. It gives `Ok` once it
+    /// ends cleanly, done or stopped where it is safe to, and an error when something
+    /// went wrong. After a run panics, the next one runs on the same `self`, as the
+    /// panic left it.
     fn run_once(&mut self, cancel: &CancelToken)
     -> impl Future<Output = anyhow::Result<()>> + Send;
 }
 
-/// The metrics of each run of a [`Measured`] job, with the job's name as their `job_name` label,
-/// as in its logs. Times are in unix seconds.
+/// The metrics of each run of a [`Measured`] job, with the job's name as their
+/// `job_name` label, as in its logs. Times are in unix seconds.
 #[metrics(labels(job_name: &str))]
 pub struct JobMetrics {
     /// When the last run ended, however it ended.
@@ -49,9 +51,11 @@ enum Outcome {
     Panicked,
 }
 
-/// A [`Job`] that keeps the [`JobMetrics`] of each of its runs, reading their time from `C`.
+/// A [`Job`] that keeps the [`JobMetrics`] of each of its runs, reading their time
+/// from `C`.
 ///
-/// A run that panics is counted, then goes on panicking, so the runner still sees the panic.
+/// A run that panics is counted, then goes on panicking, so the runner still sees
+/// the panic.
 pub struct Measured<J, C = SystemClock> {
     job: J,
     clock: C,

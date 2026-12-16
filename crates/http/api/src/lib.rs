@@ -34,10 +34,11 @@
 //!
 //! # The body
 //!
-//! Every error answers `{"error_code", "message", "data"}`, all three always present.
+//! Every error answers `{"error_code", "message", "data"}`, all three always
+//! present.
 //!
-//! - `error_code` names the kind of error, in kebab case. A code always comes with the same status
-//!   and the same shape of `data`.
+//! - `error_code` names the kind of error, in kebab case. A code always comes with
+//!   the same status and the same shape of `data`.
 //! - `message` is the error's `Display`, for a person to read.
 //! - `data` is what a client needs to act on the error, or `null`.
 

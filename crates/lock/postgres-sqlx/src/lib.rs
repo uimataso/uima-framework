@@ -1,4 +1,5 @@
-//! [`PostgresLockProvider`], a [`LockProvider`] that keeps leases in a Postgres table.
+//! [`PostgresLockProvider`], a [`LockProvider`] that keeps leases in a Postgres
+//! table.
 //!
 //! # Examples
 //!
@@ -23,10 +24,11 @@ use uima_client_postgres_sqlx::{PgContext as _, PostgresClient, Schema};
 use uima_core::{PortResult, Uuid};
 use uima_lock::{Extended, Lease, LockKey, LockProvider, TryAcquire, Ttl};
 
-/// The migrations that make the `uima_locks` table, to run with [`PostgresClient::migrate_in`].
+/// The migrations that make the `uima_locks` table, to run with
+/// [`PostgresClient::migrate_in`].
 ///
-/// Running instances of the release before keep working after a later release's migrations, but
-/// can't start again.
+/// Running instances of the release before keep working after a later release's
+/// migrations, but can't start again.
 pub fn migrator() -> &'static Migrator {
     static MIGRATOR: LazyLock<Migrator> = LazyLock::new(|| {
         let mut migrator = sqlx::migrate!("./migrations");
@@ -36,10 +38,11 @@ pub fn migrator() -> &'static Migrator {
     &MIGRATOR
 }
 
-/// A [`LockProvider`] on the `uima_locks` table of a schema, which [`migrator`] makes.
+/// A [`LockProvider`] on the `uima_locks` table of a schema, which [`migrator`]
+/// makes.
 ///
-/// Providers in two schemas keep their keys apart. A lease never let go stays in the table until
-/// its key is taken again.
+/// Providers in two schemas keep their keys apart. A lease never let go stays in
+/// the table until its key is taken again.
 #[derive(Debug, Clone)]
 pub struct PostgresLockProvider {
     postgres: PostgresClient,
@@ -98,8 +101,8 @@ mod query {
 
     // `table` is a quoted schema and a fixed name, never input.
 
-    /// Takes `key` for `token` in `table` when it is free or its lease has expired, giving whether
-    /// it did.
+    /// Takes `key` for `token` in `table` when it is free or its lease has expired,
+    /// giving whether it did.
     pub async fn acquire<'c>(
         e: impl PgExecutor<'c>,
         table: &str,
@@ -126,8 +129,8 @@ mod query {
         Ok(taken.is_some())
     }
 
-    /// Extends each of `leases` still held in `table` by its own ttl, giving the tokens of those it
-    /// did.
+    /// Extends each of `leases` still held in `table` by its own ttl, giving the tokens
+    /// of those it did.
     pub async fn extend<'c>(
         e: impl PgExecutor<'c>,
         table: &str,

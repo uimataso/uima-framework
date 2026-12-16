@@ -1,5 +1,5 @@
-//! Pagination: a [`PageRule`] checks a request's limit, and each kind of page has a query to read
-//! and a page that holds what the read returns.
+//! Pagination: a [`PageRule`] checks a request's limit, and each kind of page has a
+//! query to read and a page that holds what the read returns.
 
 mod offset;
 
@@ -8,8 +8,8 @@ use std::fmt;
 
 pub use offset::{CountedPage, OffsetPage, OffsetQuery};
 
-/// How a list pages: the limit when a request gives none, and the largest it may ask for. Every
-/// kind of page takes its limit from one.
+/// How a list pages: the limit when a request gives none, and the largest it may
+/// ask for. Every kind of page takes its limit from one.
 ///
 /// ```
 /// use uima_core::PageRule;
@@ -27,13 +27,13 @@ pub struct PageRule {
 }
 
 impl PageRule {
-    /// A rule with `default` as the limit when a request gives none and `max` as the largest it
-    /// may ask for.
+    /// A rule with `default` as the limit when a request gives none and `max` as the
+    /// largest it may ask for.
     ///
     /// # Panics
     ///
-    /// When `default` is 0 or above `max`, or `max` is above [`OffsetQuery::MAX_LIMIT`]. In a
-    /// `const`, that fails the build.
+    /// When `default` is 0 or above `max`, or `max` is above
+    /// [`OffsetQuery::MAX_LIMIT`]. In a `const`, that fails the build.
     pub const fn new(default: u32, max: u32) -> Self {
         assert!(
             0 < default && default <= max,
@@ -51,8 +51,8 @@ impl PageRule {
         self.max
     }
 
-    /// The offset query a request asks for, with the default limit when it gives none and offset
-    /// 0.
+    /// The offset query a request asks for, with the default limit when it gives none
+    /// and offset 0.
     ///
     /// Fails when `limit` is 0 or above the max.
     pub fn offset_query(
@@ -201,7 +201,8 @@ mod props {
 
     use super::*;
 
-    /// Any rule, often with a max of 1 or of `OffsetQuery::MAX_LIMIT`, and a default at its edges.
+    /// Any rule, often with a max of 1 or of `OffsetQuery::MAX_LIMIT`, and a default at
+    /// its edges.
     fn rule() -> impl Strategy<Value = PageRule> {
         prop_oneof![
             Just(1),
@@ -242,7 +243,8 @@ mod props {
         Ok(OffsetQuery::new(limit, offset.unwrap_or(0)))
     }
 
-    /// A list of up to 30 rows, and a query of 1 to 8 rows from up to just past its end.
+    /// A list of up to 30 rows, and a query of 1 to 8 rows from up to just past its
+    /// end.
     fn read() -> impl Strategy<Value = (u32, OffsetQuery)> {
         (0..=30_u32, 1..=8_u32, 0..=35_u32)
             .prop_map(|(total, limit, offset)| (total, OffsetQuery::new(limit, offset)))

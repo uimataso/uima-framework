@@ -2,7 +2,8 @@
 
 use std::fmt;
 
-/// Defines a newtype over [`Uuid`](crate::Uuid) for one entity's uid, such as a user's or a post's.
+/// Defines a newtype over [`Uuid`](crate::Uuid) for one entity's uid, such as a
+/// user's or a post's.
 ///
 /// ```
 /// uima_core::uid!(

@@ -21,7 +21,8 @@ pub fn once<T>(slot: &mut Option<T>, value: T, meta: &ParseNestedMeta<'_>) -> sy
     Ok(())
 }
 
-/// Sets `slot`, for a key without a value, unless the key in `meta` was given before.
+/// Sets `slot`, for a key without a value, unless the key in `meta` was given
+/// before.
 pub fn flag(slot: &mut bool, meta: &ParseNestedMeta<'_>) -> syn::Result<()> {
     if *slot {
         return Err(twice(meta));
@@ -55,8 +56,9 @@ fn expected(keys: &[&str]) -> String {
     }
 }
 
-/// The path to the crate a derive's code goes through: what `#[<attr>(crate = path)]` on `input`
-/// gives, or `default`, such as `::uima_metrics`.
+/// The path to the crate a derive's code goes through: what
+/// `#[<attr>(crate = path)]` on `input` gives, or `default`, such as
+/// `::uima_metrics`.
 ///
 /// `crate` is the only key `attr` takes on the type itself.
 ///

@@ -13,12 +13,12 @@ use crate::Job;
 #[cfg(test)]
 mod tests;
 
-/// The metrics of a [`Locked`] job's lock, with the job's name as their `job_name` label, as in
-/// its logs.
+/// The metrics of a [`Locked`] job's lock, with the job's name as their `job_name`
+/// label, as in its logs.
 #[metrics(labels(job_name: &str))]
 pub struct LockedMetrics {
-    /// Tries to take the job's lock, by how each went, as taken, busy (held by another instance)
-    /// or failed.
+    /// Tries to take the job's lock, by how each went, as taken, busy (held by another
+    /// instance) or failed.
     #[metric(name = "job_lock_tries_total", labels(outcome: LockTry))]
     lock_tries: Counter,
 
@@ -36,15 +36,16 @@ enum LockTry {
     Failed,
 }
 
-/// A [`Job`] that runs only when it takes the lock on its key, so of the instances running it,
-/// one runs at a time.
+/// A [`Job`] that runs only when it takes the lock on its key, so of the instances
+/// running it, one runs at a time.
 ///
 /// It keeps the [`LockedMetrics`].
 ///
-/// A run another instance holds the lock for is left to it, without running the job. One whose
-/// lock can't be taken fails. The lock is kept for the run by the
-/// [`LockDriver`](uima_lock::LockDriver) the service runs beside, and let go after. A run that
-/// loses it, while `cancel` hasn't come, has the job cancelled and fails.
+/// A run another instance holds the lock for is left to it, without running the
+/// job. One whose lock can't be taken fails. The lock is kept for the run by the
+/// [`LockDriver`](uima_lock::LockDriver) the service runs beside, and let go after.
+/// A run that loses it, while `cancel` hasn't come, has the job cancelled and
+/// fails.
 pub struct Locked<J, L> {
     job: J,
     lock: L,

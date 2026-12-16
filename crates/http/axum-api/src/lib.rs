@@ -1,9 +1,10 @@
 //! A JSON API on axum, answering its errors with the body of `uima-http-api`.
 //!
-//! - An app's error derives [`IntoResponse`](macro@IntoResponse) beside `ApiError`, so a handler
-//!   returns it.
-//! - [`ApiJson`], [`ApiQuery`] and [`ApiPath`] take the place of axum's, so a request they refuse
-//!   answers one of `FrameworkError`'s codes. Any other extractor refuses with axum's own text.
+//! - An app's error derives [`IntoResponse`](macro@IntoResponse) beside `ApiError`,
+//!   so a handler returns it.
+//! - [`ApiJson`], [`ApiQuery`] and [`ApiPath`] take the place of axum's, so a
+//!   request they refuse answers one of `FrameworkError`'s codes. Any other
+//!   extractor refuses with axum's own text.
 //! - [`with_fallbacks`] answers a path or method no route takes.
 //!
 //! # Examples
@@ -63,11 +64,12 @@ use uima_http_axum::{ErrorCode, LoggedError};
 pub use extract::{ApiJson, ApiPath, ApiQuery, ApiRejection};
 pub use uima_http_axum_api_macro::IntoResponse;
 
-/// Builds the response to `error`, with its status, its [`ErrorResponse`] and its [`ErrorCode`].
+/// Builds the response to `error`, with its status, its [`ErrorResponse`] and its
+/// [`ErrorCode`].
 ///
 /// A 5xx response also carries the error's `{:?}` as a [`LoggedError`], for
-/// `uima_http_axum::Trace` to log. An `unauthorized` or `invalid-auth-token` one has the
-/// `www-authenticate` header RFC 6750 asks for.
+/// `uima_http_axum::Trace` to log. An `unauthorized` or `invalid-auth-token` one
+/// has the `www-authenticate` header RFC 6750 asks for.
 ///
 /// [`IntoResponse`](macro@IntoResponse) derives an `IntoResponse` that calls it.
 pub fn error_response(error: &(impl ApiError + fmt::Debug + ?Sized)) -> Response {
@@ -86,13 +88,13 @@ pub fn error_response(error: &(impl ApiError + fmt::Debug + ?Sized)) -> Response
     response
 }
 
-/// `router` with a path it has no route for answering `not-found`, and a method its path doesn't
-/// take answering `method-not-allowed`.
+/// `router` with a path it has no route for answering `not-found`, and a method its
+/// path doesn't take answering `method-not-allowed`.
 ///
-/// Call it on the outermost router, once every route is added. `method-not-allowed` covers only
-/// the routes already there, so a route added later, or one of a router that this one is merged
-/// into, answers axum's empty 405. A router that nests this one answers its own unknown paths with
-/// axum's empty 404.
+/// Call it on the outermost router, once every route is added. `method-not-allowed`
+/// covers only the routes already there, so a route added later, or one of a router
+/// that this one is merged into, answers axum's empty 405. A router that nests this
+/// one answers its own unknown paths with axum's empty 404.
 pub fn with_fallbacks<S>(router: Router<S>) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,

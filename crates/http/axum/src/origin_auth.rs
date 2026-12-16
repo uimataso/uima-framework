@@ -13,19 +13,21 @@ use tracing::warn;
 use crate::paths::Paths;
 
 uima_core::secret!(
-    /// The secret the proxy in front adds to every request, 32 to 256 visible ASCII characters.
+    /// The secret the proxy in front adds to every request, 32 to 256 visible ASCII
+    /// characters.
     pub OriginSecret,
     len = 32..=256,
     chars = |c| c.is_ascii_graphic(),
 );
 
-/// Refuses a request that doesn't carry the secret the proxy in front, such as Cloudflare, adds in
-/// the [`HEADER`](Self::HEADER) header, so a request sent straight to the host gets a `403` with
-/// no body. Under `Router::layer`, axum adds an `allow` header to a refusal on a route that has
-/// other methods, naming them, as it does through the proxy to anyone.
+/// Refuses a request that doesn't carry the secret the proxy in front, such as
+/// Cloudflare, adds in the [`HEADER`](Self::HEADER) header, so a request sent
+/// straight to the host gets a `403` with no body. Under `Router::layer`, axum adds
+/// an `allow` header to a refusal on a route that has other methods, naming them,
+/// as it does through the proxy to anyone.
 ///
-/// A request that passes goes on without the header, so the secret doesn't reach the layers and
-/// the handler inside this one.
+/// A request that passes goes on without the header, so the secret doesn't reach
+/// the layers and the handler inside this one.
 #[derive(Debug, Clone)]
 pub struct OriginAuth {
     // Shared, since axum clones the layer's service, this included, for every request.
@@ -45,8 +47,9 @@ impl OriginAuth {
         }
     }
 
-    /// Lets every request through, for running without the proxy, such as on a developer's
-    /// machine, and logs a warning saying so. When to turn the check off is the service's call.
+    /// Lets every request through, for running without the proxy, such as on a
+    /// developer's machine, and logs a warning saying so. When to turn the check off is
+    /// the service's call.
     pub fn disabled() -> Self {
         warn!(
             "origin auth is off, accepting requests that bypass the proxy in front of the service"
@@ -58,8 +61,8 @@ impl OriginAuth {
         }
     }
 
-    /// Lets requests to `paths` through without the secret, such as the health check the host
-    /// sends itself. A path matches as the [crate docs](crate#paths) say.
+    /// Lets requests to `paths` through without the secret, such as the health check
+    /// the host sends itself. A path matches as the [crate docs](crate#paths) say.
     ///
     /// # Panics
     ///

@@ -7,7 +7,8 @@ use uima_testing::{check, run_case};
 use super::*;
 use crate::refresh::RefreshToken;
 
-/// How many times a case of writes at once runs, each a new chance for them to interleave.
+/// How many times a case of writes at once runs, each a new chance for them to
+/// interleave.
 const AT_ONCE: usize = 20;
 
 /// Runs every case, each on its own store from `isolated`.
@@ -576,8 +577,8 @@ fn token() -> TokenHash {
     TokenHash::of(&RefreshToken::generate())
 }
 
-/// `secs` seconds and some microseconds after a fixed time, so a store that drops microseconds
-/// fails.
+/// `secs` seconds and some microseconds after a fixed time, so a store that drops
+/// microseconds fails.
 fn at(secs: i64) -> Timestamp {
     Timestamp::from_microsecond(1_798_761_600_123_457 + secs * 1_000_000)
         .expect("a time in 2027 is in range")

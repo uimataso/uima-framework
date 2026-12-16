@@ -11,7 +11,8 @@ impl Paths {
     ///
     /// # Panics
     ///
-    /// If one of `paths` doesn't start with `/` or holds a `?` or `#`, as no request's path does.
+    /// If one of `paths` doesn't start with `/` or holds a `?` or `#`, as no request's
+    /// path does.
     pub(crate) fn extend<P: AsRef<str>>(&mut self, paths: impl IntoIterator<Item = P>) {
         let added = paths.into_iter().map(|path| {
             let path = path.as_ref();

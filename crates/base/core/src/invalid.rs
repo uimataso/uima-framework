@@ -3,13 +3,14 @@
 use std::error::Error;
 use std::fmt;
 
-/// A newtype whose errors are [`Invalid<Self>`](Invalid). The macros implement it, and a
-/// hand-written newtype can too.
+/// A newtype whose errors are [`Invalid<Self>`](Invalid). The macros implement it,
+/// and a hand-written newtype can too.
 pub trait Newtype {
     /// The type's name, as error messages show it.
     const NAME: &'static str;
-    /// What can be wrong with a value, such as [`CountErrorKind`](crate::CountErrorKind). Its
-    /// message follows the type's name: "can't exceed 3, received: 4".
+    /// What can be wrong with a value, such as
+    /// [`CountErrorKind`](crate::CountErrorKind). Its message follows the type's name:
+    /// "can't exceed 3, received: 4".
     type Kind: fmt::Debug + fmt::Display;
 }
 
@@ -25,8 +26,8 @@ pub trait Newtype {
 /// assert_eq!(error.to_string(), "Retries can't exceed 3, received: 4");
 /// ```
 ///
-/// To handle each kind, match on [`into_kind`](Self::into_kind). Matching on `kind()` needs a
-/// `Rule(_)` arm even for a `text!` type without a `rule`:
+/// To handle each kind, match on [`into_kind`](Self::into_kind). Matching on
+/// `kind()` needs a `Rule(_)` arm even for a `text!` type without a `rule`:
 ///
 /// ```
 /// use uima_core::{Invalid, TextErrorKind};

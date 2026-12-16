@@ -6,20 +6,21 @@ use uima_core::InvalidPage;
 
 use crate::ApiError;
 
-/// The errors the framework answers with, for an app's error enum to wrap in a `transparent`
-/// variant.
+/// The errors the framework answers with, for an app's error enum to wrap in a
+/// `transparent` variant.
 #[derive(Debug, ApiError)]
 #[api(crate = crate)]
 #[non_exhaustive]
 pub enum FrameworkError {
-    /// The body isn't of a type the route takes, such as JSON without its `content-type`.
+    /// The body isn't of a type the route takes, such as JSON without its
+    /// `content-type`.
     #[api(status = 415, no_data)]
     UnsupportedMediaType { message: String },
     /// The body isn't valid JSON.
     #[api(status = 400, no_data)]
     InvalidJson { message: String },
-    /// The body is JSON, but not what the route takes, such as with a field missing or of another
-    /// type.
+    /// The body is JSON, but not what the route takes, such as with a field missing or
+    /// of another type.
     #[api(status = 422, no_data)]
     InvalidBody { message: String },
     /// The body is over the route's limit.
@@ -37,9 +38,10 @@ pub enum FrameworkError {
     /// The request's access token isn't one the service signed, or has expired.
     #[api(status = 401, no_data)]
     InvalidAuthToken { message: String },
-    /// The refresh token a client trades for new tokens is malformed, unknown, revoked, expired or
-    /// reused, so the client signs in again. It's a 400, the status OAuth 2.0 gives its
-    /// `invalid_grant`, so a client that refreshes on a 401 doesn't refresh again.
+    /// The refresh token a client trades for new tokens is malformed, unknown, revoked,
+    /// expired or reused, so the client signs in again. It's a 400, the status OAuth
+    /// 2.0 gives its `invalid_grant`, so a client that refreshes on a 401 doesn't
+    /// refresh again.
     #[api(status = 400)]
     InvalidRefreshToken,
     /// No such path, or nothing at it.
@@ -51,15 +53,15 @@ pub enum FrameworkError {
     /// A page's limit is 0.
     #[api(status = 400)]
     InvalidLimit,
-    /// A request names or asks for more items than the route takes, such as a page limit above
-    /// the max.
+    /// A request names or asks for more items than the route takes, such as a page
+    /// limit above the max.
     #[api(status = 400)]
     TooManyItems { limit: usize, actual: usize },
     /// The service couldn't answer in time, such as waiting for a database connection.
     #[api(status = 503)]
     Timeout,
-    /// Anything else. Its error is never answered, but in `data` when this crate is built with
-    /// `debug_assertions`.
+    /// Anything else. Its error is never answered, but in `data` when this crate is
+    /// built with `debug_assertions`.
     #[api(status = 500, debug_data)]
     InternalError(anyhow::Error),
 }
@@ -103,10 +105,11 @@ impl From<anyhow::Error> for FrameworkError {
     }
 }
 
-/// `invalid-limit` for a limit of 0, and `too-many-items` for one above the rule's max.
+/// `invalid-limit` for a limit of 0, and `too-many-items` for one above the rule's
+/// max.
 ///
-/// `?` converts only once, so an app error that wraps [`FrameworkError`] converts the refusal
-/// through it:
+/// `?` converts only once, so an app error that wraps [`FrameworkError`] converts
+/// the refusal through it:
 ///
 /// ```
 /// use uima_core::{InvalidPage, OffsetQuery, PageRule};

@@ -33,31 +33,36 @@ const SENSITIVE: [HeaderName; 5] = [
 /// The longest request id kept from a request.
 const MAX_REQUEST_ID_LEN: usize = 128;
 
-/// Logs each request in a `request` span tagged with a request id, keeping credentials out of the
-/// log.
+/// Logs each request in a `request` span tagged with a request id, keeping
+/// credentials out of the log.
 ///
 /// What it logs, and the filter that keeps each:
 ///
-/// - The `request` span, at `INFO` under the `uima_http_axum::trace` target, with the request's
-///   `method`, `uri` and `request_id`. Every event logged while handling the request at `info` or
-///   above, such as the handler's `error!`, carries them. `uima_http_axum=info` keeps it; `warn`
-///   or `my_app=info` leaves it and its fields off.
-/// - The start and finish events, at `DEBUG` under `tower_http` targets; `tower_http=debug` keeps
-///   them.
-/// - A 5xx response, once at `ERROR` under `uima_http_axum::trace` with the [`LoggedError`] it
-///   carries, and an error the inner service returns in place of a response. `warn` keeps them,
-///   without the span's fields; `tower_http=debug` or `my_app=info` alone doesn't.
+/// - The `request` span, at `INFO` under the `uima_http_axum::trace` target, with
+///   the request's `method`, `uri` and `request_id`. Every event logged while
+///   handling the request at `info` or above, such as the handler's `error!`,
+///   carries them. `uima_http_axum=info` keeps it; `warn` or `my_app=info` leaves
+///   it and its fields off.
+/// - The start and finish events, at `DEBUG` under `tower_http` targets;
+///   `tower_http=debug` keeps them.
+/// - A 5xx response, once at `ERROR` under `uima_http_axum::trace` with the
+///   [`LoggedError`] it carries, and an error the inner service returns in place of
+///   a response. `warn` keeps them, without the span's fields; `tower_http=debug`
+///   or `my_app=info` alone doesn't.
 /// - A response whose body fails after its status went out isn't logged.
 ///
-/// The `uri` is the request's path, as the [crate docs](crate#paths) say this layer sees it. The
-/// query is left out, as it can carry a secret or personal data, such as a token in a link.
+/// The `uri` is the request's path, as the [crate docs](crate#paths) say this layer
+/// sees it. The query is left out, as it can carry a secret or personal data, such
+/// as a token in a link.
 ///
-/// The request id is the request's `x-request-id` when that is 1 to 128 visible ASCII characters,
-/// and a new UUID otherwise, so a client can't put a long or unprintable value on every line the
-/// request logs, and the response carries it back. Headers that carry credentials, such as
-/// `authorization`, `cookie`, `set-cookie` and the [`OriginAuth`] header, are marked sensitive, so
-/// a log of them shows `Sensitive` instead of the value. A request's are marked before the layers
-/// and the handler inside this one see them, and a response's as it leaves this layer.
+/// The request id is the request's `x-request-id` when that is 1 to 128 visible
+/// ASCII characters, and a new UUID otherwise, so a client can't put a long or
+/// unprintable value on every line the request logs, and the response carries it
+/// back. Headers that carry credentials, such as `authorization`, `cookie`,
+/// `set-cookie` and the [`OriginAuth`] header, are marked sensitive, so a log of
+/// them shows `Sensitive` instead of the value. A request's are marked before the
+/// layers and the handler inside this one see them, and a response's as it leaves
+/// this layer.
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
 pub struct Trace;
@@ -154,8 +159,8 @@ impl<B> MakeSpan<B> for RequestSpan {
     }
 }
 
-/// An error a response carries in its extensions, for [`Trace`] to log with a 5xx response, such as
-/// the chain of the error the response answers.
+/// An error a response carries in its extensions, for [`Trace`] to log with a 5xx
+/// response, such as the chain of the error the response answers.
 ///
 /// ```
 /// use axum::http::StatusCode;
@@ -176,11 +181,12 @@ impl LoggedError {
     }
 }
 
-/// The `error_code` an error response carries in its extensions, for a layer to read.
+/// The `error_code` an error response carries in its extensions, for a layer to
+/// read.
 ///
-/// Only a response `uima_http_axum_api::error_response` built has one; a layer gets `None` for
-/// any other error response, such as an axum extractor's own rejection or the 403 of
-/// [`OriginAuth`] and [`SameOrigin`](crate::SameOrigin).
+/// Only a response `uima_http_axum_api::error_response` built has one; a layer gets
+/// `None` for any other error response, such as an axum extractor's own rejection
+/// or the 403 of [`OriginAuth`] and [`SameOrigin`](crate::SameOrigin).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ErrorCode(&'static str);
 
@@ -196,8 +202,9 @@ impl ErrorCode {
     }
 }
 
-/// Logs a 5xx response once, with its [`LoggedError`], and an error the inner service returns in
-/// place of a response; `tower_http`'s debug event for every response stays.
+/// Logs a 5xx response once, with its [`LoggedError`], and an error the inner
+/// service returns in place of a response; `tower_http`'s debug event for every
+/// response stays.
 #[derive(Debug, Clone, Copy)]
 pub struct ResponseLog;
 

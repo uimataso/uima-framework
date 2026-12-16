@@ -8,37 +8,40 @@
 //!
 //! # Filter
 //!
-//! The filter comes from `RUST_LOG` (see the [directive syntax]). When it is unset, empty or
-//! invalid, the default filter given here is used; an invalid one is warned about once the
-//! subscriber is up.
+//! The filter comes from `RUST_LOG` (see the [directive syntax]). When it is unset,
+//! empty or invalid, the default filter given here is used; an invalid one is
+//! warned about once the subscriber is up.
 //!
 //! # Colors
 //!
-//! Logs go to stdout, colored when stdout is a terminal. The environment can override that:
+//! Logs go to stdout, colored when stdout is a terminal. The environment can
+//! override that:
 //!
 //! - `NO_COLOR` set: off.
 //! - `FORCE_COLOR` set: on, even with `NO_COLOR` set.
 //!
-//! A variable counts as set when it isn't empty, whatever its value, so `FORCE_COLOR=0` turns
-//! colors on too. `CLICOLOR` and `CLICOLOR_FORCE` are ignored.
+//! A variable counts as set when it isn't empty, whatever its value, so
+//! `FORCE_COLOR=0` turns colors on too. `CLICOLOR` and `CLICOLOR_FORCE` are
+//! ignored.
 //!
 //! # Panic hook
 //!
-//! Installing the subscriber also replaces the panic hook, so a panic anywhere in the process, on
-//! any thread and caught or not, is one `error` event with target `panic`, in place of the default
-//! hook's lines on stderr:
+//! Installing the subscriber also replaces the panic hook, so a panic anywhere in
+//! the process, on any thread and caught or not, is one `error` event with target
+//! `panic`, in place of the default hook's lines on stderr:
 //!
 //! ```text
 //! ERROR panic: panicked: index out of bounds: the len is 0 but the index is 3 thread="tokio-runtime-worker" location=src/users.rs:27:18
 //! ```
 //!
-//! The filter always lets it through, whatever `RUST_LOG` says, even `panic=off`. With
-//! `RUST_BACKTRACE` set, the event carries the backtrace too. A panic before the subscriber is
-//! installed still goes to the default hook.
+//! The filter always lets it through, whatever `RUST_LOG` says, even `panic=off`.
+//! With `RUST_BACKTRACE` set, the event carries the backtrace too. A panic before
+//! the subscriber is installed still goes to the default hook.
 //!
 //! # Features
 //!
-//! - `testing`: adds the `testing` module, with `LogCapture` to check what a test logged.
+//! - `testing`: adds the `testing` module, with `LogCapture` to check what a test
+//!   logged.
 //!
 //! [directive syntax]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html#directives
 
@@ -58,13 +61,15 @@ use tracing_subscriber::{EnvFilter, Layer, Registry};
 #[cfg(feature = "testing")]
 pub mod testing;
 
-/// Installs the subscriber, with `default_filter` for when `RUST_LOG` is unset or invalid.
+/// Installs the subscriber, with `default_filter` for when `RUST_LOG` is unset or
+/// invalid.
 ///
 /// Same as `Builder::new(default_filter).init()`.
 ///
 /// # Panics
 ///
-/// If `default_filter` isn't a valid filter, or a global subscriber is already installed.
+/// If `default_filter` isn't a valid filter, or a global subscriber is already
+/// installed.
 pub fn init(default_filter: impl Into<String>) {
     Builder::new(default_filter).init();
 }
@@ -86,11 +91,11 @@ impl Builder {
         }
     }
 
-    /// Whether to print each event on stdout as one line, with every newline in it as `\n`. Off by
-    /// default.
+    /// Whether to print each event on stdout as one line, with every newline in it as
+    /// `\n`. Off by default.
     ///
-    /// For a log collector that reads line by line, which takes each line of a panic's message or
-    /// an error's `Debug` as an event of its own.
+    /// For a log collector that reads line by line, which takes each line of a panic's
+    /// message or an error's `Debug` as an event of its own.
     ///
     /// ```no_run
     /// use std::io::IsTerminal as _;
@@ -110,7 +115,8 @@ impl Builder {
         self
     }
 
-    /// Installs the subscriber as the global default, and the panic hook that logs through it.
+    /// Installs the subscriber as the global default, and the panic hook that logs
+    /// through it.
     ///
     /// # Panics
     ///
@@ -140,8 +146,8 @@ impl Builder {
 
 type BoxedLayer = Box<dyn Layer<Registry> + Send + Sync>;
 
-/// The subscriber [`Builder::init`] installs, with the stdout writer as a parameter so tests can
-/// read what it prints.
+/// The subscriber [`Builder::init`] installs, with the stdout writer as a parameter
+/// so tests can read what it prints.
 fn subscriber<W>(
     filter: EnvFilter,
     layers: Vec<BoxedLayer>,
@@ -224,8 +230,9 @@ fn log_panic(info: &PanicHookInfo<'_>, backtrace: &Backtrace) {
     }
 }
 
-/// Returns `rust_log` as the filter, or `default` when `rust_log` is unset, blank or invalid.
-/// An invalid `rust_log` also returns its error, for the caller to log once the subscriber is up.
+/// Returns `rust_log` as the filter, or `default` when `rust_log` is unset, blank
+/// or invalid. An invalid `rust_log` also returns its error, for the caller to log
+/// once the subscriber is up.
 ///
 /// # Panics
 ///
@@ -295,8 +302,8 @@ mod tests {
         check!(logged.contains("panicked: broken"), "{logged}");
     }
 
-    /// What `panicking` logs through a subscriber writing to a [`Captured`], as the panic hook
-    /// installed now logs it.
+    /// What `panicking` logs through a subscriber writing to a [`Captured`], as the
+    /// panic hook installed now logs it.
     fn panic_logged_through(panicking: impl FnOnce() + std::panic::UnwindSafe) -> String {
         panic_logged_with("info", panicking)
     }
@@ -522,8 +529,8 @@ mod tests {
         check!(invalid.is_some());
     }
 
-    /// What an event whose message, field and span field each hold a newline prints, and one more
-    /// event after it.
+    /// What an event whose message, field and span field each hold a newline prints,
+    /// and one more event after it.
     fn printed(options: FormatOptions) -> String {
         let stdout = Captured::default();
         let writer = stdout.clone();

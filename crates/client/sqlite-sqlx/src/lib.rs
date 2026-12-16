@@ -26,11 +26,13 @@
 //!
 //! - One process opens it, so a service on it runs one instance.
 //! - A commit is on disk once it returns.
-//! - Foreign keys are checked on every connection, which SQLite leaves off by default.
+//! - Foreign keys are checked on every connection, which SQLite leaves off by
+//!   default.
 //!
 //! # Features
 //!
-//! - `testing`: adds the `testing` module, with `TestSqlite` for a database per test case.
+//! - `testing`: adds the `testing` module, with `TestSqlite` for a database per
+//!   test case.
 
 use std::fmt;
 
@@ -59,7 +61,8 @@ pub use sqlite_path::{SqlitePath, SqlitePathErrorKind};
 pub use table_prefix::{TablePrefix, TablePrefixErrorKind};
 pub use transaction::SqliteTransaction;
 
-/// The placeholder a migration run by [`SqliteClient::migrate_in`] writes where the prefix goes.
+/// The placeholder a migration run by [`SqliteClient::migrate_in`] writes where the
+/// prefix goes.
 pub const PREFIX_PLACEHOLDER: &str = "{prefix}";
 
 /// A pool of connections to one database file.
@@ -70,13 +73,14 @@ pub struct SqliteClient {
 }
 
 impl SqliteClient {
-    /// Opens the database file at `path`, creating it when it isn't there, giving up after
-    /// `acquire_timeout`.
+    /// Opens the database file at `path`, creating it when it isn't there, giving up
+    /// after `acquire_timeout`.
     ///
     /// Fails when:
     ///
-    /// - the file's directory isn't there, as the app doesn't create it, so a volume that isn't
-    ///   mounted fails here rather than leaving the database somewhere it doesn't last;
+    /// - the file's directory isn't there, as the app doesn't create it, so a volume
+    ///   that isn't mounted fails here rather than leaving the database somewhere it
+    ///   doesn't last;
     /// - the directory can't be read;
     /// - the file isn't a SQLite database;
     /// - the file can't be put in WAL journal mode.
@@ -131,12 +135,12 @@ impl SqliteClient {
         Ok(())
     }
 
-    /// Runs a crate's `migrator` with each [`PREFIX_PLACEHOLDER`] in its migrations replaced by
-    /// `prefix`, recording what ran in the migrator's table, named with `prefix` in front, so two
-    /// prefixes keep their tables and records apart.
+    /// Runs a crate's `migrator` with each [`PREFIX_PLACEHOLDER`] in its migrations
+    /// replaced by `prefix`, recording what ran in the migrator's table, named with
+    /// `prefix` in front, so two prefixes keep their tables and records apart.
     ///
-    /// Fails when a migration has no placeholder, or has what looks like a misspelled one, such
-    /// as `{prefx}`, since its names would then clash with another prefix's.
+    /// Fails when a migration has no placeholder, or has what looks like a misspelled
+    /// one, such as `{prefx}`, since its names would then clash with another prefix's.
     pub async fn migrate_in(
         &self,
         prefix: &TablePrefix,
@@ -159,8 +163,8 @@ impl SqliteClient {
         &self.pool
     }
 
-    /// A connection from the pool, back in it when dropped, so a repo runs a statement the same
-    /// way here and on a [`SqliteTransaction`].
+    /// A connection from the pool, back in it when dropped, so a repo runs a statement
+    /// the same way here and on a [`SqliteTransaction`].
     pub async fn conn(&self) -> Result<PoolConnection<sqlx::Sqlite>, Failure> {
         self.pool
             .acquire()
@@ -182,7 +186,8 @@ impl fmt::Debug for SqliteClient {
     }
 }
 
-/// Whether the file at `path` is there, failing when its directory isn't or can't be read.
+/// Whether the file at `path` is there, failing when its directory isn't or can't
+/// be read.
 async fn file_exists(path: &SqlitePath) -> anyhow::Result<bool> {
     let is_dir = match tokio::fs::metadata(path.dir()).await {
         Ok(metadata) => metadata.is_dir(),
@@ -200,7 +205,8 @@ async fn file_exists(path: &SqlitePath) -> anyhow::Result<bool> {
         .with_context(|| format!("failed to open {path}"))
 }
 
-/// `migrator` with `prefix` in place of each placeholder and in front of its table name.
+/// `migrator` with `prefix` in place of each placeholder and in front of its table
+/// name.
 fn prefixed(prefix: &TablePrefix, migrator: &Migrator) -> anyhow::Result<Migrator> {
     let mut migrations = Vec::new();
     for migration in migrator.iter() {
@@ -232,7 +238,8 @@ fn prefixed(prefix: &TablePrefix, migrator: &Migrator) -> anyhow::Result<Migrato
     Ok(prefixed)
 }
 
-/// The first `{word}` in `sql`, of lowercase letters and `_`, which reads as a placeholder.
+/// The first `{word}` in `sql`, of lowercase letters and `_`, which reads as a
+/// placeholder.
 fn placeholder_left(sql: &str) -> Option<&str> {
     let mut rest = sql;
     while let Some(start) = rest.find('{') {

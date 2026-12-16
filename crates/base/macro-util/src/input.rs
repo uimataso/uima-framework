@@ -22,8 +22,8 @@ pub fn data_enum<'a>(input: &'a syn::DeriveInput, what: &str) -> syn::Result<&'a
     }
 }
 
-/// The named fields of the struct `input` is, or an error at its name, or at the fields that
-/// aren't named.
+/// The named fields of the struct `input` is, or an error at its name, or at the
+/// fields that aren't named.
 pub fn named_fields<'a>(
     input: &'a syn::DeriveInput,
     what: &str,

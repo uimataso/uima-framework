@@ -1,4 +1,5 @@
-//! Keeps a project's migrations safe to run, with a `migrations.lock` committed beside them.
+//! Keeps a project's migrations safe to run, with a `migrations.lock` committed
+//! beside them.
 //!
 //! # Examples
 //!
@@ -24,24 +25,26 @@ const LOCK: &str = "migrations.lock";
 /// The environment variable that locks the new migrations.
 const UPDATE: &str = "UPDATE_MIGRATIONS_LOCK";
 
-/// Checks the migrations in `dir` against the `migrations.lock` there, which has a line per
-/// migration with its name and checksum.
+/// Checks the migrations in `dir` against the `migrations.lock` there, which has a
+/// line per migration with its name and checksum.
 ///
 /// With the lock file committed:
 ///
-/// - A locked migration can't change, go away or be renamed unless its line does too, which shows
-///   in review. A database that ran a migration refuses to migrate once it changes or goes away.
-/// - A new migration's number is above every locked one's, so every database runs them in the same
-///   order.
-/// - Two branches that each add a migration conflict in git, so the later one to merge rebases
-///   and sees the other's number.
+/// - A locked migration can't change, go away or be renamed unless its line does
+///   too, which shows in review. A database that ran a migration refuses to migrate
+///   once it changes or goes away.
+/// - A new migration's number is above every locked one's, so every database runs
+///   them in the same order.
+/// - Two branches that each add a migration conflict in git, so the later one to
+///   merge rebases and sees the other's number.
 ///
-/// Run the test with `UPDATE_MIGRATIONS_LOCK=1` to lock the new migrations, which leaves the lines
-/// already there alone. Down migrations aren't checked.
+/// Run the test with `UPDATE_MIGRATIONS_LOCK=1` to lock the new migrations, which
+/// leaves the lines already there alone. Down migrations aren't checked.
 ///
 /// # Panics
 ///
-/// If a migration breaks a rule above or isn't locked, or a file can't be read or written.
+/// If a migration breaks a rule above or isn't locked, or a file can't be read or
+/// written.
 pub async fn check_migrations_lock(dir: impl AsRef<Path>) {
     let update = env::var_os(UPDATE).is_some();
     if let Err(problem) = check_dir(dir.as_ref(), update).await {
@@ -88,7 +91,8 @@ struct Entry {
 
 /// The migrations in `dir` by number, down migrations left out.
 ///
-/// Read from disk, since `sqlx::migrate!` doesn't notice a file added after the last build.
+/// Read from disk, since `sqlx::migrate!` doesn't notice a file added after the
+/// last build.
 async fn migrations(dir: &Path) -> Result<BTreeMap<i64, Entry>, String> {
     let unreadable = |error: &dyn std::fmt::Display| {
         format!(
@@ -204,7 +208,8 @@ fn parse_line(line: &str) -> Option<Entry> {
     })
 }
 
-/// The migrations in `files` to add to `locked`, in order, or every rule the files break.
+/// The migrations in `files` to add to `locked`, in order, or every rule the files
+/// break.
 fn new_migrations(locked: &[Entry], mut files: BTreeMap<i64, Entry>) -> Result<Vec<Entry>, String> {
     let mut problems = Vec::new();
 
@@ -314,7 +319,8 @@ mod tests {
             fs::write(self.dir().join(LOCK), lock).unwrap();
         }
 
-        /// The problem the check finds, the same when updating, which leaves the lock file alone.
+        /// The problem the check finds, the same when updating, which leaves the lock file
+        /// alone.
         async fn problem(&self) -> String {
             let lock = self.lock();
             let problem = check_dir(&self.dir(), false).await.unwrap_err();

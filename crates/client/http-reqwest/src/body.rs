@@ -11,8 +11,8 @@ use serde_json::error::Category;
 
 use crate::HttpError;
 
-/// Why an answer's body couldn't be read or parsed, telling where a parse failed but never what
-/// the body holds.
+/// Why an answer's body couldn't be read or parsed, telling where a parse failed
+/// but never what the body holds.
 #[derive(Debug)]
 pub struct BodyError {
     pub(crate) reason: BodyReason,
@@ -49,7 +49,8 @@ impl BodyError {
     }
 }
 
-/// Only its reason, whose source is its own, so a chain of messages tells the reason once.
+/// Only its reason, whose source is its own, so a chain of messages tells the
+/// reason once.
 impl fmt::Display for BodyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.reason.fmt(f)
@@ -113,8 +114,8 @@ pub(crate) async fn read_capped(
     Ok(body)
 }
 
-/// `bytes` parsed as JSON, failing with where the parse failed but not serde's message, which
-/// quotes the body.
+/// `bytes` parsed as JSON, failing with where the parse failed but not serde's
+/// message, which quotes the body.
 pub(crate) fn parse_json<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, BodyReason> {
     serde_json::from_slice(bytes).map_err(|error| BodyReason::NotJson {
         category: match error.classify() {

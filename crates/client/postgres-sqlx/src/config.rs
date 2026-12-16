@@ -10,16 +10,17 @@ use uima_core::{Invalid, InvalidDuration, Newtype, parse_duration};
 
 use crate::MaxConnections;
 
-/// The longest timeout, `i32::MAX` milliseconds, which Postgres takes for `lock_timeout`, and
-/// which keeps the pool's deadlines far from overflowing the clock.
+/// The longest timeout, `i32::MAX` milliseconds, which Postgres takes for
+/// `lock_timeout`, and which keeps the pool's deadlines far from overflowing the
+/// clock.
 const MAX_TIMEOUT: Duration = Duration::from_millis(2_147_483_647);
 
 uima_core::duration!(
-    /// How long a query waits for a free connection, and each step of connecting waits for the
-    /// server, within [`AcquireTimeout::MIN`]`..=`[`AcquireTimeout::MAX`].
+    /// How long a query waits for a free connection, and each step of connecting waits
+    /// for the server, within [`AcquireTimeout::MIN`]`..=`[`AcquireTimeout::MAX`].
     ///
-    /// Longer than zero, or every acquire would fail, and at most `i32::MAX` milliseconds, about
-    /// 24 days, as for [`LockTimeout`].
+    /// Longer than zero, or every acquire would fail, and at most `i32::MAX`
+    /// milliseconds, about 24 days, as for [`LockTimeout`].
     pub AcquireTimeout, range = Duration::from_nanos(1)..=MAX_TIMEOUT
 );
 
@@ -27,8 +28,8 @@ uima_core::duration!(
     /// How long a statement waits for a row or table lock, within
     /// [`LockTimeout::MIN`]`..=`[`LockTimeout::MAX`].
     ///
-    /// Postgres takes it in whole milliseconds, rounded up here, at most `i32::MAX`, about 24
-    /// days. Zero waits forever, as in Postgres.
+    /// Postgres takes it in whole milliseconds, rounded up here, at most `i32::MAX`,
+    /// about 24 days. Zero waits forever, as in Postgres.
     pub LockTimeout, range = Duration::ZERO..=MAX_TIMEOUT
 );
 
@@ -37,8 +38,8 @@ uima_core::duration!(
 pub struct PostgresConfig {
     /// How many connections the pool opens at most.
     pub max_connections: MaxConnections,
-    /// How long a query waits for a free connection, and each step of connecting waits for the
-    /// server.
+    /// How long a query waits for a free connection, and each step of connecting waits
+    /// for the server.
     pub acquire_timeout: AcquireTimeout,
     /// How long a statement waits for a row or table lock.
     pub lock_timeout: LockTimeout,
@@ -55,8 +56,9 @@ impl Default for PostgresConfig {
 }
 
 impl PostgresConfig {
-    /// Reads `{prefix}_MAX_CONNECTIONS`, `{prefix}_ACQUIRE_TIMEOUT` and `{prefix}_LOCK_TIMEOUT`,
-    /// each falling back to `self`'s value. The timeouts are lengths such as `5s`.
+    /// Reads `{prefix}_MAX_CONNECTIONS`, `{prefix}_ACQUIRE_TIMEOUT` and
+    /// `{prefix}_LOCK_TIMEOUT`, each falling back to `self`'s value. The timeouts are
+    /// lengths such as `5s`.
     pub fn with_env(self, env: &Env, prefix: &str) -> Result<Self, EnvError> {
         Ok(Self {
             max_connections: env

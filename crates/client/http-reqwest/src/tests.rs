@@ -758,8 +758,8 @@ fn a_client_shows_only_its_peer() {
     check!(format!("{:?}", http.clone()) == r#"HttpClient { peer: "payment", .. }"#);
 }
 
-/// The futures of sending and reading are `Send`, so a spawned task can await them, and the errors
-/// `Send + Sync + 'static`, so they go in an `anyhow::Error`.
+/// The futures of sending and reading are `Send`, so a spawned task can await them,
+/// and the errors `Send + Sync + 'static`, so they go in an `anyhow::Error`.
 #[expect(dead_code, reason = "only compiled")]
 async fn futures_are_send_and_errors_sync(
     http: HttpClient,
@@ -786,7 +786,8 @@ async fn futures_are_send_and_errors_sync(
     shareable::<BodyError>();
 }
 
-/// The requests counted with `operation`, `outcome` and `status`, to the `payment` peer.
+/// The requests counted with `operation`, `outcome` and `status`, to the `payment`
+/// peer.
 fn count(metrics: &MetricsCapture, operation: &str, outcome: &str, status: &str) -> Option<u64> {
     let labels = [
         ("peer", "payment"),
@@ -821,8 +822,8 @@ async fn send_to_nowhere(http: &HttpClient) -> HttpError {
     http.send("get", http.get(url)).await.unwrap_err()
 }
 
-/// An `HttpError`, or an `ErrorResponse` left unread, becomes a `PortError` of any contract error,
-/// with `?`.
+/// An `HttpError`, or an `ErrorResponse` left unread, becomes a `PortError` of any
+/// contract error, with `?`.
 #[expect(dead_code, reason = "only compiled")]
 fn errors_become_any_port_error<E>(error: HttpError, answer: ErrorResponse) -> [PortError<E>; 2] {
     [error.into(), answer.into()]

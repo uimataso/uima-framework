@@ -1,9 +1,9 @@
-//! Offset pages: [`OffsetQuery`] reads `limit` rows from `offset`, and [`OffsetPage`] or
-//! [`CountedPage`] holds what the read returns.
+//! Offset pages: [`OffsetQuery`] reads `limit` rows from `offset`, and
+//! [`OffsetPage`] or [`CountedPage`] holds what the read returns.
 
-/// Which rows of a list to read: `limit` rows from `offset`. A request's query comes from
-/// [`PageRule::offset_query`](crate::PageRule::offset_query); [`OffsetQuery::new`] makes one the
-/// code itself asks for.
+/// Which rows of a list to read: `limit` rows from `offset`. A request's query
+/// comes from [`PageRule::offset_query`](crate::PageRule::offset_query);
+/// [`OffsetQuery::new`] makes one the code itself asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OffsetQuery {
     limit: u32,
@@ -11,10 +11,12 @@ pub struct OffsetQuery {
 }
 
 impl OffsetQuery {
-    /// The largest limit, one below `u32::MAX` so [`fetch_limit`](Self::fetch_limit) fits a `u32`.
+    /// The largest limit, one below `u32::MAX` so [`fetch_limit`](Self::fetch_limit)
+    /// fits a `u32`.
     pub const MAX_LIMIT: u32 = u32::MAX - 1;
 
-    /// `limit` rows from `offset`, for a read the code itself makes, such as the first two rows.
+    /// `limit` rows from `offset`, for a read the code itself makes, such as the first
+    /// two rows.
     ///
     /// # Panics
     ///
@@ -37,8 +39,8 @@ impl OffsetQuery {
         self.offset
     }
 
-    /// `limit + 1`, the `LIMIT` for a read that [`OffsetPage::from_rows`] takes, so it can tell
-    /// whether more rows follow.
+    /// `limit + 1`, the `LIMIT` for a read that [`OffsetPage::from_rows`] takes, so it
+    /// can tell whether more rows follow.
     pub fn fetch_limit(self) -> u32 {
         // `new` keeps the limit at most MAX_LIMIT, so this can't overflow.
         self.limit + 1
@@ -54,8 +56,8 @@ pub struct OffsetPage<T> {
 }
 
 impl<T> OffsetPage<T> {
-    /// The page from rows read with `LIMIT query.fetch_limit()`. It drops the extra row and sets
-    /// `has_more`.
+    /// The page from rows read with `LIMIT query.fetch_limit()`. It drops the extra row
+    /// and sets `has_more`.
     ///
     /// ```
     /// use uima_core::{OffsetPage, PageRule};

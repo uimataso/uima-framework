@@ -18,13 +18,14 @@ pub(crate) use kept::Kept;
 mod driving;
 mod kept;
 
-/// A [`Subsystem`] that keeps the locks its [`LockClient`](crate::LockClient) took, extending the
-/// held ones, letting go of those dropped or released, and cancelling a guard's
-/// [`lost`](crate::LockGuard::lost) once its lease is lost.
+/// A [`Subsystem`] that keeps the locks its [`LockClient`](crate::LockClient) took,
+/// extending the held ones, letting go of those dropped or released, and cancelling
+/// a guard's [`lost`](crate::LockGuard::lost) once its lease is lost.
 ///
-/// A lease counts as lost once the store says it was let go or taken, or once it goes unextended
-/// for four fifths of its `ttl`, however slow the store is, so a holder that stops within the
-/// fifth left stops before the store lets another take it.
+/// A lease counts as lost once the store says it was let go or taken, or once it
+/// goes unextended for four fifths of its `ttl`, however slow the store is, so a
+/// holder that stops within the fifth left stops before the store lets another take
+/// it.
 #[must_use = "a lock taken without the driver running expires"]
 pub struct LockDriver<P> {
     provider: Arc<P>,
@@ -57,16 +58,18 @@ impl<P: LockProvider> Subsystem for LockDriver<P> {
     }
 
     /// Keeps the locks until `cancel`, then cancels every guard's
-    /// [`lost`](crate::LockGuard::lost), lets go of each lock once its guard is dropped or
-    /// released, or not at all once it may have expired, and ends.
+    /// [`lost`](crate::LockGuard::lost), lets go of each lock once its guard is dropped
+    /// or released, or not at all once it may have expired, and ends.
     ///
-    /// So it ends as soon as the work it guards does, and at the latest once every lock may have
-    /// expired, a `ttl` after, or a sixth of it more for one being extended as it stops. A lock
-    /// taken at the moment it ends may still be given, lost at once and left to expire.
+    /// So it ends as soon as the work it guards does, and at the latest once every lock
+    /// may have expired, a `ttl` after, or a sixth of it more for one being extended as
+    /// it stops. A lock taken at the moment it ends may still be given, lost at once
+    /// and left to expire.
     ///
-    /// Locks taken before it starts are kept too, when it starts within four fifths of their
-    /// `ttl`. Until it starts, nothing cancels their `lost`, and a `release` waits. Dropping it,
-    /// run or not, cancels the guards' `lost` as well, but leaves their locks to expire.
+    /// Locks taken before it starts are kept too, when it starts within four fifths of
+    /// their `ttl`. Until it starts, nothing cancels their `lost`, and a `release`
+    /// waits. Dropping it, run or not, cancels the guards' `lost` as well, but leaves
+    /// their locks to expire.
     ///
     /// It never fails.
     async fn run(mut self, cancel: CancelToken) -> anyhow::Result<()> {
@@ -128,7 +131,8 @@ impl<P: LockProvider> Subsystem for LockDriver<P> {
     }
 }
 
-/// How a [`LockClient`](crate::LockClient) and its guards tell the [`LockDriver`] what to keep.
+/// How a [`LockClient`](crate::LockClient) and its guards tell the [`LockDriver`]
+/// what to keep.
 #[derive(Clone, Debug)]
 pub(crate) struct ToDriver {
     sender: mpsc::UnboundedSender<Message>,
@@ -141,11 +145,12 @@ impl ToDriver {
         self.stopping.load(Ordering::SeqCst) || self.sender.is_closed()
     }
 
-    /// Has the driver keep `lease`, taken by a request sent at `taken_at`, and cancel `lost` once
-    /// it is lost.
+    /// Has the driver keep `lease`, taken by a request sent at `taken_at`, and cancel
+    /// `lost` once it is lost.
     ///
-    /// True when the driver will keep it. False when the driver is stopping or has stopped, so
-    /// nothing will extend the lease or let it go, and the caller lets it go itself.
+    /// True when the driver will keep it. False when the driver is stopping or has
+    /// stopped, so nothing will extend the lease or let it go, and the caller lets it
+    /// go itself.
     pub(crate) fn keep(&self, lease: Lease, lost: CancelToken, taken_at: Instant) -> bool {
         if self.is_stopped() {
             return false;
@@ -178,7 +183,8 @@ impl ToDriver {
 
 /// What a [`ToDriver`] sends.
 enum Message {
-    /// A lock was taken; keep it alive. Dropped unread, as with the driver, it cancels `lost`.
+    /// A lock was taken; keep it alive. Dropped unread, as with the driver, it cancels
+    /// `lost`.
     Keep(Kept),
     /// Let the lock go; answer through `done` once the store has.
     Release {

@@ -104,8 +104,8 @@ fn implement(input: &syn::DeriveInput, krate: &syn::Path) -> syn::Result<TokenSt
     })
 }
 
-/// The error, with the impls of an input the derive refuses, so that the uses of them give no
-/// errors of their own.
+/// The error, with the impls of an input the derive refuses, so that the uses of
+/// them give no errors of their own.
 fn fallback(input: &syn::DeriveInput, krate: &syn::Path, error: &syn::Error) -> TokenStream {
     let error = error.to_compile_error();
     let ident = &input.ident;
@@ -338,8 +338,8 @@ impl Variant {
         }
     }
 
-    /// `inner.method()` through the trait for a transparent variant, so an inherent method of
-    /// the same name doesn't answer instead; `own` otherwise.
+    /// `inner.method()` through the trait for a transparent variant, so an inherent
+    /// method of the same name doesn't answer instead; `own` otherwise.
     fn arm(&self, krate: &syn::Path, method: &str, own: TokenStream) -> TokenStream {
         let ident = &self.ident;
         match &self.kind {
@@ -479,8 +479,8 @@ fn is_kebab(code: &str) -> bool {
     })
 }
 
-/// A local of the generated code, prefixed, as serde does, so that no item of the app, such as a
-/// constant, has its name.
+/// A local of the generated code, prefixed, as serde does, so that no item of the
+/// app, such as a constant, has its name.
 fn local(name: &str) -> syn::Ident {
     syn::Ident::new(&format!("__api_error_{name}"), Span::call_site())
 }

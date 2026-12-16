@@ -8,7 +8,8 @@ use uima_core::{PortResult, Uuid};
 
 use crate::{Extended, Lease, LockKey, LockProvider, TryAcquire, Ttl};
 
-/// A [`LockProvider`] in memory, whose leases expire by tokio's clock, so a test can pause it.
+/// A [`LockProvider`] in memory, whose leases expire by tokio's clock, so a test
+/// can pause it.
 #[derive(Debug, Default)]
 pub struct MemoryLockProvider {
     /// Each held key's token and when its lease expires.

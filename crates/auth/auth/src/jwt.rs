@@ -14,22 +14,24 @@ use uima_time::jiff::{RoundMode, Timestamp, TimestampRound, Unit};
 /// The claims a JWT registers, which a payload can't hold.
 const REGISTERED_CLAIMS: [&str; 7] = ["iss", "sub", "aud", "exp", "nbf", "iat", "jti"];
 
-/// Signs and verifies a service's access tokens, which it issues to its users and only it reads.
+/// Signs and verifies a service's access tokens, which it issues to its users and
+/// only it reads.
 ///
-/// A token holds the service, the user, when it was issued and when it expires, and beside them the
-/// fields of a payload the service defines, such as the user's role. It stays valid until it
-/// expires, even after the user's role changes or they sign out, so it lasts a short time.
+/// A token holds the service, the user, when it was issued and when it expires, and
+/// beside them the fields of a payload the service defines, such as the user's
+/// role. It stays valid until it expires, even after the user's role changes or
+/// they sign out, so it lasts a short time.
 ///
-/// A token doesn't say what kind it is, so a service that signs other tokens, such as for a
-/// password reset, signs them with another key, or gives each payload a required field that tells
-/// them apart.
+/// A token doesn't say what kind it is, so a service that signs other tokens, such
+/// as for a password reset, signs them with another key, or gives each payload a
+/// required field that tells them apart.
 #[uima_port_macro::has_port]
 pub trait AccessTokenKey: Send + Sync {
-    /// A token for `subject`, such as the user's id, with `payload`'s fields, issued at `now` to
-    /// the second.
+    /// A token for `subject`, such as the user's id, with `payload`'s fields, issued at
+    /// `now` to the second.
     ///
-    /// Fails when `subject` is empty, or `payload` doesn't serialize to a JSON object or has a
-    /// field named as a registered claim of a JWT, such as `aud`.
+    /// Fails when `subject` is empty, or `payload` doesn't serialize to a JSON object
+    /// or has a field named as a registered claim of a JWT, such as `aud`.
     ///
     /// # Panics
     ///
@@ -41,14 +43,16 @@ pub trait AccessTokenKey: Send + Sync {
         now: Timestamp,
     ) -> Result<IssuedAccessToken, SignError>;
 
-    /// The claims of `token`, checked to be signed by this service and not expired at `now`.
+    /// The claims of `token`, checked to be signed by this service and not expired at
+    /// `now`.
     ///
-    /// Fails with [`VerifyError::Invalid`] when the token isn't one this service signed, or its
-    /// payload isn't `P`, and with [`VerifyError::Expired`] when it is but has expired. There is no
-    /// leeway past its expiry, so a user sends a token that has just expired again after a refresh.
+    /// Fails with [`VerifyError::Invalid`] when the token isn't one this service
+    /// signed, or its payload isn't `P`, and with [`VerifyError::Expired`] when it is
+    /// but has expired. There is no leeway past its expiry, so a user sends a token
+    /// that has just expired again after a refresh.
     ///
-    /// `P` is read from the token's fields beside the registered claims, as serde reads a
-    /// `#[serde(flatten)]` field, so it can't hold a `u128` or an `i128`, and its
+    /// `P` is read from the token's fields beside the registered claims, as serde reads
+    /// a `#[serde(flatten)]` field, so it can't hold a `u128` or an `i128`, and its
     /// `#[serde(deny_unknown_fields)]` is ignored.
     fn verify<P: DeserializeOwned>(
         &self,
@@ -56,8 +60,8 @@ pub trait AccessTokenKey: Send + Sync {
         now: Timestamp,
     ) -> Result<Claims<P>, VerifyError>;
 
-    /// The claims of `token`, checked as [`verify`](Self::verify) does, but also taking a token
-    /// that expired less than `grace` before `now`.
+    /// The claims of `token`, checked as [`verify`](Self::verify) does, but also taking
+    /// a token that expired less than `grace` before `now`.
     ///
     /// For telling who sent a request, never for letting it in.
     fn verify_lapsed<P: DeserializeOwned>(
@@ -79,8 +83,8 @@ pub struct Hs256AccessTokenKey {
 }
 
 impl Hs256AccessTokenKey {
-    /// The key for tokens signed with `secret`, naming `issuer` as the service that issued them,
-    /// each lasting `ttl`.
+    /// The key for tokens signed with `secret`, naming `issuer` as the service that
+    /// issued them, each lasting `ttl`.
     pub fn new(secret: AccessTokenSecret, issuer: impl Into<String>, ttl: AccessTtl) -> Self {
         let issuer = issuer.into();
         let key = secret.expose().as_bytes();
@@ -187,13 +191,15 @@ impl fmt::Debug for Hs256AccessTokenKey {
 }
 
 uima_core::duration!(
-    /// How long an access token lasts, within [`AccessTtl::MIN`]`..=`[`AccessTtl::MAX`].
+    /// How long an access token lasts, within
+    /// [`AccessTtl::MIN`]`..=`[`AccessTtl::MAX`].
     ///
-    /// The shortest is a second, the unit of a token's times. The longest is a day, since a token
-    /// can't be taken back before it expires. A token's times are whole seconds, rounded down, so
-    /// it lasts up to a second less than its ttl.
+    /// The shortest is a second, the unit of a token's times. The longest is a day,
+    /// since a token can't be taken back before it expires. A token's times are whole
+    /// seconds, rounded down, so it lasts up to a second less than its ttl.
     ///
-    /// A constant one comes from [`from_secs`](Self::from_secs), and one read from config from
+    /// A constant one comes from [`from_secs`](Self::from_secs), and one read from
+    /// config from
     /// [`new`](Self::new).
     ///
     /// ```
@@ -217,8 +223,9 @@ uima_core::duration!(
 );
 
 uima_core::secret!(
-    /// The key a service signs its tokens with, 32 to 1024 visible ASCII characters, such as
-    /// `openssl rand -base64 48` gives, with the whitespace around them trimmed.
+    /// The key a service signs its tokens with, 32 to 1024 visible ASCII characters,
+    /// such as `openssl rand -base64 48` gives, with the whitespace around them
+    /// trimmed.
     pub AccessTokenSecret,
     len = 32..=1024,
     chars = |c| c.is_ascii_graphic(),
@@ -263,11 +270,13 @@ pub enum SignError {
 /// Why [`AccessTokenKey::verify`] refused a token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum VerifyError {
-    /// This service didn't sign it, it isn't a JWT, or its payload isn't the one expected.
+    /// This service didn't sign it, it isn't a JWT, or its payload isn't the one
+    /// expected.
     #[error("the token is invalid")]
     Invalid,
     /// This service signed it, but it has expired, or for
-    /// [`verify_lapsed`](AccessTokenKey::verify_lapsed) it expired at least its grace ago.
+    /// [`verify_lapsed`](AccessTokenKey::verify_lapsed) it expired at least its grace
+    /// ago.
     #[error("the token has expired")]
     Expired,
 }
@@ -328,12 +337,14 @@ mod tests {
         }
     }
 
-    /// 2026-12-05 10:00:00.5 UTC, half a second past, so a test sees the token's whole seconds.
+    /// 2026-12-05 10:00:00.5 UTC, half a second past, so a test sees the token's whole
+    /// seconds.
     fn now() -> Timestamp {
         Timestamp::from_millisecond(NOW * 1000 + 500).unwrap()
     }
 
-    /// A token holding `claims`, signed with the test's secret, as only a holder of the key can.
+    /// A token holding `claims`, signed with the test's secret, as only a holder of the
+    /// key can.
     fn mint(algorithm: Algorithm, claims: &Value) -> String {
         let key = EncodingKey::from_secret(SECRET.as_bytes()).unwrap();
         jsonwebtoken::encode(&Header::new(algorithm), claims, &key).unwrap()
@@ -402,8 +413,8 @@ mod tests {
         check!(body == claims());
     }
 
-    /// A map payload gets back the service's own fields of a token this crate signed, so it can be
-    /// signed again.
+    /// A map payload gets back the service's own fields of a token this crate signed,
+    /// so it can be signed again.
     #[test]
     fn a_map_payload_holds_only_the_service_s_fields() {
         let key = key();
@@ -464,7 +475,8 @@ mod tests {
         }
     }
 
-    /// A ttl that isn't whole seconds still gives a token's times to the second, rounded down.
+    /// A ttl that isn't whole seconds still gives a token's times to the second,
+    /// rounded down.
     #[test]
     fn a_token_s_times_are_whole_seconds() {
         check!(now().subsec_nanosecond() != 0);
@@ -536,8 +548,8 @@ mod tests {
         check!(let Err(VerifyError::Invalid) = other_key.verify::<Access>(token, late));
     }
 
-    /// Even signed with the key, a token missing a registered claim, or with an `iss` that isn't
-    /// the service's name alone, is invalid.
+    /// Even signed with the key, a token missing a registered claim, or with an `iss`
+    /// that isn't the service's name alone, is invalid.
     #[test]
     fn a_token_without_its_registered_claims_is_invalid() {
         let key = key();

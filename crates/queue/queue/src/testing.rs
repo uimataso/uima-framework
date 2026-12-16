@@ -11,10 +11,12 @@ use crate::{
     Claim, ClaimedTask, Payload, Task, TaskId, TaskKind, TaskQueue, TaskStats, TaskStore, Written,
 };
 
-/// The longest a task is leased or delayed, as an [`Instant`] can be too late to hold.
+/// The longest a task is leased or delayed, as an [`Instant`] can be too late to
+/// hold.
 const CENTURY: Duration = Duration::from_secs(100 * 365 * 24 * 60 * 60);
 
-/// A [`TaskQueue`] and [`TaskStore`] in memory, on tokio's clock, so a test can pause it.
+/// A [`TaskQueue`] and [`TaskStore`] in memory, on tokio's clock, so a test can
+/// pause it.
 #[derive(Debug, Default)]
 pub struct MemoryTaskStore {
     tasks: Mutex<Tasks>,

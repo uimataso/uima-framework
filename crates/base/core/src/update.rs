@@ -18,8 +18,8 @@ pub struct Changed(pub bool);
 
 /// A patch to a field that always has a value: keep it, or set a new one.
 ///
-/// An `Option<T>` converts into an `Update<T>`, `None` keeping the value. A JSON request reads the
-/// field as `uima-http-api`'s `Patch<T>`.
+/// An `Option<T>` converts into an `Update<T>`, `None` keeping the value. A JSON
+/// request reads the field as `uima-http-api`'s `Patch<T>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Update<T> {
     #[default]
@@ -29,8 +29,9 @@ pub enum Update<T> {
 
 /// A patch to a field that may be empty: keep it, remove it, or set a new value.
 ///
-/// An `Option<Option<T>>` converts into an `UpdateOption<T>`, `None` keeping the value and
-/// `Some(None)` removing it. A JSON request reads the field as `uima-http-api`'s `PatchOption<T>`.
+/// An `Option<Option<T>>` converts into an `UpdateOption<T>`, `None` keeping the
+/// value and `Some(None)` removing it. A JSON request reads the field as
+/// `uima-http-api`'s `PatchOption<T>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum UpdateOption<T> {
     #[default]
@@ -93,8 +94,8 @@ impl<T> Update<T> {
 }
 
 impl<T> UpdateOption<T> {
-    /// Applies the patch to `field`; it changed unless the patch is `Keep`, or `Remove` on an
-    /// empty field.
+    /// Applies the patch to `field`; it changed unless the patch is `Keep`, or `Remove`
+    /// on an empty field.
     pub fn apply(self, field: &mut Option<T>) -> Changed {
         match self {
             Self::Keep => Changed(false),

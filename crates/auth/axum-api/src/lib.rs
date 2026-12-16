@@ -2,12 +2,13 @@
 //!
 //! - A handler takes [`AccessToken`] for the claims of the request's token, or
 //!   `Option<AccessToken>` when it also serves a request without one.
-//! - [`AccessTokenSecurity`] adds the token's security scheme to the OpenAPI document.
+//! - [`AccessTokenSecurity`] adds the token's security scheme to the OpenAPI
+//!   document.
 //!
 //! # Examples
 //!
-//! The state gives the [`AccessTokenKey`] and the [`Clock`] the token is checked with, as a
-//! service's context does:
+//! The state gives the [`AccessTokenKey`] and the [`Clock`] the token is checked
+//! with, as a service's context does:
 //!
 //! ```
 //! use std::sync::Arc;
@@ -42,8 +43,8 @@
 //! let router: Router = Router::new().route("/whoami", get(whoami)).with_state(ctx);
 //! ```
 //!
-//! A service that checks more, such as that the user still exists, takes `AccessToken` in an
-//! extractor of its own.
+//! A service that checks more, such as that the user still exists, takes
+//! `AccessToken` in an extractor of its own.
 //!
 //! [`AccessTokenKey`]: uima_auth::jwt::AccessTokenKey
 //! [`Clock`]: uima_time::Clock
@@ -66,15 +67,16 @@ use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 
 /// The name of the security scheme [`AccessTokenSecurity`] adds.
 ///
-/// utoipa's attributes take only a literal, so a route names it as `"bearer_token"`.
+/// utoipa's attributes take only a literal, so a route names it as
+/// `"bearer_token"`.
 pub const BEARER_SCHEME: &str = "bearer_token";
 
-/// The claims of the access token a request sends in an `Authorization: Bearer` header, with the
-/// service's payload `P`.
+/// The claims of the access token a request sends in an `Authorization: Bearer`
+/// header, with the service's payload `P`.
 ///
-/// Refuses a request without one with `unauthorized`, and one whose token the state's
-/// [`AccessTokenKey`](uima_auth::jwt::AccessTokenKey) refuses with `invalid-auth-token`. As an
-/// `Option`, it is `None` for a request without one.
+/// Refuses a request without one with `unauthorized`, and one whose token the
+/// state's [`AccessTokenKey`](uima_auth::jwt::AccessTokenKey) refuses with
+/// `invalid-auth-token`. As an `Option`, it is `None` for a request without one.
 #[derive(Debug)]
 pub struct AccessToken<P>(pub Claims<P>);
 
@@ -108,8 +110,8 @@ where
     }
 }
 
-/// Adds the [`BEARER_SCHEME`] security scheme, a JWT in an `Authorization: Bearer` header, as a
-/// `modifiers(&AccessTokenSecurity)` of the OpenAPI document.
+/// Adds the [`BEARER_SCHEME`] security scheme, a JWT in an `Authorization: Bearer`
+/// header, as a `modifiers(&AccessTokenSecurity)` of the OpenAPI document.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AccessTokenSecurity;
 

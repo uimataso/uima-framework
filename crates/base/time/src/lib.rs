@@ -16,15 +16,16 @@
 //!
 //! # Timestamps and durations
 //!
-//! A point in time is a [`jiff::Timestamp`] and a length of time is a [`std::time::Duration`].
-//! A timestamp plus or minus a `Duration` is jiff's own; [`TimestampExt`] gives the `Duration`
-//! between two timestamps.
+//! A point in time is a [`jiff::Timestamp`] and a length of time is a
+//! [`std::time::Duration`]. A timestamp plus or minus a `Duration` is jiff's own;
+//! [`TimestampExt`] gives the `Duration` between two timestamps.
 //!
 //! # Features
 //!
 //! - `testing`: adds the `testing` module.
 //! - `serde`: turns on jiff's, and adds the `serde` module.
-//! - `tzdb-bundle-always`: turns on jiff's, for an image without `/usr/share/zoneinfo`.
+//! - `tzdb-bundle-always`: turns on jiff's, for an image without
+//!   `/usr/share/zoneinfo`.
 
 mod clock;
 #[cfg(feature = "serde")]

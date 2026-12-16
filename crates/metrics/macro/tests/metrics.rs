@@ -15,8 +15,7 @@ struct JobMetrics {
     #[metric(name = "job_last_run_timestamp_seconds")]
     last_run: Gauge,
 
-    /// Runs, by how each ended
-    /// and who ran them.
+    /// Runs, by how each ended and who ran them.
     ///
     /// Not part of the help.
     #[metric(name = "job_runs_total", labels(outcome: Outcome, by: String))]
@@ -39,7 +38,8 @@ struct PhotoMetrics {
     read: Histogram,
 }
 
-/// Metrics without labels on the struct, so with no `with` of their own to clash with.
+/// Metrics without labels on the struct, so with no `with` of their own to clash
+/// with.
 #[metrics]
 struct Unlabelled {
     /// Runs with another.

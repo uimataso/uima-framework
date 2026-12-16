@@ -1,7 +1,7 @@
 //! The cases a [`LockProvider`] passes, run by each adapter.
 //!
-//! Cases that wait for a lease to expire do so with tokio's clock, so on a store that expires them
-//! by its own clock they take a few seconds each.
+//! Cases that wait for a lease to expire do so with tokio's clock, so on a store
+//! that expires them by its own clock they take a few seconds each.
 
 use std::time::Duration;
 

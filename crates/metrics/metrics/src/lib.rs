@@ -1,11 +1,11 @@
-//! Metrics, each declared once with its name, help, labels and buckets, and recorded through the
-//! [`metrics`](mod@metrics) facade.
+//! Metrics, each declared once with its name, help, labels and buckets, and
+//! recorded through the [`metrics`](mod@metrics) facade.
 //!
 //! # Examples
 //!
-//! [`metrics`](macro@metrics) turns a struct listing the metrics into a function for each, which
-//! gives the [`metrics`](mod@metrics) handle to record on, and [`ALL`](Description), their
-//! descriptions for the exporter.
+//! [`metrics`](macro@metrics) turns a struct listing the metrics into a function
+//! for each, which gives the [`metrics`](mod@metrics) handle to record on, and
+//! [`ALL`](Description), their descriptions for the exporter.
 //!
 //! ```
 //! use uima_metrics::{Counter, Gauge, LabelValue, metrics};
@@ -37,7 +37,8 @@
 //!
 //! # Features
 //!
-//! - `testing`: adds `testing::MetricsCapture`, which keeps what a test records to read back.
+//! - `testing`: adds `testing::MetricsCapture`, which keeps what a test records to
+//!   read back.
 
 use std::sync::Arc;
 
@@ -56,8 +57,8 @@ pub struct Description {
     pub help: &'static str,
     /// The labels' names, those of the whole struct first.
     pub labels: &'static [&'static str],
-    /// The unit its name ends in, `_seconds` or `_bytes`, before `_total` on a counter. `metrics`
-    /// has no unit for `_ratio`.
+    /// The unit its name ends in, `_seconds` or `_bytes`, before `_total` on a counter.
+    /// `metrics` has no unit for `_ratio`.
     pub unit: Option<Unit>,
     /// A histogram's buckets, the upper bound of each.
     pub buckets: Option<&'static [f64]>,
@@ -73,11 +74,12 @@ pub enum Kind {
 
 /// A value a label takes.
 ///
-/// [`LabelValue`](derive@LabelValue) derives it for an enum of a fixed set, each variant as its
-/// name in snake case. Text and `u16`, such as an HTTP status, have it as they are, for a label
-/// without a fixed set. Each value makes a series of its own, so a label never takes data that
-/// can grow without bound, such as a user id or a raw path, nor anything secret. A value is never
-/// empty, which Prometheus reads as no label.
+/// [`LabelValue`](derive@LabelValue) derives it for an enum of a fixed set, each
+/// variant as its name in snake case. Text and `u16`, such as an HTTP status, have
+/// it as they are, for a label without a fixed set. Each value makes a series of
+/// its own, so a label never takes data that can grow without bound, such as a user
+/// id or a raw path, nor anything secret. A value is never empty, which Prometheus
+/// reads as no label.
 pub trait LabelValue {
     /// The value as the label's text.
     fn label_value(&self) -> SharedString;

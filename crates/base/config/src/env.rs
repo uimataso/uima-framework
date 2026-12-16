@@ -21,8 +21,8 @@ impl Env {
         }
     }
 
-    /// Reads the process environment. A value that isn't UTF-8 counts as unset, with a warning
-    /// that names the variable; install the tracing subscriber first to see it.
+    /// Reads the process environment. A value that isn't UTF-8 counts as unset, with a
+    /// warning that names the variable; install the tracing subscriber first to see it.
     pub fn from_process() -> Self {
         Self::new(|name| match std::env::var(name) {
             Ok(value) => Some(value),
@@ -45,8 +45,8 @@ impl Env {
         Self::new(move |name| vars.get(name).cloned())
     }
 
-    /// The variable `name`, to read with [`Var::optional`], [`Var::required`], [`Var::or`],
-    /// [`Var::parse`] or [`Var::list_by`].
+    /// The variable `name`, to read with [`Var::optional`], [`Var::required`],
+    /// [`Var::or`], [`Var::parse`] or [`Var::list_by`].
     pub fn var<'a>(&'a self, name: &'a str) -> Var<'a> {
         Var { env: self, name }
     }
@@ -86,8 +86,9 @@ impl<'a> Var<'a> {
         self.optional().ok_or_else(|| EnvError::unset(self.name))
     }
 
-    /// Parses the value with `parse`, such as `u16::from_str` or `TimeZone::get`. Finish with
-    /// [`Parsed::or`], [`Parsed::or_else`], [`Parsed::optional`] or [`Parsed::required`].
+    /// Parses the value with `parse`, such as `u16::from_str` or `TimeZone::get`.
+    /// Finish with [`Parsed::or`], [`Parsed::or_else`], [`Parsed::optional`] or
+    /// [`Parsed::required`].
     pub fn parse<T, E>(self, parse: impl FnOnce(&str) -> Result<T, E>) -> Parsed<'a, T>
     where
         E: Error + Send + Sync + 'static,
@@ -117,8 +118,9 @@ pub struct VarList<'a> {
 }
 
 impl<'a> VarList<'a> {
-    /// Parses each item with `parse`. An item that doesn't parse fails the variable, and so does
-    /// an empty one, such as from a trailing `sep`. Finish as after [`Var::parse`].
+    /// Parses each item with `parse`. An item that doesn't parse fails the variable,
+    /// and so does an empty one, such as from a trailing `sep`. Finish as after
+    /// [`Var::parse`].
     pub fn parse<T, E>(self, mut parse: impl FnMut(&str) -> Result<T, E>) -> Parsed<'a, Vec<T>>
     where
         E: Error + Send + Sync + 'static,
@@ -183,8 +185,8 @@ impl<T> Parsed<'_, T> {
         self.parsed.map(|value| value.unwrap_or(default))
     }
 
-    /// The value, or `default()` when unset, for a default that is costly to build or only valid
-    /// to build when needed.
+    /// The value, or `default()` when unset, for a default that is costly to build or
+    /// only valid to build when needed.
     pub fn or_else(self, default: impl FnOnce() -> T) -> Result<T, EnvError> {
         self.parsed.map(|value| value.unwrap_or_else(default))
     }
@@ -203,8 +205,9 @@ impl<T> Parsed<'_, T> {
 /// A required variable is unset, or a variable didn't parse.
 ///
 /// The message names the variable but not its value; the parse error is its
-/// [`source`](Error::source), so print the error chain to see it. A parser's own error may quote
-/// the value, so don't parse a secret with a parser whose errors do.
+/// [`source`](Error::source), so print the error chain to see it. A parser's own
+/// error may quote the value, so don't parse a secret with a parser whose errors
+/// do.
 #[derive(Debug)]
 pub struct EnvError {
     name: String,
@@ -246,8 +249,8 @@ impl Error for EnvError {
     }
 }
 
-/// Why [`VarList::parse`] refused a list: an empty item, or an item `parse` refused, which it
-/// stands in for, message and source.
+/// Why [`VarList::parse`] refused a list: an empty item, or an item `parse`
+/// refused, which it stands in for, message and source.
 #[derive(Debug)]
 enum ListError<E> {
     Empty,

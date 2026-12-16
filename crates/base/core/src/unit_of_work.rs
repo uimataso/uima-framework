@@ -4,17 +4,17 @@ use std::ops::Deref;
 
 use crate::Failure;
 
-/// Several writes through one context's ports that commit or roll back together, such as a
-/// database transaction.
+/// Several writes through one context's ports that commit or roll back together,
+/// such as a database transaction.
 ///
-/// Implementations roll back when dropped without [`commit`](Self::commit), so a usecase that
-/// returns early with `?` leaves nothing behind.
+/// Implementations roll back when dropped without [`commit`](Self::commit), so a
+/// usecase that returns early with `?` leaves nothing behind.
 ///
-/// A write cancelled after it was sent may still run, so roll back a unit of work whose write was
-/// cancelled instead of committing it.
+/// A write cancelled after it was sent may still run, so roll back a unit of work
+/// whose write was cancelled instead of committing it.
 pub trait UnitOfWork: Send + Sync {
-    /// Keeps every write made through it. When it fails or is cancelled, the writes may have been
-    /// kept, so a caller that retries makes its writes safe to apply twice.
+    /// Keeps every write made through it. When it fails or is cancelled, the writes may
+    /// have been kept, so a caller that retries makes its writes safe to apply twice.
     fn commit(self) -> impl Future<Output = Result<(), Failure>> + Send;
 
     /// Discards every write made through it.
@@ -23,11 +23,12 @@ pub trait UnitOfWork: Send + Sync {
 
 /// A context that starts units of work.
 ///
-/// Writes through the context itself run outside its units of work, so one made while a unit of
-/// work is open can wait on that unit, such as on a row it locked or the connection it holds. End
-/// the unit of work first.
+/// Writes through the context itself run outside its units of work, so one made
+/// while a unit of work is open can wait on that unit, such as on a row it locked
+/// or the connection it holds. End the unit of work first.
 ///
-/// A usecase names the ports it writes through on the unit of work as bounds on `Uow`:
+/// A usecase names the ports it writes through on the unit of work as bounds on
+/// `Uow`:
 ///
 /// ```
 /// use uima_core::HasUnitOfWork;
@@ -49,8 +50,8 @@ pub trait HasUnitOfWork: Send + Sync {
     /// Starts a unit of work. Adapters implement it; usecases call [`uow`](Self::uow).
     fn begin(&self) -> impl Future<Output = Result<Self::Uow, Failure>> + Send;
 
-    /// Starts a unit of work whose begin, commit and rollback errors name `operation`, such as
-    /// `"create group"`.
+    /// Starts a unit of work whose begin, commit and rollback errors name `operation`,
+    /// such as `"create group"`.
     fn uow(
         &self,
         operation: &'static str,
@@ -65,8 +66,8 @@ pub trait HasUnitOfWork: Send + Sync {
     }
 }
 
-/// A unit of work whose begin, commit and rollback errors name the operation it was started for.
-/// It reaches the unit of work's ports through `Deref`.
+/// A unit of work whose begin, commit and rollback errors name the operation it was
+/// started for. It reaches the unit of work's ports through `Deref`.
 #[derive(Debug)]
 pub struct ScopedUow<U> {
     inner: U,
@@ -101,9 +102,11 @@ impl<U> Deref for ScopedUow<U> {
     }
 }
 
-/// The cases a [`HasUnitOfWork`] passes, run by each adapter on a context that also implements
-/// [`Probe`](contract::Probe). An adapter also runs [`concurrency`](contract::concurrency) and
-/// [`concurrent_writes`](contract::concurrent_writes) when it passes what each asks.
+/// The cases a [`HasUnitOfWork`] passes, run by each adapter on a context that also
+/// implements [`Probe`](contract::Probe). An adapter also runs
+/// [`concurrency`](contract::concurrency) and
+/// [`concurrent_writes`](contract::concurrent_writes) when it passes what each
+/// asks.
 #[cfg(feature = "testing")]
 pub mod contract {
     use uima_testing::{check, run_case};
@@ -111,8 +114,9 @@ pub mod contract {
     use super::*;
     use crate::Uuid;
 
-    /// Writes and finds a row by key, so a case can tell which writes a unit of work kept. An
-    /// adapter implements it for its context and its unit of work, such as over a test table.
+    /// Writes and finds a row by key, so a case can tell which writes a unit of work
+    /// kept. An adapter implements it for its context and its unit of work, such as
+    /// over a test table.
     pub trait Probe {
         /// Writes a row with `key`, failing when one is already there.
         fn write(&self, key: Uuid) -> impl Future<Output = anyhow::Result<()>> + Send;
@@ -208,8 +212,8 @@ pub mod contract {
         Ok(())
     }
 
-    /// Cases that look from outside at a unit of work's writes before it commits, which only an
-    /// adapter isolating them, such as a database, passes.
+    /// Cases that look from outside at a unit of work's writes before it commits, which
+    /// only an adapter isolating them, such as a database, passes.
     pub mod concurrency {
         use uima_testing::{check, run_case};
 
@@ -242,9 +246,9 @@ pub mod contract {
         }
     }
 
-    /// Cases that write outside a unit of work, or in a second one, while one is open, which only
-    /// an adapter whose units of work lock no more than the data they write passes, such as
-    /// Postgres with its row locks.
+    /// Cases that write outside a unit of work, or in a second one, while one is open,
+    /// which only an adapter whose units of work lock no more than the data they write
+    /// passes, such as Postgres with its row locks.
     pub mod concurrent_writes {
         use uima_testing::{check, run_case};
 
@@ -302,7 +306,8 @@ mod tests {
     use super::*;
     use crate::FailureKind;
 
-    /// A context whose units of work fail with `begin` when starting and `end` when ending.
+    /// A context whose units of work fail with `begin` when starting and `end` when
+    /// ending.
     #[derive(Debug)]
     struct Failing {
         begin: Option<FailureKind>,
@@ -400,8 +405,8 @@ mod tests {
         }
 
         /// Rows in memory. A unit of work writes through to them and puts back the rows it
-        /// started from unless committed, so it doesn't isolate its writes; `breaks` breaks it
-        /// one more way.
+        /// started from unless committed, so it doesn't isolate its writes; `breaks` breaks
+        /// it one more way.
         #[derive(Default, Clone)]
         struct Memory {
             rows: Arc<Mutex<HashSet<Uuid>>>,

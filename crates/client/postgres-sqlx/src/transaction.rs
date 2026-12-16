@@ -7,9 +7,11 @@ use uima_core::{Failure, HasUnitOfWork, UnitOfWork};
 use crate::PostgresClient;
 use crate::error::failure;
 
-/// A transaction on one pool connection, which rolls back when dropped without `commit`.
+/// A transaction on one pool connection, which rolls back when dropped without
+/// `commit`.
 ///
-/// An app implements its repos on it as on its context, reaching the connection through
+/// An app implements its repos on it as on its context, reaching the connection
+/// through
 /// [`conn`](Self::conn).
 #[derive(Debug)]
 pub struct PostgresTransaction {
@@ -17,13 +19,14 @@ pub struct PostgresTransaction {
 }
 
 impl PostgresTransaction {
-    /// The transaction's connection, held until the guard drops. Another `conn` on the same
-    /// transaction waits for that, so drop the guard before calling another of its methods.
+    /// The transaction's connection, held until the guard drops. Another `conn` on the
+    /// same transaction waits for that, so drop the guard before calling another of its
+    /// methods.
     ///
     /// Session state on it follows the rule on [`PostgresClient::pool`].
     ///
-    /// Never fails; it returns a `Result` like [`PostgresClient::conn`], so a repo's code is the
-    /// same on both.
+    /// Never fails; it returns a `Result` like [`PostgresClient::conn`], so a repo's
+    /// code is the same on both.
     pub async fn conn(&self) -> Result<MappedMutexGuard<'_, PgConnection>, Failure> {
         Ok(MutexGuard::map(self.tx.lock().await, |tx| &mut **tx))
     }
@@ -39,9 +42,10 @@ impl HasUnitOfWork for PostgresClient {
 }
 
 impl UnitOfWork for PostgresTransaction {
-    /// Fails when a statement failed earlier, since Postgres then answers `COMMIT` by rolling
-    /// back without an error. A deferred constraint fails here as a [`Failure`], so a port whose
-    /// contract names it checks it first with `SET CONSTRAINTS ... IMMEDIATE`.
+    /// Fails when a statement failed earlier, since Postgres then answers `COMMIT` by
+    /// rolling back without an error. A deferred constraint fails here as a
+    /// [`Failure`], so a port whose contract names it checks it first with
+    /// `SET CONSTRAINTS ... IMMEDIATE`.
     async fn commit(self) -> Result<(), Failure> {
         let mut tx = self.tx.into_inner();
         sqlx::raw_sql("SELECT 1")
@@ -147,8 +151,8 @@ mod tests {
         }
     }
 
-    /// Polls `future` up to `polls` times, then drops it and what it returned. Gives whether it
-    /// finished.
+    /// Polls `future` up to `polls` times, then drops it and what it returned. Gives
+    /// whether it finished.
     async fn polled(future: impl Future, polls: usize) -> bool {
         let mut future = pin!(future);
         let mut left = polls;

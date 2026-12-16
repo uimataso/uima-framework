@@ -13,15 +13,15 @@ use crate::{Lease, LockKey, LockProvider, TryAcquire, Ttl};
 /// The port use cases take locks through.
 #[uima_port_macro::has_port]
 pub trait Lock: Send + Sync {
-    /// Takes the lock on `key` for `ttl` without waiting, kept alive until the guard is dropped
-    /// or released.
+    /// Takes the lock on `key` for `ttl` without waiting, kept alive until the guard is
+    /// dropped or released.
     ///
     /// A key this instance holds already is busy too.
     ///
     /// Fails when the store does, or answers too slowly to keep the lock, or once the
-    /// [`LockDriver`] has stopped or been dropped. One that fails once the store gave the lock
-    /// waits for the store to let it go, for `ttl` at most. One that fails or is cancelled may
-    /// leave the key held, with no guard, until `ttl` ends.
+    /// [`LockDriver`] has stopped or been dropped. One that fails once the store gave
+    /// the lock waits for the store to let it go, for `ttl` at most. One that fails or
+    /// is cancelled may leave the key held, with no guard, until `ttl` ends.
     fn try_lock(&self, key: &LockKey, ttl: Ttl)
     -> impl Future<Output = PortResult<TryLock>> + Send;
 }
@@ -34,7 +34,8 @@ pub enum TryLock {
     Busy,
 }
 
-/// A [`LockClient`] to take locks from `provider` with, and the [`LockDriver`] that keeps them.
+/// A [`LockClient`] to take locks from `provider` with, and the [`LockDriver`] that
+/// keeps them.
 pub fn new<P: LockProvider>(provider: P) -> (LockClient<P>, LockDriver<P>) {
     let provider = Arc::new(provider);
     let (driver, to_driver) = LockDriver::new(provider.clone());
@@ -108,7 +109,8 @@ impl<P: LockProvider> Lock for LockClient<P> {
 
 /// A held lock, kept alive by the [`LockDriver`] until it is released or dropped.
 ///
-/// Dropping it lets the lock go soon after, without waiting; [`release`](Self::release) waits.
+/// Dropping it lets the lock go soon after, without waiting;
+/// [`release`](Self::release) waits.
 #[derive(Debug)]
 #[must_use = "dropping it lets the lock go"]
 pub struct LockGuard {
@@ -119,8 +121,8 @@ pub struct LockGuard {
 }
 
 impl LockGuard {
-    /// Cancelled once the lock is lost, as the [`LockDriver`] counts it, or the driver stops or is
-    /// dropped. Also once the guard is released or dropped.
+    /// Cancelled once the lock is lost, as the [`LockDriver`] counts it, or the driver
+    /// stops or is dropped. Also once the guard is released or dropped.
     ///
     /// The work it guards stops early once it is.
     pub fn lost(&self) -> &CancelToken {
@@ -129,10 +131,11 @@ impl LockGuard {
 
     /// Lets the lock go, waiting until the store has.
     ///
-    /// Fails when the store does, or answers too slowly, also for a lock only given up on, which
-    /// the store may still hold. One the store let go of or gave to another, or that may have
-    /// expired, is not an error, nor is one whose driver has ended, having let it go or left it to
-    /// expire, as [`LockDriver::run`](LockDriver#method.run) says.
+    /// Fails when the store does, or answers too slowly, also for a lock only given up
+    /// on, which the store may still hold. One the store let go of or gave to another,
+    /// or that may have expired, is not an error, nor is one whose driver has ended,
+    /// having let it go or left it to expire, as
+    /// [`LockDriver::run`](LockDriver#method.run) says.
     pub async fn release(mut self) -> PortResult<()> {
         let Some(lease) = self.lease.take() else {
             return Ok(());

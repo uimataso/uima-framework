@@ -7,8 +7,8 @@ mod text;
 
 pub use text::{InvalidDuration, display_duration, parse_duration};
 
-/// Defines a newtype over [`Duration`] for a length of time within a range, such as a lock's ttl
-/// or a job's period.
+/// Defines a newtype over [`Duration`] for a length of time within a range, such as
+/// a lock's ttl or a job's period.
 ///
 /// ```
 /// use std::time::Duration;
@@ -28,20 +28,21 @@ pub use text::{InvalidDuration, display_duration, parse_duration};
 /// ```
 ///
 /// `range` is an inclusive range of const expressions, such as
-/// `Duration::from_secs(1)..=Duration::from_secs(60)` or `MIN_TTL..=MAX_TTL`. The type is `Copy`,
-/// ordered, and hashable. It has:
+/// `Duration::from_secs(1)..=Duration::from_secs(60)` or `MIN_TTL..=MAX_TTL`. The
+/// type is `Copy`, ordered, and hashable. It has:
 ///
 /// - `MIN` and `MAX`, of the type itself.
-/// - `new`, which rejects a length outside `MIN..=MAX`, and `from_secs`, which panics there, so a
-///   constant out of range doesn't compile.
+/// - `new`, which rejects a length outside `MIN..=MAX`, and `from_secs`, which
+///   panics there, so a constant out of range doesn't compile.
 /// - `get`.
 /// - `TryFrom<Duration>` and `From<Name> for Duration`.
 ///
-/// Its errors are [`Invalid<Name>`](crate::Invalid), whose kind is a [`DurationErrorKind`].
+/// Its errors are [`Invalid<Name>`](crate::Invalid), whose kind is a
+/// [`DurationErrorKind`].
 ///
-/// With serde, `try_from = "Duration"` reads serde's `{ "secs": 30, "nanos": 0 }`. For a length
-/// in config, such as `30s`, read a `Duration` with [`parse_duration`](crate::parse_duration)
-/// first, then call `new`.
+/// With serde, `try_from = "Duration"` reads serde's `{ "secs": 30, "nanos": 0 }`.
+/// For a length in config, such as `30s`, read a `Duration` with
+/// [`parse_duration`](crate::parse_duration) first, then call `new`.
 ///
 /// # Limits
 ///

@@ -1,4 +1,5 @@
-//! [`Patch`] and [`PatchOption`], one field of a request that changes part of a resource.
+//! [`Patch`] and [`PatchOption`], one field of a request that changes part of a
+//! resource.
 
 use serde::de::{self, Deserialize, DeserializeOwned, Deserializer};
 use serde_json::Value;
@@ -8,14 +9,14 @@ use utoipa::openapi::RefOr;
 use utoipa::openapi::schema::{ObjectBuilder, OneOfBuilder, Schema, Type};
 use utoipa::{PartialSchema, ToSchema};
 
-/// A request's field that always has a value: left out it keeps the value, and given it sets a
-/// new one. A `null` is refused.
+/// A request's field that always has a value: left out it keeps the value, and
+/// given it sets a new one. A `null` is refused.
 ///
-/// The field needs `#[serde(default)]`, on the field and not on the struct; without it a request
-/// leaving the field out is refused. It converts into an [`Update`].
+/// The field needs `#[serde(default)]`, on the field and not on the struct; without
+/// it a request leaving the field out is refused. It converts into an [`Update`].
 ///
-/// In the schema the field isn't required and is a reference to a component of `T`'s schema;
-/// `#[schema(inline)]` writes `T`'s schema in place.
+/// In the schema the field isn't required and is a reference to a component of
+/// `T`'s schema; `#[schema(inline)]` writes `T`'s schema in place.
 ///
 /// ```
 /// use serde::Deserialize;
@@ -45,11 +46,11 @@ pub enum Patch<T> {
     Set(T),
 }
 
-/// A request's field that may be empty: left out it keeps the value, `null` removes it, and given
-/// it sets a new one.
+/// A request's field that may be empty: left out it keeps the value, `null` removes
+/// it, and given it sets a new one.
 ///
-/// The field needs `#[serde(default)]` and appears in the schema as a [`Patch`] does, with `null`
-/// beside `T`'s schema. It converts into an [`UpdateOption`].
+/// The field needs `#[serde(default)]` and appears in the schema as a [`Patch`]
+/// does, with `null` beside `T`'s schema. It converts into an [`UpdateOption`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum PatchOption<T> {
     #[default]
@@ -153,7 +154,8 @@ where
     }
 }
 
-/// `T`'s schema, which a derive hands over as the first of `schemas` when it has one.
+/// `T`'s schema, which a derive hands over as the first of `schemas` when it has
+/// one.
 fn first_or_compose<T: ComposeSchema>(schemas: Vec<RefOr<Schema>>) -> RefOr<Schema> {
     match schemas.into_iter().next() {
         Some(schema) => schema,

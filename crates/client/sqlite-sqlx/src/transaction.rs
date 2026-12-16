@@ -7,13 +7,15 @@ use uima_core::{Failure, HasUnitOfWork, UnitOfWork};
 use crate::SqliteClient;
 use crate::error::failure;
 
-/// A transaction on one pool connection, which rolls back when dropped without `commit`.
+/// A transaction on one pool connection, which rolls back when dropped without
+/// `commit`.
 ///
-/// It begins with `BEGIN IMMEDIATE`, taking the database's write lock until it ends, so units of
-/// work take turns, and a write through the client itself waits for the one open, up to
-/// `busy_timeout`. Keep them short.
+/// It begins with `BEGIN IMMEDIATE`, taking the database's write lock until it
+/// ends, so units of work take turns, and a write through the client itself waits
+/// for the one open, up to `busy_timeout`. Keep them short.
 ///
-/// An app implements its repos on it as on its context, reaching the connection through
+/// An app implements its repos on it as on its context, reaching the connection
+/// through
 /// [`conn`](Self::conn).
 #[derive(Debug)]
 pub struct SqliteTransaction {
@@ -21,11 +23,12 @@ pub struct SqliteTransaction {
 }
 
 impl SqliteTransaction {
-    /// The transaction's connection, held until the guard drops. Another `conn` on the same
-    /// transaction waits for that, so drop the guard before calling another of its methods.
+    /// The transaction's connection, held until the guard drops. Another `conn` on the
+    /// same transaction waits for that, so drop the guard before calling another of its
+    /// methods.
     ///
-    /// Never fails; it returns a `Result` like [`SqliteClient::conn`], so a repo's code is the
-    /// same on both.
+    /// Never fails; it returns a `Result` like [`SqliteClient::conn`], so a repo's code
+    /// is the same on both.
     pub async fn conn(&self) -> Result<MappedMutexGuard<'_, SqliteConnection>, Failure> {
         Ok(MutexGuard::map(self.tx.lock().await, |tx| &mut **tx))
     }
@@ -150,8 +153,8 @@ mod tests {
         }
     }
 
-    /// Polls `future` up to `polls` times, then drops it and what it returned. Gives whether it
-    /// finished.
+    /// Polls `future` up to `polls` times, then drops it and what it returned. Gives
+    /// whether it finished.
     async fn polled(future: impl Future, polls: usize) -> bool {
         let mut future = pin!(future);
         let mut left = polls;

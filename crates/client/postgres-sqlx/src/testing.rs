@@ -29,13 +29,15 @@ const LIFETIME: Duration = Duration::from_secs(600);
 // Longer than the 5 × 60 s after which the CI profile in `.config/nextest.toml` kills a test.
 const _: () = assert!(LIFETIME.as_secs() > 300);
 
-/// A Postgres container for one test function, where each case takes a database of its own.
+/// A Postgres container for one test function, where each case takes a database of
+/// its own.
 ///
-/// The container keeps its data in memory without syncing it to disk, and the migrations run once
-/// into a template that every case's database is copied from. It stops and is removed 10 minutes
-/// after it starts, so a test that runs longer loses its server, and a killed test's server doesn't
-/// keep running. A test killed between creating the container and starting it leaves one that never
-/// runs, which `docker container prune` removes.
+/// The container keeps its data in memory without syncing it to disk, and the
+/// migrations run once into a template that every case's database is copied from.
+/// It stops and is removed 10 minutes after it starts, so a test that runs longer
+/// loses its server, and a killed test's server doesn't keep running. A test killed
+/// between creating the container and starting it leaves one that never runs, which
+/// `docker container prune` removes.
 ///
 /// ```no_run
 /// # async fn run() {
@@ -52,7 +54,8 @@ const _: () = assert!(LIFETIME.as_secs() > 300);
 pub struct TestPostgres {
     /// The URL of the `postgres` database.
     url: PostgresUrl,
-    /// A pool on the `postgres` database, which creates the template and the cases' databases.
+    /// A pool on the `postgres` database, which creates the template and the cases'
+    /// databases.
     admin: PgPool,
     created: AtomicU32,
     _container: ContainerAsync<GenericImage>,
@@ -63,7 +66,8 @@ impl TestPostgres {
     ///
     /// # Panics
     ///
-    /// If the container doesn't start, its server can't be reached, or a migration fails.
+    /// If the container doesn't start, its server can't be reached, or a migration
+    /// fails.
     pub async fn start(migrator: &Migrator) -> Self {
         let name = container_name();
         let container = start_container(image(&name, LIFETIME), &name).await;
@@ -91,8 +95,8 @@ impl TestPostgres {
         self.isolated_with(&PostgresConfig::default()).await
     }
 
-    /// A new database copied from the template, connected with `config`, so a case runs with
-    /// the app's own settings.
+    /// A new database copied from the template, connected with `config`, so a case runs
+    /// with the app's own settings.
     ///
     /// # Panics
     ///
@@ -110,15 +114,15 @@ impl TestPostgres {
             .expect("the case's database is reachable")
     }
 
-    /// The URL of the server's `postgres` database, as the superuser, for connecting to it some
-    /// other way.
+    /// The URL of the server's `postgres` database, as the superuser, for connecting to
+    /// it some other way.
     pub fn url(&self) -> &PostgresUrl {
         &self.url
     }
 }
 
-/// `request` started, or, when it fails, the container named `name` removed before the panic,
-/// since one created but never started has nothing that removes it.
+/// `request` started, or, when it fails, the container named `name` removed before
+/// the panic, since one created but never started has nothing that removes it.
 ///
 /// # Panics
 ///
@@ -139,8 +143,8 @@ async fn start_container(
     }
 }
 
-/// Removes the container named `name`, if there is one, waiting for a removal Docker already
-/// started.
+/// Removes the container named `name`, if there is one, waiting for a removal
+/// Docker already started.
 async fn remove_container(name: &str) -> anyhow::Result<()> {
     let options = RemoveContainerOptionsBuilder::new()
         .force(true)
@@ -176,9 +180,9 @@ async fn wait_until_gone(docker: &Docker, name: &str) -> anyhow::Result<()> {
     anyhow::bail!("{name} is still being removed after about 30 seconds")
 }
 
-/// Postgres in memory named `name`, without syncing to disk, since a test's data needn't survive a
-/// crash. The container stops after `lifetime` and Docker removes it then, so one whose test was
-/// killed before its drop removed it doesn't stay.
+/// Postgres in memory named `name`, without syncing to disk, since a test's data
+/// needn't survive a crash. The container stops after `lifetime` and Docker removes
+/// it then, so one whose test was killed before its drop removed it doesn't stay.
 fn image(name: &str, lifetime: Duration) -> ContainerRequest<GenericImage> {
     let lifetime = lifetime.as_secs_f64().to_string();
     GenericImage::new("postgres", "17.9")
@@ -204,8 +208,8 @@ fn image(name: &str, lifetime: Duration) -> ContainerRequest<GenericImage> {
         ])
 }
 
-/// A container name Docker accepts that names the package and the test starting it, with a random
-/// end so it differs from every other container, such as
+/// A container name Docker accepts that names the package and the test starting it,
+/// with a random end so it differs from every other container, such as
 /// `uima-test-postgres_app_tests.saves_a_user_1a2b3c4d`.
 fn container_name() -> String {
     // cargo and nextest set the package's name, and name each test's thread after the test.
@@ -222,7 +226,8 @@ fn container_name() -> String {
     )
 }
 
-/// `text` cut to `max` characters, each one Docker doesn't take in a name replaced by `-`.
+/// `text` cut to `max` characters, each one Docker doesn't take in a name replaced
+/// by `-`.
 fn docker_safe(text: &str, max: usize) -> String {
     text.chars()
         .map(|c| {
@@ -236,7 +241,8 @@ fn docker_safe(text: &str, max: usize) -> String {
         .collect()
 }
 
-/// The URL of the `postgres` database on the server in `container`, as the superuser.
+/// The URL of the `postgres` database on the server in `container`, as the
+/// superuser.
 async fn server_url(container: &ContainerAsync<GenericImage>) -> PostgresUrl {
     let host = container
         .get_host()

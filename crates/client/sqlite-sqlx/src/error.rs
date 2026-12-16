@@ -1,4 +1,5 @@
-//! [`SqliteContext`], which turns a sqlx error into a [`Failure`] or a port's outcome.
+//! [`SqliteContext`], which turns a sqlx error into a [`Failure`] or a port's
+//! outcome.
 
 use std::fmt;
 
@@ -9,16 +10,17 @@ use uima_core::{Failure, FailureKind, PortError, PortResult};
 const BUSY: i32 = 5;
 /// SQLite's result code for running out of memory.
 const NOMEM: i32 = 7;
-/// SQLite's extended result code for a read transaction that can't become a write one, since
-/// another connection wrote after it read.
+/// SQLite's extended result code for a read transaction that can't become a write
+/// one, since another connection wrote after it read.
 const BUSY_SNAPSHOT: i32 = BUSY | (2 << 8);
 
-/// Turns a sqlx error into a [`Failure`] of the kind its cause shows, or into an outcome of the
-/// port's contract, so a port returns what happened without its callers depending on sqlx.
+/// Turns a sqlx error into a [`Failure`] of the kind its cause shows, or into an
+/// outcome of the port's contract, so a port returns what happened without its
+/// callers depending on sqlx.
 ///
 /// SQLite names no constraint in its errors, so a contract tells them apart by
-/// [`kind`](DatabaseError::kind). A statement with two foreign keys that may fail can't tell
-/// which one failed, so check the referenced rows first.
+/// [`kind`](DatabaseError::kind). A statement with two foreign keys that may fail
+/// can't tell which one failed, so check the referenced rows first.
 ///
 /// ```no_run
 /// # #[derive(Debug)]
@@ -49,8 +51,8 @@ pub trait SqliteContext<T> {
         C: fmt::Display + Send + Sync + 'static;
 
     /// The outcome `contract` gives for SQLite's error, or else the error as
-    /// [`sqlite_context`](Self::sqlite_context) gives it. `contract` sees only an error SQLite
-    /// returned.
+    /// [`sqlite_context`](Self::sqlite_context) gives it. `contract` sees only an error
+    /// SQLite returned.
     fn sqlite_contract<C, E>(
         self,
         context: C,

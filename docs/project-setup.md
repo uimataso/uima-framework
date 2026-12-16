@@ -155,6 +155,9 @@ Every file in the repo is formatted, not only Rust, with [treefmt] through [tree
   [`treefmt.nix`](../treefmt.nix) and add a formatter for each other kind of file the project has.
 - **rustfmt** comes from the toolchain `rust-toolchain.toml` pins, so the formatting doesn't change
   with whichever rustfmt is on `PATH`. It runs with its defaults, with no `rustfmt.toml`.
+- **rumdl** reflows the Markdown of doc comments, which rustfmt leaves alone, to 80 columns after
+  the `///` and its indent, as [`.rumdl.toml`](../.rumdl.toml) sets. Code blocks in them stay as
+  written. Plain `//` comments aren't reflowed.
 - **The flake functions** turn `treefmt.nix` into the `formatter` (`nix fmt`), a `formatting`
   check, and a `treefmt` in the dev shell. They also add a `cargo-sort` program, which
   treefmt-nix doesn't have, for `treefmt.nix` to enable.

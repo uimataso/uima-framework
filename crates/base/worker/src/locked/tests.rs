@@ -16,8 +16,8 @@ use crate::Measured;
 const KEY: LockKey = LockKey::from_static("purge");
 const TTL: Ttl = Ttl::MIN;
 
-/// A store in memory that can be rigged to fail the next acquire, or to take the held lease away
-/// on the next extend.
+/// A store in memory that can be rigged to fail the next acquire, or to take the
+/// held lease away on the next extend.
 #[derive(Default)]
 struct Rigged {
     memory: MemoryLockProvider,
@@ -47,8 +47,9 @@ impl LockProvider for Rigged {
     }
 }
 
-/// A job whose runs each take `takes`, unless its `cancel` comes first and it stops `stopping`
-/// later, failing when `fails_cancelled`, and that counts its runs and those cancelled.
+/// A job whose runs each take `takes`, unless its `cancel` comes first and it stops
+/// `stopping` later, failing when `fails_cancelled`, and that counts its runs and
+/// those cancelled.
 #[derive(Clone)]
 struct Held {
     takes: Duration,
@@ -88,8 +89,8 @@ fn held(takes: Duration) -> Held {
     }
 }
 
-/// What was recorded for the job, with each counter by its name and `outcome`, and the names of
-/// the gauges.
+/// What was recorded for the job, with each counter by its name and `outcome`, and
+/// the names of the gauges.
 #[derive(Debug, Default, PartialEq)]
 struct Seen {
     counters: BTreeMap<String, u64>,
@@ -135,16 +136,17 @@ fn counters(counts: &[(&str, u64)]) -> BTreeMap<String, u64> {
         .collect()
 }
 
-/// What a run of [`run_once`] ended with, whether the key was free as it ended, and the metrics.
+/// What a run of [`run_once`] ended with, whether the key was free as it ended, and
+/// the metrics.
 struct Ran {
     ended: anyhow::Result<()>,
     let_go: bool,
     seen: Seen,
 }
 
-/// Runs `job` once, [`Measured`] inside [`Locked`] on locks from `store`, beside `meanwhile`,
-/// which takes locks from the same client and has its own `cancel` and the driver's, cancelled
-/// once it ends.
+/// Runs `job` once, [`Measured`] inside [`Locked`] on locks from `store`, beside
+/// `meanwhile`, which takes locks from the same client and has its own `cancel` and
+/// the driver's, cancelled once it ends.
 async fn run_once(
     job: Held,
     store: Rigged,

@@ -21,24 +21,26 @@
 //!
 //! # Newtypes
 //!
-//! [`uid!`], [`count!`], [`number!`], [`duration!`], [`text!`] and [`secret!`] each define a
-//! newtype that holds only checked values, with [`Invalid<Name>`](Invalid) as its error. Each
-//! macro's doc says what the type implements. With serde, use `try_from` and `into` with the type
-//! the macro converts from, as in the example.
+//! [`uid!`], [`count!`], [`number!`], [`duration!`], [`text!`] and [`secret!`] each
+//! define a newtype that holds only checked values, with [`Invalid<Name>`](Invalid)
+//! as its error. Each macro's doc says what the type implements. With serde, use
+//! `try_from` and `into` with the type the macro converts from, as in the example.
 //!
-//! Don't derive `Default`, or `Deserialize` without `try_from`, since both make a value the
-//! checks never saw.
+//! Don't derive `Default`, or `Deserialize` without `try_from`, since both make a
+//! value the checks never saw.
 //!
 //! # Lengths of time
 //!
 //! [`parse_duration`] reads a length from config, such as `30s` or `1h 30m`, and
-//! [`display_duration`] writes one the same way, as a [`duration!`] type's errors do.
+//! [`display_duration`] writes one the same way, as a [`duration!`] type's errors
+//! do.
 //!
 //! # Lists
 //!
-//! A [`PageRule`] turns a request's limit and offset into an [`OffsetQuery`]; a read returns an
-//! [`OffsetPage`] when it tells whether more rows follow, or a [`CountedPage`] when it counts them
-//! all. A [`Sort`] pairs what a list sorts by with a [`SortOrder`].
+//! A [`PageRule`] turns a request's limit and offset into an [`OffsetQuery`]; a
+//! read returns an [`OffsetPage`] when it tells whether more rows follow, or a
+//! [`CountedPage`] when it counts them all. A [`Sort`] pairs what a list sorts by
+//! with a [`SortOrder`].
 //!
 //! # Features
 //!

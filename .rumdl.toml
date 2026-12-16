@@ -1,0 +1,14 @@
+# rumdl reflows the Markdown of doc comments; see docs/project-setup.md#formatting.
+# The width leaves out the `///` and the indent before it.
+
+[global]
+enable = ["MD013"]
+# treefmt keeps a cache of its own.
+cache = false
+
+[MD013]
+line-length = 80
+reflow = true
+reflow-mode = "normalize"
+code-blocks = false
+tables = false

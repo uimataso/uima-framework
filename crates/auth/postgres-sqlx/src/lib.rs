@@ -1,12 +1,13 @@
-//! [`PostgresRefreshTokenStore`], a [`RefreshTokenStore`] that keeps sign-ins in Postgres tables.
+//! [`PostgresRefreshTokenStore`], a [`RefreshTokenStore`] that keeps sign-ins in
+//! Postgres tables.
 //!
 //! # Examples
 //!
-//! An app issues and revokes on its own transaction, so a new user's first sign-in or a password
-//! change commits with the rest of it, by implementing [`RefreshTokenIssuer`] on the transaction
-//! as on its pool, each method on a [`RefreshTokenManager`] on the store
-//! [`on`](PostgresRefreshTokenStore::on) the transaction. It serves [`RefreshTokenRotator`] from
-//! its pool's context only:
+//! An app issues and revokes on its own transaction, so a new user's first sign-in
+//! or a password change commits with the rest of it, by implementing
+//! [`RefreshTokenIssuer`] on the transaction as on its pool, each method on a
+//! [`RefreshTokenManager`] on the store [`on`](PostgresRefreshTokenStore::on) the
+//! transaction. It serves [`RefreshTokenRotator`] from its pool's context only:
 //!
 //! [`RefreshTokenIssuer`]: uima_auth::refresh::RefreshTokenIssuer
 //! [`RefreshTokenRotator`]: uima_auth::refresh::RefreshTokenRotator
@@ -91,15 +92,16 @@ use uima_client_postgres_sqlx::{PgContext as _, PostgresClient, PostgresTransact
 use uima_core::{Failure, FailureKind, PortResult, Uuid};
 use uima_time::jiff::Timestamp;
 
-/// How many sign-ins a purge deletes at most. Few, since a sign-in has any number of tokens, and
-/// the statement holds the sign-ins' rows until their tokens are deleted too.
+/// How many sign-ins a purge deletes at most. Few, since a sign-in has any number
+/// of tokens, and the statement holds the sign-ins' rows until their tokens are
+/// deleted too.
 const PURGE_BATCH: u64 = 10;
 
-/// The migrations that make the `uima_refresh_families` and `uima_refresh_tokens` tables, to run
-/// with [`PostgresClient::migrate_in`].
+/// The migrations that make the `uima_refresh_families` and `uima_refresh_tokens`
+/// tables, to run with [`PostgresClient::migrate_in`].
 ///
-/// Running instances of the release before keep working after a later release's migrations, but
-/// can't start again.
+/// Running instances of the release before keep working after a later release's
+/// migrations, but can't start again.
 pub fn migrator() -> &'static Migrator {
     static MIGRATOR: LazyLock<Migrator> = LazyLock::new(|| {
         let mut migrator = sqlx::migrate!("./migrations");
@@ -109,8 +111,8 @@ pub fn migrator() -> &'static Migrator {
     &MIGRATOR
 }
 
-/// A [`RefreshTokenStore`] on the tables that [`migrator`] makes in a schema, writing on `P`, the
-/// pool or, from [`on`](Self::on), a transaction.
+/// A [`RefreshTokenStore`] on the tables that [`migrator`] makes in a schema,
+/// writing on `P`, the pool or, from [`on`](Self::on), a transaction.
 #[derive(Debug, Clone)]
 pub struct PostgresRefreshTokenStore<P = PostgresClient> {
     postgres: P,
@@ -131,9 +133,9 @@ impl PostgresRefreshTokenStore {
 
     /// The store on `tx`, whose writes commit or roll back with it.
     ///
-    /// A sign-in it writes stays locked until `tx` ends, so a refresh of it waits until then, and
-    /// fails once that is longer than the pool's `lock_timeout`; write sign-ins last before
-    /// committing.
+    /// A sign-in it writes stays locked until `tx` ends, so a refresh of it waits until
+    /// then, and fails once that is longer than the pool's `lock_timeout`; write
+    /// sign-ins last before committing.
     pub fn on<'t>(
         &self,
         tx: &'t PostgresTransaction,
@@ -386,8 +388,8 @@ mod query {
         Ok(written_by(written.rows_affected()))
     }
 
-    /// Adds `token` to the family at `generation`, holding the family's row so that a rotation
-    /// waits for it.
+    /// Adds `token` to the family at `generation`, holding the family's row so that a
+    /// rotation waits for it.
     pub async fn add<'c>(
         e: impl PgExecutor<'c>,
         tables: &Tables,
@@ -433,8 +435,8 @@ mod query {
 
     /// Deletes each family of `subject` with its tokens, giving how many.
     ///
-    /// Locks them in the order of their uids, as [`purge`] does, so the two don't deadlock on
-    /// the families both delete.
+    /// Locks them in the order of their uids, as [`purge`] does, so the two don't
+    /// deadlock on the families both delete.
     pub async fn revoke_subject<'c>(
         e: impl PgExecutor<'c>,
         tables: &Tables,
@@ -461,15 +463,17 @@ mod query {
     pub struct Purged {
         /// How many families it found ended.
         pub found: u64,
-        /// How many of them it deleted; another write may have deleted or rotated the rest since.
+        /// How many of them it deleted; another write may have deleted or rotated the rest
+        /// since.
         pub deleted: u64,
     }
 
-    /// Deletes up to `limit` of the families that ended at or before `now`, with their tokens.
+    /// Deletes up to `limit` of the families that ended at or before `now`, with their
+    /// tokens.
     ///
-    /// Finds them by when they end, as the index has them, and locks them in the order of their
-    /// uids, as [`revoke_subject`] does. Checks again when each ended, as a rotation may have moved
-    /// it on since it was found.
+    /// Finds them by when they end, as the index has them, and locks them in the order
+    /// of their uids, as [`revoke_subject`] does. Checks again when each ended, as a
+    /// rotation may have moved it on since it was found.
     pub async fn purge<'c>(
         e: impl PgExecutor<'c>,
         tables: &Tables,
@@ -508,10 +512,11 @@ mod query {
         })
     }
 
-    /// The time from the Unix epoch to `at`, in the whole microseconds a `timestamptz` keeps.
+    /// The time from the Unix epoch to `at`, in the whole microseconds a `timestamptz`
+    /// keeps.
     ///
-    /// An interval, since Postgres multiplies one by a number only as a float, which counts
-    /// microseconds one by one only up to 2^53, in the year 2255.
+    /// An interval, since Postgres multiplies one by a number only as a float, which
+    /// counts microseconds one by one only up to 2^53, in the year 2255.
     fn since_epoch(at: Timestamp) -> PgInterval {
         PgInterval {
             months: 0,
@@ -664,8 +669,9 @@ mod tests {
         }
     }
 
-    /// Two refreshes of one token, each on a transaction, as a client sends them at once. The
-    /// second waits for the first to commit, then takes the token within the grace.
+    /// Two refreshes of one token, each on a transaction, as a client sends them at
+    /// once. The second waits for the first to commit, then takes the token within the
+    /// grace.
     async fn refreshes_of_one_token_on_two_transactions_at_once_each_get_a_token(
         postgres: &TestPostgres,
     ) {
@@ -705,8 +711,8 @@ mod tests {
         }
     }
 
-    /// Why a refresh goes on the pool: the revoke of a reuse found on a transaction that is then
-    /// dropped rolls back, keeping the thief's sign-in.
+    /// Why a refresh goes on the pool: the revoke of a reuse found on a transaction
+    /// that is then dropped rolls back, keeping the thief's sign-in.
     async fn a_reuse_found_on_a_transaction_rolls_back_with_it(postgres: &TestPostgres) {
         let (postgres, store) = isolated(postgres).await;
         let now = Timestamp::from_second(1_798_761_600).unwrap();
@@ -731,8 +737,8 @@ mod tests {
         );
     }
 
-    /// A refresh of a sign-in a transaction revoked waits for it, and finds it gone once it
-    /// commits.
+    /// A refresh of a sign-in a transaction revoked waits for it, and finds it gone
+    /// once it commits.
     async fn a_refresh_waits_for_a_transaction_that_revoked_its_sign_in(postgres: &TestPostgres) {
         let (postgres, store) = isolated(postgres).await;
         let now = Timestamp::from_second(1_798_761_600).unwrap();
@@ -773,9 +779,9 @@ mod tests {
         (postgres, store)
     }
 
-    /// On a table big enough that a purge goes by when each sign-in ends, while a subject's
-    /// revoke goes by where its rows lie, the two meet on families of the subject, which each
-    /// would lock in another order.
+    /// On a table big enough that a purge goes by when each sign-in ends, while a
+    /// subject's revoke goes by where its rows lie, the two meet on families of the
+    /// subject, which each would lock in another order.
     async fn revoke_subject_and_purge_at_once_on_a_big_table_both_delete(
         postgres: &TestPostgres,
         uids: [u128; 4],

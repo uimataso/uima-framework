@@ -7,13 +7,14 @@ use std::time::Duration;
 use uima_config::{Env, EnvError};
 use uima_core::{Invalid, InvalidDuration, Newtype, parse_duration};
 
-/// The longest timeout, `i32::MAX` milliseconds, which SQLite takes for `busy_timeout`, and which
-/// keeps the pool's deadlines far from overflowing the clock.
+/// The longest timeout, `i32::MAX` milliseconds, which SQLite takes for
+/// `busy_timeout`, and which keeps the pool's deadlines far from overflowing the
+/// clock.
 const MAX_TIMEOUT: Duration = Duration::from_millis(2_147_483_647);
 
 uima_core::number!(
-    /// How many connections a pool opens at most, from 1 to 1000. Reads run side by side on them;
-    /// writes take turns, one at a time.
+    /// How many connections a pool opens at most, from 1 to 1000. Reads run side by
+    /// side on them; writes take turns, one at a time.
     pub MaxConnections, u32, range = 1..=1000
 );
 
@@ -21,8 +22,8 @@ uima_core::duration!(
     /// How long a query waits for a free connection, within
     /// [`AcquireTimeout::MIN`]`..=`[`AcquireTimeout::MAX`].
     ///
-    /// Longer than zero, or every acquire would fail, and at most `i32::MAX` milliseconds, about
-    /// 24 days, as for [`BusyTimeout`].
+    /// Longer than zero, or every acquire would fail, and at most `i32::MAX`
+    /// milliseconds, about 24 days, as for [`BusyTimeout`].
     pub AcquireTimeout, range = Duration::from_nanos(1)..=MAX_TIMEOUT
 );
 
@@ -30,8 +31,8 @@ uima_core::duration!(
     /// How long a write waits for another connection's write to end, within
     /// [`BusyTimeout::MIN`]`..=`[`BusyTimeout::MAX`].
     ///
-    /// SQLite takes it in whole milliseconds, rounded up here, at most `i32::MAX`, about 24 days.
-    /// Not zero, which SQLite takes as failing at once.
+    /// SQLite takes it in whole milliseconds, rounded up here, at most `i32::MAX`,
+    /// about 24 days. Not zero, which SQLite takes as failing at once.
     pub BusyTimeout, range = Duration::from_nanos(1)..=MAX_TIMEOUT
 );
 
@@ -42,7 +43,8 @@ pub struct SqliteConfig {
     pub max_connections: MaxConnections,
     /// How long a query waits for a free connection.
     pub acquire_timeout: AcquireTimeout,
-    /// How long a write, or a unit of work's begin, waits for another connection's write to end.
+    /// How long a write, or a unit of work's begin, waits for another connection's
+    /// write to end.
     pub busy_timeout: BusyTimeout,
 }
 
@@ -57,8 +59,9 @@ impl Default for SqliteConfig {
 }
 
 impl SqliteConfig {
-    /// Reads `{prefix}_MAX_CONNECTIONS`, `{prefix}_ACQUIRE_TIMEOUT` and `{prefix}_BUSY_TIMEOUT`,
-    /// each falling back to `self`'s value. The timeouts are lengths such as `5s`.
+    /// Reads `{prefix}_MAX_CONNECTIONS`, `{prefix}_ACQUIRE_TIMEOUT` and
+    /// `{prefix}_BUSY_TIMEOUT`, each falling back to `self`'s value. The timeouts are
+    /// lengths such as `5s`.
     pub fn with_env(self, env: &Env, prefix: &str) -> Result<Self, EnvError> {
         Ok(Self {
             max_connections: env

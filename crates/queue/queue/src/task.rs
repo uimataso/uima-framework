@@ -1,4 +1,5 @@
-//! [`Task`], what a service does in the background, and [`TaskQueue`], which takes it.
+//! [`Task`], what a service does in the background, and [`TaskQueue`], which takes
+//! it.
 
 use std::fmt;
 use std::future::Future;
@@ -9,8 +10,8 @@ use uima_core::{Failure, FailureKind, PortResult};
 
 /// The port use cases add tasks through.
 ///
-/// An app implements it on its unit of work, so a task is added only if the rest of the unit is
-/// kept.
+/// An app implements it on its unit of work, so a task is added only if the rest of
+/// the unit is kept.
 #[uima_port_macro::has_port]
 pub trait TaskQueue: Send + Sync {
     /// Adds `task`, due at once.
@@ -25,8 +26,8 @@ pub trait Task: Serialize + DeserializeOwned + Send + Sync + 'static {
     const KIND: TaskKind;
 }
 
-/// The name of a [`Task`] in the queue, 1 to [`TaskKind::MAX_LEN`] lowercase ASCII letters,
-/// digits, `-` and `.`.
+/// The name of a [`Task`] in the queue, 1 to [`TaskKind::MAX_LEN`] lowercase ASCII
+/// letters, digits, `-` and `.`.
 // Written by hand, not with `uima_core::text!`, so it is `Copy` and `from_static` can be `const`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TaskKind(&'static str);
@@ -37,7 +38,8 @@ impl TaskKind {
 
     /// `kind`.
     ///
-    /// Panics for a kind the type's rule doesn't allow, so a constant one doesn't compile:
+    /// Panics for a kind the type's rule doesn't allow, so a constant one doesn't
+    /// compile:
     ///
     /// ```compile_fail
     /// const KIND: uima_queue::TaskKind = uima_queue::TaskKind::from_static("DeleteFile");
@@ -69,7 +71,8 @@ impl fmt::Display for TaskKind {
     }
 }
 
-/// A [`Task`] as the JSON a store keeps, which its `Debug` doesn't show, as it may hold a secret.
+/// A [`Task`] as the JSON a store keeps, which its `Debug` doesn't show, as it may
+/// hold a secret.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Payload(String);
 

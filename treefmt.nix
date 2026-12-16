@@ -16,6 +16,12 @@
     settings.proseWrap = "preserve";
   };
 
+  # Reflows doc comments, as rustfmt leaves them alone; `.rumdl.toml` holds its settings.
+  programs.rumdl-format = {
+    enable = true;
+    includes = [ "*.rs" ];
+  };
+
   programs.rustfmt = {
     enable = true;
     edition = "2024";
