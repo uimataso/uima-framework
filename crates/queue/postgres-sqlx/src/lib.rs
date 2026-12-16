@@ -58,6 +58,7 @@ use uima_client_postgres_sqlx::{PgContext as _, PostgresClient, Schema};
 use uima_core::PortResult;
 use uima_queue::{
     Claim, ClaimedTask, Payload, Task, TaskId, TaskKind, TaskQueue, TaskStats, TaskStore, Written,
+    error_text,
 };
 
 /// The migrations that make the `uima_tasks` table, to run with
@@ -146,32 +147,6 @@ impl TaskStore for PostgresTaskStore {
     async fn stats(&self, kind: TaskKind) -> PortResult<TaskStats> {
         query::stats(self.postgres.pool(), &self.table, kind).await
     }
-}
-
-/// The most characters of an error a task keeps.
-const ERROR_LEN: usize = 2048;
-
-/// `error` and its causes, joined by `: `, without the NULs a `TEXT` can't hold,
-/// and cut to [`ERROR_LEN`] characters, the last of them a `…` when cut.
-fn error_text(error: &dyn Error) -> String {
-    let mut chain = error.to_string();
-    let mut cause = error.source();
-    while let Some(error) = cause {
-        chain.push_str(": ");
-        chain.push_str(&error.to_string());
-        cause = error.source();
-    }
-
-    let mut text: String = chain.chars().filter(|&c| c != '\0').collect();
-    if text.chars().nth(ERROR_LEN).is_some() {
-        let (end, _) = text
-            .char_indices()
-            .nth(ERROR_LEN - 1)
-            .expect("it is longer");
-        text.truncate(end);
-        text.push('…');
-    }
-    text
 }
 
 mod query {
@@ -396,27 +371,6 @@ mod tests {
         a_trigger_s_task_of_an_invalid_kind_fails(&postgres).await;
         stores_in_two_schemas_keep_their_tasks_apart(&postgres).await;
         a_task_keeps_its_last_error(&postgres).await;
-    }
-
-    #[test]
-    fn an_error_s_text_is_its_chain_without_nuls() {
-        let error = anyhow::Error::new(std::io::Error::other("refused\0"))
-            .context("failed to send")
-            .context("failed to notify");
-        check!(error_text(&*error) == "failed to notify: failed to send: refused");
-    }
-
-    #[test]
-    fn an_error_s_text_is_cut_to_its_most_characters() {
-        let text = |error: String| error_text(&std::io::Error::other(error));
-
-        check!(text("檔".repeat(ERROR_LEN)) == "檔".repeat(ERROR_LEN));
-        let cut = text("檔".repeat(ERROR_LEN + 1));
-        check!(cut == format!("{}…", "檔".repeat(ERROR_LEN - 1)));
-        check!(cut.chars().count() == ERROR_LEN);
-        // NULs don't count.
-        let nuls = format!("{}{}", "\0".repeat(10), "a".repeat(ERROR_LEN));
-        check!(text(nuls) == "a".repeat(ERROR_LEN));
     }
 
     /// An app's migrations.

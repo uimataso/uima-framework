@@ -34,7 +34,7 @@ pub trait TaskStore: Send + Sync + 'static {
     fn complete(&self, claim: &Claim) -> impl Future<Output = PortResult<Written>> + Send;
 
     /// Makes a task due again after `delay`, keeping `error`, what it failed with, in
-    /// place of the one before.
+    /// place of the one before, as [`error_text`] gives it.
     fn retry(
         &self,
         claim: &Claim,
@@ -43,7 +43,7 @@ pub trait TaskStore: Send + Sync + 'static {
     ) -> impl Future<Output = PortResult<Written>> + Send;
 
     /// Keeps a task that no claim takes any more, for someone to look into, with
-    /// `error`, what it failed with last.
+    /// `error`, what it failed with last, as [`error_text`] gives it.
     fn give_up(
         &self,
         claim: &Claim,
@@ -93,4 +93,60 @@ pub struct TaskStats {
     pub oldest_age: Option<Duration>,
     /// Tasks given up.
     pub given_up: u64,
+}
+
+/// The most characters of an error a store keeps, as [`error_text`] cuts it.
+pub const ERROR_LEN: usize = 2048;
+
+/// `error` and its causes, joined by `: `, as a store keeps it for a task.
+///
+/// Without NULs, which some databases' text can't hold, so every store keeps the
+/// same text, and cut to [`ERROR_LEN`] characters, the last of them a `…` when cut.
+pub fn error_text(error: &dyn Error) -> String {
+    let mut chain = error.to_string();
+    let mut cause = error.source();
+    while let Some(error) = cause {
+        chain.push_str(": ");
+        chain.push_str(&error.to_string());
+        cause = error.source();
+    }
+
+    let mut text: String = chain.chars().filter(|&c| c != '\0').collect();
+    if text.chars().nth(ERROR_LEN).is_some() {
+        let (end, _) = text
+            .char_indices()
+            .nth(ERROR_LEN - 1)
+            .expect("it is longer");
+        text.truncate(end);
+        text.push('…');
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use uima_testing::check;
+
+    use super::*;
+
+    #[test]
+    fn an_error_s_text_is_its_chain_without_nuls() {
+        let error = anyhow::Error::new(std::io::Error::other("refused\0"))
+            .context("failed to send")
+            .context("failed to notify");
+        check!(error_text(&*error) == "failed to notify: failed to send: refused");
+    }
+
+    #[test]
+    fn an_error_s_text_is_cut_to_its_most_characters() {
+        let text = |error: String| error_text(&std::io::Error::other(error));
+
+        check!(text("檔".repeat(ERROR_LEN)) == "檔".repeat(ERROR_LEN));
+        let cut = text("檔".repeat(ERROR_LEN + 1));
+        check!(cut == format!("{}…", "檔".repeat(ERROR_LEN - 1)));
+        check!(cut.chars().count() == ERROR_LEN);
+        // NULs don't count.
+        let nuls = format!("{}{}", "\0".repeat(10), "a".repeat(ERROR_LEN));
+        check!(text(nuls) == "a".repeat(ERROR_LEN));
+    }
 }
