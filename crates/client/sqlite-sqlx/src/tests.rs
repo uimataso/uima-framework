@@ -14,7 +14,7 @@ fn path_in(sqlite: &TestSqlite, name: &str) -> SqlitePath {
 
 #[tokio::test]
 async fn connect_opens_the_file_creating_it_in_a_directory_that_is_there() {
-    let sqlite = TestSqlite::start(&test_migrator().await).await;
+    let sqlite = TestSqlite::new(&test_migrator().await).await;
 
     creates_a_missing_file_and_opens_it_again(&sqlite).await;
     fails_in_a_directory_that_isnt_there(&sqlite).await;
@@ -72,7 +72,7 @@ async fn fails_on_a_file_that_isnt_a_database(sqlite: &TestSqlite) {
 
 #[tokio::test]
 async fn connections_keep_commits_on_disk_and_check_foreign_keys() {
-    let sqlite = TestSqlite::start(&test_migrator().await).await;
+    let sqlite = TestSqlite::new(&test_migrator().await).await;
     let config = SqliteConfig {
         busy_timeout: BusyTimeout::new(Duration::from_micros(1500)).unwrap(),
         ..SqliteConfig::default()
@@ -111,7 +111,7 @@ async fn connections_keep_commits_on_disk_and_check_foreign_keys() {
 
 #[tokio::test]
 async fn migrate_in_keeps_each_prefix_s_tables_and_records_apart() {
-    let sqlite = TestSqlite::start(&test_migrator().await).await;
+    let sqlite = TestSqlite::new(&test_migrator().await).await;
     let client = sqlite.isolated().await;
     let migrator = testdata_migrator("prefixed").await;
     let (users, admins) = (
@@ -170,7 +170,7 @@ async fn migrate_in_keeps_each_prefix_s_tables_and_records_apart() {
 
 #[tokio::test]
 async fn migrate_in_refuses_a_migration_without_its_placeholder() {
-    let sqlite = TestSqlite::start(&test_migrator().await).await;
+    let sqlite = TestSqlite::new(&test_migrator().await).await;
     let client = sqlite.isolated().await;
     let prefix = TablePrefix::new("users").unwrap();
 

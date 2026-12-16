@@ -6,8 +6,9 @@ uima_core::text!(
     /// What a crate's tables and indexes are named with, so two stores of one crate in a database
     /// each have tables of their own, as a Postgres schema keeps them.
     ///
-    /// It has 1 to 63 lowercase ASCII letters, digits or `_`, starts with a letter, and isn't
-    /// `sqlite` or starts with `sqlite_`, the names SQLite keeps for itself.
+    /// It has 1 to 63 lowercase ASCII letters, digits or `_`, as a Postgres `Schema` does, so an
+    /// app moving between the two keeps its names. It starts with a letter, and isn't `sqlite` or
+    /// starts with `sqlite_`, the names SQLite keeps for itself.
     pub TablePrefix,
     len = 1..=63,
     chars = |c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_',
@@ -70,7 +71,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_what_would_break_a_name_or_get_cut() {
+    fn rejects_a_name_too_long_or_that_would_break_a_statement() {
         for name in [
             "",
             &"a".repeat(64),

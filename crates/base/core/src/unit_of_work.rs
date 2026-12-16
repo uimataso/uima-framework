@@ -102,9 +102,8 @@ impl<U> Deref for ScopedUow<U> {
 }
 
 /// The cases a [`HasUnitOfWork`] passes, run by each adapter on a context that also implements
-/// [`Probe`](contract::Probe). Only an adapter isolating its units of work also runs
-/// [`concurrency`](contract::concurrency), and only one whose open unit of work lets writes to
-/// other data go on also runs [`concurrent_writes`](contract::concurrent_writes).
+/// [`Probe`](contract::Probe). An adapter also runs [`concurrency`](contract::concurrency) and
+/// [`concurrent_writes`](contract::concurrent_writes) when it passes what each asks.
 #[cfg(feature = "testing")]
 pub mod contract {
     use uima_testing::{check, run_case};
@@ -245,7 +244,7 @@ pub mod contract {
 
     /// Cases that write outside a unit of work, or in a second one, while one is open, which only
     /// an adapter whose units of work lock no more than the data they write passes, such as
-    /// Postgres with its row locks. SQLite's units of work take turns, so it doesn't run them.
+    /// Postgres with its row locks.
     pub mod concurrent_writes {
         use uima_testing::{check, run_case};
 

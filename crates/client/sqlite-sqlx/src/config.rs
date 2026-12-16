@@ -31,8 +31,7 @@ uima_core::duration!(
     /// [`BusyTimeout::MIN`]`..=`[`BusyTimeout::MAX`].
     ///
     /// SQLite takes it in whole milliseconds, rounded up here, at most `i32::MAX`, about 24 days.
-    /// Not zero, which SQLite takes as failing at once, where Postgres' `lock_timeout` takes it as
-    /// waiting forever.
+    /// Not zero, which SQLite takes as failing at once.
     pub BusyTimeout, range = Duration::from_nanos(1)..=MAX_TIMEOUT
 );
 

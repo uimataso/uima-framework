@@ -24,7 +24,7 @@ const TEMPLATE: &str = "template.sqlite3";
 /// # static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate::Migrator::DEFAULT;
 /// // static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 ///
-/// let sqlite = TestSqlite::start(&MIGRATOR).await;
+/// let sqlite = TestSqlite::new(&MIGRATOR).await;
 /// let first = sqlite.isolated().await;
 /// let second = sqlite.isolated().await; // doesn't see what `first` wrote
 /// # }
@@ -40,7 +40,7 @@ impl TestSqlite {
     /// # Panics
     ///
     /// If the directory can't be made or a migration fails.
-    pub async fn start(migrator: &Migrator) -> Self {
+    pub async fn new(migrator: &Migrator) -> Self {
         let dir = tempfile::Builder::new()
             .prefix("uima-test-sqlite")
             .tempdir()
@@ -135,7 +135,7 @@ mod tests {
 
     #[tokio::test]
     async fn each_case_gets_its_own_migrated_database() {
-        let sqlite = TestSqlite::start(&test_migrator().await).await;
+        let sqlite = TestSqlite::new(&test_migrator().await).await;
 
         isolated_databases_are_migrated_and_dont_share_rows(&sqlite).await;
         isolated_databases_have_their_own_files_even_at_once(&sqlite).await;
@@ -183,7 +183,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_directory_goes_away_with_it() {
-        let sqlite = TestSqlite::start(&test_migrator().await).await;
+        let sqlite = TestSqlite::new(&test_migrator().await).await;
         let dir = sqlite.dir().to_owned();
         let _isolated = sqlite.isolated().await;
 

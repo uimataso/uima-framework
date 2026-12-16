@@ -112,18 +112,18 @@ mod tests {
 
     #[tokio::test]
     async fn contract() {
-        let sqlite = TestSqlite::start(&test_migrator().await).await;
+        let sqlite = TestSqlite::new(&test_migrator().await).await;
         let isolated = async || sqlite.isolated().await;
 
         contract::run_all(isolated).await;
         concurrency::run_all(isolated).await;
-        // Not `concurrent_writes`: a write outside waits for the open unit of work, as
+        // Not `concurrent_writes`, since a write outside waits for the open unit of work, as
         // `a_write_outside_waits_for_the_open_unit_of_work` shows.
     }
 
     #[tokio::test]
     async fn a_begin_dropped_partway_loses_no_later_write() {
-        let sqlite = TestSqlite::start(&test_migrator().await).await;
+        let sqlite = TestSqlite::new(&test_migrator().await).await;
         // One connection, so each write runs on the one the dropped begin used.
         let config = SqliteConfig {
             max_connections: MaxConnections::new(1).unwrap(),
@@ -168,7 +168,7 @@ mod tests {
 
     #[tokio::test]
     async fn units_of_work_take_turns() {
-        let sqlite = TestSqlite::start(&test_migrator().await).await;
+        let sqlite = TestSqlite::new(&test_migrator().await).await;
 
         a_unit_of_work_waits_for_the_open_one_to_end(&sqlite).await;
         a_unit_of_work_that_waits_past_the_busy_timeout_is_a_timeout(&sqlite).await;

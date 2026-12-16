@@ -22,10 +22,11 @@
 //! # }
 //! ```
 //!
-//! # One instance
+//! # The database file
 //!
-//! The database is a file one process opens, so a service on it runs one instance. Writes take
-//! turns, one at a time, while reads go on beside them. A commit is on disk once it returns.
+//! - One process opens it, so a service on it runs one instance.
+//! - A commit is on disk once it returns.
+//! - Foreign keys are checked on every connection, which SQLite leaves off by default.
 //!
 //! # Features
 //!
@@ -58,7 +59,7 @@ pub use sqlite_path::{SqlitePath, SqlitePathErrorKind};
 pub use table_prefix::{TablePrefix, TablePrefixErrorKind};
 pub use transaction::SqliteTransaction;
 
-/// What a migration of [`SqliteClient::migrate_in`] writes where a name takes the prefix.
+/// The placeholder a migration run by [`SqliteClient::migrate_in`] writes where the prefix goes.
 pub const PREFIX_PLACEHOLDER: &str = "{prefix}";
 
 /// A pool of connections to one database file.
@@ -72,8 +73,12 @@ impl SqliteClient {
     /// Opens the database file at `path`, creating it when it isn't there, giving up after
     /// `acquire_timeout`.
     ///
-    /// Fails when the file's directory isn't there, as the app doesn't create it, so a volume
-    /// that isn't mounted fails here rather than leaving the database somewhere it doesn't last.
+    /// Fails when:
+    ///
+    /// - the file's directory isn't there, as the app doesn't create it, so a volume that isn't
+    ///   mounted fails here rather than leaving the database somewhere it doesn't last;
+    /// - the file isn't a SQLite database;
+    /// - the file can't be put in WAL journal mode.
     pub async fn connect(path: &SqlitePath, config: &SqliteConfig) -> anyhow::Result<Self> {
         let failed = || format!("failed to open {path}");
 
@@ -126,8 +131,8 @@ impl SqliteClient {
     }
 
     /// Runs a crate's `migrator` with each [`PREFIX_PLACEHOLDER`] in its migrations replaced by
-    /// `prefix`, recording them in its table name with `prefix` in front, so two prefixes keep
-    /// their tables and records apart.
+    /// `prefix`, recording what ran in the migrator's table, named with `prefix` in front, so two
+    /// prefixes keep their tables and records apart.
     ///
     /// Fails when a migration has no placeholder, or has what looks like a misspelled one, such
     /// as `{prefx}`, since its names would then clash with another prefix's.

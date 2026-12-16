@@ -17,8 +17,8 @@ const BUSY_SNAPSHOT: i32 = BUSY | (2 << 8);
 /// port's contract, so a port returns what happened without its callers depending on sqlx.
 ///
 /// SQLite names no constraint in its errors, so a contract tells them apart by
-/// [`kind`](DatabaseError::kind). A statement whose two foreign keys may fail alike checks which
-/// one first.
+/// [`kind`](DatabaseError::kind). A statement with two foreign keys that may fail can't tell
+/// which one failed, so check the referenced rows first.
 ///
 /// ```no_run
 /// # #[derive(Debug)]
@@ -114,7 +114,7 @@ mod tests {
     use std::borrow::Cow;
     use std::error::Error as StdError;
 
-    use uima_testing::check;
+    use uima_testing::{assert, check};
 
     use super::*;
 
@@ -202,9 +202,7 @@ mod tests {
         });
 
         check!(!asked);
-        let Err(PortError::Failed(error)) = result else {
-            panic!("the error stays a failure, got {result:?}");
-        };
+        assert!(let Err(PortError::Failed(error)) = result);
         check!(error.kind() == FailureKind::Timeout);
     }
 
@@ -225,7 +223,7 @@ mod tests {
         use std::time::Duration;
 
         use sqlx::error::ErrorKind;
-        use uima_testing::check;
+        use uima_testing::{assert, check};
 
         use super::*;
         use crate::testing::{TestSqlite, test_migrator};
@@ -233,7 +231,7 @@ mod tests {
 
         #[tokio::test]
         async fn errors_take_their_causes_kind_or_the_contracts_error() {
-            let sqlite = TestSqlite::start(&test_migrator().await).await;
+            let sqlite = TestSqlite::new(&test_migrator().await).await;
 
             a_contract_maps_the_errors_it_names_and_leaves_the_rest_as_failures(&sqlite).await;
             a_write_lock_held_past_the_busy_timeout_is_a_timeout(&sqlite).await;
@@ -276,9 +274,7 @@ mod tests {
                 .unwrap();
 
             let result = add_member(&sqlite).await;
-            let Err(PortError::Failed(error)) = result else {
-                panic!("the error stays a failure, got {result:?}");
-            };
+            assert!(let Err(PortError::Failed(error)) = result);
             check!(error.to_string() == "failed to add the member");
             check!(error.kind() == FailureKind::Other);
         }
