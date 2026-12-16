@@ -67,18 +67,30 @@
 //! }
 //! # #[uima_port_macro::has_port]
 //! # trait Users: Send + Sync {
-//! #     fn set_password_hash(
+//! #     fn replace_password_hash(
 //! #         &self,
 //! #         id: Uuid,
-//! #         hash: &HashedPassword,
+//! #         old: &HashedPassword,
+//! #         new: &HashedPassword,
 //! #     ) -> impl Future<Output = Result<(), Failure>> + Send;
 //! # }
+//! # /// The one user's id and hash.
 //! # #[derive(Default)]
 //! # struct MemoryUsers(std::sync::Mutex<Option<(Uuid, HashedPassword)>>);
 //! # impl Users for MemoryUsers {
-//! #     async fn set_password_hash(&self, id: Uuid, hash: &HashedPassword)
-//! #         -> Result<(), Failure> {
-//! #         *self.0.lock().unwrap() = Some((id, hash.clone()));
+//! #     async fn replace_password_hash(
+//! #         &self,
+//! #         id: Uuid,
+//! #         old: &HashedPassword,
+//! #         new: &HashedPassword,
+//! #     ) -> Result<(), Failure> {
+//! #         let mut kept = self.0.lock().unwrap();
+//! #         if let Some((kept_id, hash)) = kept.as_mut()
+//! #             && *kept_id == id
+//! #             && hash.expose() == old.expose()
+//! #         {
+//! #             *hash = new.clone();
+//! #         }
 //! #         Ok(())
 //! #     }
 //! # }
@@ -94,7 +106,8 @@
 //!
 //! /// The tokens of a user whose password matches the hash kept, or `None` when it doesn't or
 //! /// no user has the email. A hash at other parameters than the hasher's is replaced with the
-//! /// rehash, through the service's own port to its users.
+//! /// rehash, through the service's own port to its users, only where it is still the one
+//! /// checked, so a password changed since isn't undone.
 //! async fn sign_in(
 //!     ctx: &(impl HasAccessTokenKey + HasRefreshTokenIssuer + HasUsers + HasClock),
 //!     hasher: &PasswordHasher,
@@ -104,8 +117,8 @@
 //!     let verified = hasher.verify(typed, user.as_ref().map(|(_, hash)| hash)).await;
 //!     let id = match (verified, user) {
 //!         (Verified::Match, Some((id, _))) => id,
-//!         (Verified::Rehashed(hash), Some((id, _))) => {
-//!             ctx.users().set_password_hash(id, &hash).await?;
+//!         (Verified::Rehashed(new), Some((id, old))) => {
+//!             ctx.users().replace_password_hash(id, &old, &new).await?;
 //!             id
 //!         }
 //!         _ => return Ok(None),
@@ -154,17 +167,25 @@
 //! # let hasher = fast_hasher();
 //! # let password = Password::new("correct horse").unwrap();
 //! # let id = Uuid::now_v7();
+//! # let kept = || ctx.users.0.lock().unwrap().as_ref().unwrap().1.expose().to_owned();
 //! # // A hash at other parameters than the hasher's, which the sign-in replaces.
-//! # let user = Some((id, PasswordHasher::new().hash(&password).await));
+//! # let old = PasswordHasher::new().hash(&password).await;
+//! # *ctx.users.0.lock().unwrap() = Some((id, old.clone()));
 //! # let wrong = Password::new("wrong horse").unwrap();
-//! # assert!(sign_in(&ctx, &hasher, user.clone(), &wrong).await.unwrap().is_none());
+//! # assert!(sign_in(&ctx, &hasher, Some((id, old.clone())), &wrong).await.unwrap().is_none());
 //! # assert!(sign_in(&ctx, &hasher, None, &password).await.unwrap().is_none());
-//! # assert!(ctx.users.0.lock().unwrap().is_none());
-//! # sign_in(&ctx, &hasher, user, &password).await.unwrap().unwrap();
-//! # let user = ctx.users.0.lock().unwrap().take();
-//! # assert_eq!(user.as_ref().map(|(user, _)| *user), Some(id));
+//! # assert_eq!(kept(), old.expose());
+//! # sign_in(&ctx, &hasher, Some((id, old.clone())), &password).await.unwrap().unwrap();
+//! # let rehash = kept();
+//! # assert_ne!(rehash, old.expose());
+//! # let user = Some((id, HashedPassword::new(rehash.clone()).unwrap()));
 //! # let signed_in = sign_in(&ctx, &hasher, user, &password).await.unwrap().unwrap();
-//! # assert!(ctx.users.0.lock().unwrap().is_none());
+//! # assert_eq!(kept(), rehash);
+//! # // A sign-in that read the old hash before the password changed doesn't undo the change.
+//! # let changed = hasher.hash(&Password::new("new horse").unwrap()).await;
+//! # *ctx.users.0.lock().unwrap() = Some((id, changed.clone()));
+//! # sign_in(&ctx, &hasher, Some((id, old)), &password).await.unwrap().unwrap();
+//! # assert_eq!(kept(), changed.expose());
 //! # let refreshed = refresh(&ctx, &signed_in.refresh).await.unwrap();
 //! # assert_ne!(refreshed.refresh.expose(), signed_in.refresh.expose());
 //! # for tokens in [signed_in, refreshed] {
