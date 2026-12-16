@@ -507,13 +507,10 @@ uima_core::duration!(
 );
 
 uima_core::duration!(
-    /// How long after a token was traded that it is taken again, for a client that sent
-    /// two refreshes at once, instead of revoking its family, within
+    /// How long after a token was traded that it is taken again, within
     /// [`RefreshGrace::MIN`]`..=`[`RefreshGrace::MAX`], none to a minute.
     ///
-    /// It runs from the time of the refresh that traded the token to the time of the
-    /// next, so it shifts by as much as the clocks of the nodes that refresh drift
-    /// apart. A longer one lets a stolen token traded within it go unnoticed.
+    /// A longer one lets a stolen token traded within it go unnoticed.
     pub RefreshGrace, range = Duration::ZERO..=Duration::from_secs(60)
 );
 
