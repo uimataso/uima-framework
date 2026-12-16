@@ -20,7 +20,7 @@ uima-metrics-macro = { workspace = true }
 metrics = { workspace = true }
 
 # testing-only, behind the `testing` feature
-metrics-util = { version = "0.20", default-features = false, features = [
+metrics-util = { version = "0.21", default-features = false, features = [
   "registry",
 ], optional = true }
 
