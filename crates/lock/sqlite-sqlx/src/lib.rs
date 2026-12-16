@@ -192,7 +192,7 @@ mod tests {
     #[tokio::test]
     async fn it_passes_the_contract() {
         let app = sqlx::migrate!("./testdata/app-migrations");
-        let sqlite = TestSqlite::start(&app).await;
+        let sqlite = TestSqlite::new(&app).await;
         let prefix = TablePrefix::new("locks").unwrap();
         contract::run_all(async || {
             let sqlite = sqlite.isolated().await;
