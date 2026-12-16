@@ -240,7 +240,6 @@ impl TaskStore for PostgresTaskStore {
 ///     }
 /// }
 /// ```
-
 #[cfg(doctest)]
 struct MisusesDontCompile;
 

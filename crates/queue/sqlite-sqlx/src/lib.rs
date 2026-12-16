@@ -230,7 +230,6 @@ impl TaskStore for SqliteTaskStore {
 ///     }
 /// }
 /// ```
-
 #[cfg(doctest)]
 struct MisusesDontCompile;
 
