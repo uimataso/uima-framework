@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use axum::http::{HeaderMap, HeaderName, Request, Response, Uri, header};
+use axum::http::{HeaderMap, HeaderName, Request, Response, header};
 use tower::{Layer, Service};
 use tower_http::classify::{ServerErrorsAsFailures, ServerErrorsFailureClass, SharedClassifier};
 use tower_http::request_id::{
@@ -20,7 +20,6 @@ use tower_http::trace::{
 use tracing::{Span, error, info_span};
 
 use crate::OriginAuth;
-use crate::paths::Paths;
 
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 /// The headers that carry credentials.
@@ -50,8 +49,8 @@ const MAX_REQUEST_ID_LEN: usize = 128;
 ///   without the span's fields; `tower_http=debug` or `my_app=info` alone doesn't.
 /// - A response whose body fails after its status went out isn't logged.
 ///
-/// The `uri` is the request's path and query, the path as the [crate docs](crate#paths) say this
-/// layer sees it.
+/// The `uri` is the request's path, as the [crate docs](crate#paths) say this layer sees it. The
+/// query is left out, as it can carry a secret or personal data, such as a token in a link.
 ///
 /// The request id is the request's `x-request-id` when that is 1 to 128 visible ASCII characters,
 /// and a new UUID otherwise, so a client can't put a long or unprintable value on every line the
@@ -60,24 +59,12 @@ const MAX_REQUEST_ID_LEN: usize = 128;
 /// a log of them shows `Sensitive` instead of the value. A request's are marked before the layers
 /// and the handler inside this one see them, and a response's as it leaves this layer.
 #[derive(Debug, Clone, Default)]
-pub struct Trace {
-    hidden_query_paths: Paths,
-}
+#[non_exhaustive]
+pub struct Trace;
 
 impl Trace {
     pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Logs requests to `paths` without their query string, for a query that carries a secret,
-    /// such as a webhook's signature. A path matches as the [crate docs](crate#paths) say.
-    ///
-    /// # Panics
-    ///
-    /// If one of `paths` doesn't start with `/` or holds a `?` or `#`.
-    pub fn hide_query_on<P: AsRef<str>>(mut self, paths: impl IntoIterator<Item = P>) -> Self {
-        self.hidden_query_paths.extend(paths);
-        self
+        Self
     }
 }
 
@@ -87,9 +74,7 @@ impl<S> Layer<S> for Trace {
     fn layer(&self, inner: S) -> Self::Service {
         let inner = PropagateRequestIdLayer::new(REQUEST_ID).layer(inner);
         let inner = TraceLayer::new_for_http()
-            .make_span_with(RequestSpan {
-                hidden_query_paths: self.hidden_query_paths.clone(),
-            })
+            .make_span_with(RequestSpan)
             .on_response(ResponseLog)
             .on_failure(ResponseLog)
             .layer(inner);
@@ -148,12 +133,9 @@ type Stack<S> = SetSensitiveHeaders<
     >,
 >;
 
-/// `tower_http`'s default span at `INFO`, minus the query on `hidden_query_paths`, plus the
-/// request id.
-#[derive(Debug, Clone)]
-pub struct RequestSpan {
-    hidden_query_paths: Paths,
-}
+/// `tower_http`'s default span at `INFO`, minus the query, plus the request id.
+#[derive(Debug, Clone, Copy)]
+pub struct RequestSpan;
 
 impl<B> MakeSpan<B> for RequestSpan {
     fn make_span(&mut self, request: &Request<B>) -> Span {
@@ -165,10 +147,7 @@ impl<B> MakeSpan<B> for RequestSpan {
         info_span!(
             "request",
             method = %request.method(),
-            uri = %LoggedUri {
-                uri: request.uri(),
-                hidden_query_paths: &self.hidden_query_paths,
-            },
+            uri = request.uri().path(),
             version = ?request.version(),
             request_id,
         )
@@ -251,22 +230,6 @@ struct Millis(Duration);
 impl fmt::Display for Millis {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} ms", self.0.as_millis())
-    }
-}
-
-/// A request's URI as the span logs it, formatted only when the span is enabled.
-struct LoggedUri<'a> {
-    uri: &'a Uri,
-    hidden_query_paths: &'a Paths,
-}
-
-impl fmt::Display for LoggedUri<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let path = self.uri.path();
-        match self.uri.query() {
-            Some(query) if !self.hidden_query_paths.contains(path) => write!(f, "{path}?{query}"),
-            _ => f.write_str(path),
-        }
     }
 }
 
@@ -356,44 +319,22 @@ mod tests {
         check!(body.unwrap() == "uima_http_axum::trace request INFO");
         let fields = span_fields(&logs);
         check!(fields["method"] == "GET");
-        check!(fields["uri"] == "/span?page=2");
+        check!(fields["uri"] == "/span");
         check!(fields["version"] == "HTTP/1.1");
         check!(fields["request_id"] == "abc-123");
     }
 
     #[tokio::test]
-    async fn the_query_is_hidden_only_on_the_given_paths() {
-        let trace = Trace::new().hide_query_on(["/hook"]);
-
-        let logs = LogCapture::start();
-        send(trace.clone(), Request::get("/hook?sign=s3cret")).await;
-        check!(!logs.mentions("s3cret"));
-        check!(span_fields(&logs)["uri"] == "/hook");
-
-        for uri in ["/hooks?sign=s3cret", "/HOOK?sign=s3cret", "/?sign=s3cret"] {
+    async fn the_uri_is_the_path_without_the_query_also_over_http2() {
+        for version in [Version::HTTP_11, Version::HTTP_2] {
             let logs = LogCapture::start();
-            send(trace.clone(), Request::get(uri)).await;
-            check!(span_fields(&logs)["uri"] == uri);
-        }
-    }
 
-    #[tokio::test]
-    async fn the_uri_is_the_path_and_query_also_over_http2() {
-        let logs = LogCapture::start();
+            let request = Request::get("http://user:pw@t/hook?sign=s3cret").version(version);
+            send(Trace::new(), request).await;
 
-        let request = Request::get("http://user:pw@t/span?page=2").version(Version::HTTP_2);
-        send(Trace::new(), request).await;
-
-        check!(span_fields(&logs)["uri"] == "/span?page=2");
-    }
-
-    #[tokio::test]
-    async fn hidden_paths_add_up() {
-        let trace = Trace::new().hide_query_on(["/hook"]).hide_query_on(["/"]);
-        for path in ["/hook", "/"] {
-            let logs = LogCapture::start();
-            send(trace.clone(), Request::get(format!("{path}?sign=s3cret"))).await;
-            check!(span_fields(&logs)["uri"] == path);
+            check!(!logs.mentions("s3cret"), "{version:?}");
+            check!(!logs.mentions("pw"), "{version:?}");
+            check!(span_fields(&logs)["uri"] == "/hook", "{version:?}");
         }
     }
 
@@ -401,7 +342,7 @@ mod tests {
     async fn under_a_nest_the_path_leaves_out_its_prefix() {
         let inner = Router::new()
             .route("/hook", get(|| async {}))
-            .layer(Trace::new().hide_query_on(["/hook"]));
+            .layer(Trace::new());
         let router = Router::new().nest("/api", inner);
         let logs = LogCapture::start();
 
@@ -590,14 +531,14 @@ mod tests {
         // Such a service returns tower-http's body, so `axum::serve` needs it mapped to axum's
         // `Response` first.
         let nested = Router::new().nest("/api", Router::new().route("/hook", get(|| async {})));
-        let service = Trace::new().hide_query_on(["/api/hook"]).layer(nested);
+        let service = Trace::new().layer(nested);
         let logs = LogCapture::start();
 
         let request = Request::get("/api/hook?sign=s3cret").body(Body::empty());
         let response = service.oneshot(request.unwrap()).await.unwrap();
 
         check!(response.status() == StatusCode::OK);
-        check!(!logs.mentions("s3cret"));
+        check!(span_fields(&logs)["uri"] == "/api/hook");
     }
 
     #[tokio::test]
