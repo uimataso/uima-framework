@@ -8,8 +8,8 @@
 //! the one traded in. A spent token traded again means two parties hold the
 //! family's tokens, so the whole family is revoked, signing out both the user and
 //! whoever stole it; only the token traded in just before the newest is taken
-//! again, for [`GRACE`] after it was traded, as a client sends two refreshes at
-//! once.
+//! again, for a [`RefreshGrace`] after it was traded, as a client sends two
+//! refreshes at once.
 //!
 //! A sign-in expires once it goes [`RefreshIdleTtl`] without a refresh, and, for a
 //! manager given one, [`RefreshMaxTtl`] after it began however often it is
@@ -90,18 +90,11 @@ pub use purge::PurgeJob;
 pub use store::contract;
 pub use store::{Family, Found, NewFamily, RefreshTokenStore, Rotation, Written};
 
-/// How long after a token was traded that it is taken again, for a client that sent
-/// two refreshes at once, instead of revoking its family.
-///
-/// It runs from the time of the refresh that traded the token to the time of the
-/// next, so it shifts by as much as the clocks of the nodes that refresh drift
-/// apart.
-pub const GRACE: Duration = Duration::from_secs(10);
-
 /// How many times a refresh finds its token and writes before it fails as a
 /// conflict.
 // Another refresh that writes first moves the family on, so a second try finds the token within
-// the grace; a third would only find it two generations behind.
+// the grace, or without one fails as a conflict; a third would only find it two generations
+// behind.
 const ATTEMPTS: usize = 2;
 
 /// Issues and revokes a service's refresh tokens, each for the user it is for as a
@@ -182,22 +175,25 @@ pub trait RefreshTokenRotator: Send + Sync {
 /// A [`RefreshTokenIssuer`] and [`RefreshTokenRotator`] that keeps its sign-ins in
 /// `S`.
 ///
-/// It holds only the store and the TTLs, so a service makes one for each store it
-/// issues with, such as one on each transaction.
+/// It holds only the store, the TTLs and the grace, so a service makes one for each
+/// store it issues with, such as one on each transaction.
 pub struct RefreshTokenManager<S> {
     store: S,
     idle: Duration,
     max: Option<Duration>,
+    grace: Duration,
 }
 
 impl<S: RefreshTokenStore> RefreshTokenManager<S> {
     /// A manager keeping its sign-ins in `store`, which expire after `idle` without a
-    /// refresh, and last while they are refreshed.
+    /// refresh, and last while they are refreshed, with the [`RefreshGrace::DEFAULT`]
+    /// grace.
     pub fn new(store: S, idle: RefreshIdleTtl) -> Self {
         Self {
             store,
             idle: idle.get(),
             max: None,
+            grace: RefreshGrace::DEFAULT.get(),
         }
     }
 
@@ -206,6 +202,20 @@ impl<S: RefreshTokenStore> RefreshTokenManager<S> {
     pub fn with_max(self, max: RefreshMaxTtl) -> Self {
         Self {
             max: Some(max.get()),
+            ..self
+        }
+    }
+
+    /// The manager taking a token traded in again for `grace` after it was traded,
+    /// instead of [`RefreshGrace::DEFAULT`].
+    ///
+    /// With [`RefreshGrace::ZERO`], a token is never taken again. Of refreshes of one
+    /// token at once, at most one gets the next token, and the others fail as a
+    /// conflict or, when one finds the token already traded, revoke the sign-in. A
+    /// client must then send one refresh at a time.
+    pub fn with_grace(self, grace: RefreshGrace) -> Self {
+        Self {
+            grace: grace.get(),
             ..self
         }
     }
@@ -273,7 +283,7 @@ impl<S: RefreshTokenStore> RefreshTokenRotator for RefreshTokenManager<S> {
         let mut lost = false;
         for _ in 0..ATTEMPTS {
             let found = self.store.find(&hash).await?.ok_or(RefreshError::Invalid)?;
-            let (subject, next) = match judge(&found, now) {
+            let (subject, next) = match judge(&found, now, self.grace) {
                 Judged::Invalid => return Err(RefreshError::Invalid),
                 Judged::Reused if lost => break,
                 Judged::Reused => return Err(self.revoke_reused(&found.family).await?),
@@ -417,7 +427,7 @@ pub enum RefreshError {
     #[error("the refresh token is unknown, revoked or expired")]
     Invalid,
     /// The token was spent before, and isn't the one spent just before the newest
-    /// within the [`GRACE`]; its sign-in is now revoked.
+    /// within the manager's [`RefreshGrace`]; its sign-in is now revoked.
     #[error("the refresh token was spent before, so its sign-in is revoked")]
     Reused,
     /// The store failed, with [`Conflict`](FailureKind::Conflict) when other refreshes
@@ -497,6 +507,21 @@ uima_core::duration!(
 );
 
 uima_core::duration!(
+    /// How long after a token was traded that it is taken again, within
+    /// [`RefreshGrace::MIN`]`..=`[`RefreshGrace::MAX`], none to a minute.
+    ///
+    /// A longer one lets a stolen token traded within it go unnoticed.
+    pub RefreshGrace, range = Duration::ZERO..=Duration::from_secs(60)
+);
+
+impl RefreshGrace {
+    /// No grace, so a token traded in is never taken again.
+    pub const ZERO: Self = Self::MIN;
+    /// The grace of a manager not given one, 10 seconds.
+    pub const DEFAULT: Self = Self::from_secs(10);
+}
+
+uima_core::duration!(
     /// How long a sign-in lasts however often it is refreshed, within
     /// [`RefreshMaxTtl::MIN`]`..=`[`RefreshMaxTtl::MAX`], a minute to a year.
     pub RefreshMaxTtl, range = Duration::from_secs(60)..=Duration::from_secs(365 * 24 * 60 * 60)
@@ -537,8 +562,9 @@ enum Judged {
     Again,
 }
 
-/// What a refresh at `now` does with the token `found`.
-fn judge(found: &Found, now: Timestamp) -> Judged {
+/// What a refresh at `now` does with the token `found`, taking one spent just
+/// before the newest for `grace` after it was traded.
+fn judge(found: &Found, now: Timestamp, grace: Duration) -> Judged {
     let family = &found.family;
     if now >= ends_at(family.idle_expires_at, family.expires_at) {
         return Judged::Invalid;
@@ -546,7 +572,11 @@ fn judge(found: &Found, now: Timestamp) -> Judged {
     if found.generation == family.generation {
         return Judged::Rotate;
     }
-    if found.generation.checked_add(1) == Some(family.generation) && now < family.rotated_at + GRACE
+    // A zero grace takes nothing again, even at a `now` before the rotation, as from a node whose
+    // clock is behind.
+    if !grace.is_zero()
+        && found.generation.checked_add(1) == Some(family.generation)
+        && now < family.rotated_at + grace
     {
         return Judged::Again;
     }
