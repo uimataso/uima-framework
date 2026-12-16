@@ -559,8 +559,9 @@ mod tests {
         RefreshTokenManager, RefreshTokenRotator as _, contract,
     };
     use uima_client_postgres_sqlx::PostgresTransaction;
-    use uima_client_postgres_sqlx::testing::{TestPostgres, check_migrations_lock};
+    use uima_client_postgres_sqlx::testing::TestPostgres;
     use uima_core::{HasUnitOfWork as _, UnitOfWork as _};
+    use uima_migrations_lock::check_migrations_lock;
     use uima_testing::{assert, check};
 
     use super::*;
