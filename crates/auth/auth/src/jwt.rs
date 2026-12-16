@@ -14,6 +14,9 @@ use uima_time::jiff::{RoundMode, Timestamp, TimestampRound, Unit};
 /// The claims a JWT registers, which a payload can't hold.
 const REGISTERED_CLAIMS: [&str; 7] = ["iss", "sub", "aud", "exp", "nbf", "iat", "jti"];
 
+/// The `typ` of an access token (RFC 9068).
+const TYP: &str = "at+jwt";
+
 /// Signs and verifies a service's access tokens, which it issues to its users and
 /// only it reads.
 ///
@@ -22,9 +25,9 @@ const REGISTERED_CLAIMS: [&str; 7] = ["iss", "sub", "aud", "exp", "nbf", "iat", 
 /// role. It stays valid until it expires, even after the user's role changes or
 /// they sign out, so it lasts a short time.
 ///
-/// A token doesn't say what kind it is, so a service that signs other tokens, such
-/// as for a password reset, signs them with another key, or gives each payload a
-/// required field that tells them apart.
+/// A token says it is an access token with the `typ` `at+jwt` (RFC 9068), and only
+/// such a token verifies, so another kind of token signed with the same key, such
+/// as for a password reset, doesn't pass for one as long as it has another `typ`.
 #[uima_port_macro::has_port]
 pub trait AccessTokenKey: Send + Sync {
     /// A token for `subject`, such as the user's id, with `payload`'s fields, issued at
@@ -135,7 +138,9 @@ impl AccessTokenKey for Hs256AccessTokenKey {
             payload: fields,
         };
 
-        let token = jsonwebtoken::encode(&Header::new(Algorithm::HS256), &claims, &self.encoding)
+        let mut header = Header::new(Algorithm::HS256);
+        header.typ = Some(TYP.to_owned());
+        let token = jsonwebtoken::encode(&header, &claims, &self.encoding)
             .expect("HS256 signs any JSON object");
 
         Ok(IssuedAccessToken {
@@ -158,9 +163,12 @@ impl AccessTokenKey for Hs256AccessTokenKey {
         now: Timestamp,
         grace: Duration,
     ) -> Result<Claims<P>, VerifyError> {
-        let claims = jsonwebtoken::decode::<RawClaims<P>>(token, &self.decoding, &self.validation)
-            .map_err(|_| VerifyError::Invalid)?
-            .claims;
+        let decoded = jsonwebtoken::decode::<RawClaims<P>>(token, &self.decoding, &self.validation)
+            .map_err(|_| VerifyError::Invalid)?;
+        if !decoded.header.typ.as_deref().is_some_and(is_access_typ) {
+            return Err(VerifyError::Invalid);
+        }
+        let claims = decoded.claims;
 
         // A grace reaching before the earliest time takes every token, which `exp + grace` would
         // overflow on.
@@ -304,6 +312,16 @@ fn whole_second(time: Timestamp) -> Timestamp {
     .expect("a timestamp rounds down to a whole second")
 }
 
+/// Whether `typ` is [`TYP`], as a media type is compared, with or without its
+/// `application/` (RFC 7515, section 4.1.9).
+fn is_access_typ(typ: &str) -> bool {
+    let subtype = match typ.split_at_checked("application/".len()) {
+        Some((prefix, subtype)) if prefix.eq_ignore_ascii_case("application/") => subtype,
+        _ => typ,
+    };
+    subtype.eq_ignore_ascii_case(TYP)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -343,11 +361,18 @@ mod tests {
         Timestamp::from_millisecond(NOW * 1000 + 500).unwrap()
     }
 
-    /// A token holding `claims`, signed with the test's secret, as only a holder of the
-    /// key can.
+    /// An access token holding `claims`, signed with the test's secret, as only a
+    /// holder of the key can.
     fn mint(algorithm: Algorithm, claims: &Value) -> String {
+        mint_typed(algorithm, Some(TYP), claims)
+    }
+
+    /// A token of `typ` holding `claims`, signed with the test's secret.
+    fn mint_typed(algorithm: Algorithm, typ: Option<&str>, claims: &Value) -> String {
         let key = EncodingKey::from_secret(SECRET.as_bytes()).unwrap();
-        jsonwebtoken::encode(&Header::new(algorithm), claims, &key).unwrap()
+        let mut header = Header::new(algorithm);
+        header.typ = typ.map(str::to_owned);
+        jsonwebtoken::encode(&header, claims, &key).unwrap()
     }
 
     /// The claims `key().sign("user-7", &member(), now())` gives.
@@ -546,6 +571,43 @@ mod tests {
         // Expired as well as signed elsewhere is still invalid, not expired.
         let late = issued.expires_at + Duration::from_secs(1);
         check!(let Err(VerifyError::Invalid) = other_key.verify::<Access>(token, late));
+    }
+
+    #[test]
+    fn a_signed_token_says_it_is_an_access_token() {
+        let issued = key().sign("user-7", &member(), now()).unwrap();
+        let header = jsonwebtoken::decode_header(issued.token.expose()).unwrap();
+        check!(header.typ.as_deref() == Some("at+jwt"));
+    }
+
+    #[test]
+    fn only_a_token_typed_as_an_access_token_verifies() {
+        for typ in [
+            "at+jwt",
+            "AT+JWT",
+            "application/at+jwt",
+            "Application/At+Jwt",
+        ] {
+            let token = mint_typed(Algorithm::HS256, Some(typ), &claims());
+            check!(key().verify::<Access>(&token, now()).is_ok(), "{typ}");
+        }
+
+        // Another kind of token signed with the same key, such as for a password reset.
+        let others = [
+            None,
+            Some("JWT"),
+            Some("reset+jwt"),
+            Some("at+jwt2"),
+            Some("application/jwt"),
+            Some(""),
+        ];
+        for typ in others {
+            let token = mint_typed(Algorithm::HS256, typ, &claims());
+            let result = key().verify::<Access>(&token, now());
+            check!(let Err(VerifyError::Invalid) = result, "{typ:?}");
+            let result = key().verify_lapsed::<Access>(&token, now(), Duration::MAX);
+            check!(let Err(VerifyError::Invalid) = result, "lapsed {typ:?}");
+        }
     }
 
     /// Even signed with the key, a token missing a registered claim, or with an `iss`
