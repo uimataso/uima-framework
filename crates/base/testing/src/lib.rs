@@ -2,7 +2,7 @@
 //!
 //! # Examples
 //!
-//! Assertions; see [`run_case`] for a port's contract.
+//! Assertions; see [`Cases`] for a port's contract.
 //!
 //! ```
 //! use uima_testing::{assert, check};
@@ -17,4 +17,4 @@ mod case;
 
 pub use assert2::{assert, check};
 
-pub use crate::case::{CaseOutcome, run_case};
+pub use crate::case::{CaseOutcome, Cases};

@@ -68,8 +68,8 @@ async fn saves_and_finds_a_user() {
 A port's `contract` is the test suite every implementation of the port must pass. It is a
 `pub mod contract` in the crate that defines the port, behind the `testing` feature. It exposes
 `run_all`, which runs every case in order, each on its own value from `isolated`, through
-`uima_testing::run_case`. It panics at the first failure, naming the case and the line in
-`run_all` that ran it.
+`uima_testing::Cases`. A failed case doesn't stop the rest; once all have run, it panics listing
+each failed case with the line in `run_all` that ran it.
 
 ```rust
 // in the crate that defines the port
@@ -78,9 +78,12 @@ pub mod contract {
     where
         C: HasTransaction<Tx: HasUserRepo> + HasUserRepo,
     {
-        run_case(&isolated, create_then_get_roundtrips).await;
+        let mut cases = Cases::new(&isolated);
+        cases.run(create_then_get_roundtrips).await;
         // ...
     }
+
+    async fn create_then_get_roundtrips<C: HasUserRepo>(ctx: &C) { /* ... */ }
 }
 
 // in an adapter crate
@@ -92,7 +95,8 @@ async fn contract() {
 ```
 
 - Adapters, fakes included, call `run_all`. Add every new case to `run_all` so every adapter runs
-  it.
+  it. Cases are private, so one left out fails the lint as dead code; one the crate's own tests
+  call directly is `pub(crate)`.
 - Cases take `ctx: &C` with `Has<Port>` bounds, so adding a port to one case changes only that
   case. A port without `#[has_port]` has no `Has<Port>`, so its cases take the port directly.
 - Cases that only some adapters support, e.g. ones needing real concurrency or foreign keys, go in

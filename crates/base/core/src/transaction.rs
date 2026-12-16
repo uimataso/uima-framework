@@ -112,7 +112,7 @@ impl<T> Deref for ScopedTransaction<T> {
 /// asks.
 #[cfg(feature = "testing")]
 pub mod contract {
-    use uima_testing::{check, run_case};
+    use uima_testing::{Cases, check};
 
     use super::*;
     use crate::Uuid;
@@ -133,18 +133,19 @@ pub mod contract {
     where
         C: HasTransaction<Tx: Probe> + Probe,
     {
-        run_case(&isolated, commit_keeps_writes).await;
-        run_case(&isolated, drop_without_commit_discards_writes).await;
-        run_case(&isolated, rollback_discards_writes).await;
-        run_case(&isolated, a_dropped_transactions_keys_are_writable_again).await;
-        run_case(
-            &isolated,
-            commit_after_a_failed_write_fails_or_keeps_the_writes,
-        )
-        .await;
+        let mut cases = Cases::new(&isolated);
+        cases.run(commit_keeps_writes).await;
+        cases.run(drop_without_commit_discards_writes).await;
+        cases.run(rollback_discards_writes).await;
+        cases
+            .run(a_dropped_transactions_keys_are_writable_again)
+            .await;
+        cases
+            .run(commit_after_a_failed_write_fails_or_keeps_the_writes)
+            .await;
     }
 
-    pub async fn commit_keeps_writes<C>(ctx: &C) -> anyhow::Result<()>
+    pub(crate) async fn commit_keeps_writes<C>(ctx: &C) -> anyhow::Result<()>
     where
         C: HasTransaction<Tx: Probe> + Probe,
     {
@@ -157,7 +158,7 @@ pub mod contract {
         Ok(())
     }
 
-    pub async fn drop_without_commit_discards_writes<C>(ctx: &C) -> anyhow::Result<()>
+    pub(crate) async fn drop_without_commit_discards_writes<C>(ctx: &C) -> anyhow::Result<()>
     where
         C: HasTransaction<Tx: Probe> + Probe,
     {
@@ -170,7 +171,7 @@ pub mod contract {
         Ok(())
     }
 
-    pub async fn rollback_discards_writes<C>(ctx: &C) -> anyhow::Result<()>
+    pub(crate) async fn rollback_discards_writes<C>(ctx: &C) -> anyhow::Result<()>
     where
         C: HasTransaction<Tx: Probe> + Probe,
     {
@@ -184,7 +185,9 @@ pub mod contract {
         Ok(())
     }
 
-    pub async fn a_dropped_transactions_keys_are_writable_again<C>(ctx: &C) -> anyhow::Result<()>
+    pub(crate) async fn a_dropped_transactions_keys_are_writable_again<C>(
+        ctx: &C,
+    ) -> anyhow::Result<()>
     where
         C: HasTransaction<Tx: Probe> + Probe,
     {
@@ -198,7 +201,7 @@ pub mod contract {
         Ok(())
     }
 
-    pub async fn commit_after_a_failed_write_fails_or_keeps_the_writes<C>(
+    pub(crate) async fn commit_after_a_failed_write_fails_or_keeps_the_writes<C>(
         ctx: &C,
     ) -> anyhow::Result<()>
     where
@@ -218,7 +221,7 @@ pub mod contract {
     /// Cases that look from outside at a transaction's writes before it commits, which
     /// only an adapter isolating them, such as a database, passes.
     pub mod concurrency {
-        use uima_testing::{check, run_case};
+        use uima_testing::{Cases, check};
 
         use super::Probe;
         use crate::Uuid;
@@ -229,10 +232,11 @@ pub mod contract {
         where
             C: HasTransaction<Tx: Probe> + Probe,
         {
-            run_case(&isolated, uncommitted_writes_are_unseen_outside).await;
+            let mut cases = Cases::new(&isolated);
+            cases.run(uncommitted_writes_are_unseen_outside).await;
         }
 
-        pub async fn uncommitted_writes_are_unseen_outside<C>(ctx: &C) -> anyhow::Result<()>
+        pub(crate) async fn uncommitted_writes_are_unseen_outside<C>(ctx: &C) -> anyhow::Result<()>
         where
             C: HasTransaction<Tx: Probe> + Probe,
         {
@@ -253,7 +257,7 @@ pub mod contract {
     /// which only an adapter whose transactions lock no more than the data they write
     /// passes, such as Postgres with its row locks.
     pub mod concurrent_writes {
-        use uima_testing::{check, run_case};
+        use uima_testing::{Cases, check};
 
         use super::Probe;
         use crate::Uuid;
@@ -264,11 +268,12 @@ pub mod contract {
         where
             C: HasTransaction<Tx: Probe> + Probe,
         {
-            run_case(&isolated, rollback_keeps_writes_made_outside).await;
-            run_case(&isolated, rollback_keeps_another_transactions_commit).await;
+            let mut cases = Cases::new(&isolated);
+            cases.run(rollback_keeps_writes_made_outside).await;
+            cases.run(rollback_keeps_another_transactions_commit).await;
         }
 
-        pub async fn rollback_keeps_writes_made_outside<C>(ctx: &C) -> anyhow::Result<()>
+        pub(crate) async fn rollback_keeps_writes_made_outside<C>(ctx: &C) -> anyhow::Result<()>
         where
             C: HasTransaction<Tx: Probe> + Probe,
         {
@@ -283,7 +288,9 @@ pub mod contract {
             Ok(())
         }
 
-        pub async fn rollback_keeps_another_transactions_commit<C>(ctx: &C) -> anyhow::Result<()>
+        pub(crate) async fn rollback_keeps_another_transactions_commit<C>(
+            ctx: &C,
+        ) -> anyhow::Result<()>
         where
             C: HasTransaction<Tx: Probe> + Probe,
         {
