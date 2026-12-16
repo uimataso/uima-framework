@@ -1,12 +1,13 @@
-//! [`SqliteRefreshTokenStore`], a [`RefreshTokenStore`] that keeps sign-ins in SQLite tables.
+//! [`SqliteRefreshTokenStore`], a [`RefreshTokenStore`] that keeps sign-ins in
+//! SQLite tables.
 //!
 //! # Examples
 //!
-//! An app issues and revokes on its own transaction, so a new user's first sign-in or a password
-//! change commits with the rest of it, by implementing [`RefreshTokenIssuer`] on the transaction
-//! as on its pool, each method on a [`RefreshTokenManager`] on the store
-//! [`on`](SqliteRefreshTokenStore::on) the transaction. It serves [`RefreshTokenRotator`] from
-//! its pool's context only:
+//! An app issues and revokes on its own transaction, so a new user's first sign-in
+//! or a password change commits with the rest of it, by implementing
+//! [`RefreshTokenIssuer`] on the transaction as on its pool, each method on a
+//! [`RefreshTokenManager`] on the store [`on`](SqliteRefreshTokenStore::on) the
+//! transaction. It serves [`RefreshTokenRotator`] from its pool's context only:
 //!
 //! [`RefreshTokenIssuer`]: uima_auth::refresh::RefreshTokenIssuer
 //! [`RefreshTokenRotator`]: uima_auth::refresh::RefreshTokenRotator
@@ -93,15 +94,15 @@ use uima_time::jiff::Timestamp;
 #[cfg(test)]
 mod tests;
 
-/// How many sign-ins a purge deletes at most. Few, since a sign-in has any number of tokens, and
-/// every other write waits for the statement.
+/// How many sign-ins a purge deletes at most. Few, since a sign-in has any number
+/// of tokens, and every other write waits for the statement.
 const PURGE_BATCH: u64 = 10;
 
-/// The migrations that make the `uima_refresh_families` and `uima_refresh_tokens` tables, to run
-/// with [`SqliteClient::migrate_in`].
+/// The migrations that make the `uima_refresh_families` and `uima_refresh_tokens`
+/// tables, to run with [`SqliteClient::migrate_in`].
 ///
-/// Running instances of the release before keep working after a later release's migrations, but
-/// can't start again.
+/// Running instances of the release before keep working after a later release's
+/// migrations, but can't start again.
 pub fn migrator() -> &'static Migrator {
     static MIGRATOR: LazyLock<Migrator> = LazyLock::new(|| {
         let mut migrator = sqlx::migrate!("./migrations");
@@ -111,8 +112,8 @@ pub fn migrator() -> &'static Migrator {
     &MIGRATOR
 }
 
-/// A [`RefreshTokenStore`] on the tables that [`migrator`] makes with a prefix, writing on `P`,
-/// the pool or, from [`on`](Self::on), a transaction.
+/// A [`RefreshTokenStore`] on the tables that [`migrator`] makes with a prefix,
+/// writing on `P`, the pool or, from [`on`](Self::on), a transaction.
 #[derive(Debug, Clone)]
 pub struct SqliteRefreshTokenStore<P = SqliteClient> {
     sqlite: P,
@@ -133,9 +134,9 @@ impl SqliteRefreshTokenStore {
 
     /// The store on `tx`, whose writes commit or roll back with it.
     ///
-    /// `tx` holds the database's write lock until it ends, so a refresh on the pool waits until
-    /// then, and fails once that is longer than `busy_timeout`; write sign-ins last before
-    /// committing.
+    /// `tx` holds the database's write lock until it ends, so a refresh on the pool
+    /// waits until then, and fails once that is longer than `busy_timeout`; write
+    /// sign-ins last before committing.
     pub fn on<'t>(
         &self,
         tx: &'t SqliteTransaction,
@@ -147,8 +148,8 @@ impl SqliteRefreshTokenStore {
     }
 }
 
-/// The store's methods on `$store`, whose `sqlite` lends a connection with `conn`, alike on the
-/// pool and a transaction.
+/// The store's methods on `$store`, whose `sqlite` lends a connection with `conn`,
+/// alike on the pool and a transaction.
 macro_rules! store_on {
     ($store:ty) => {
         impl RefreshTokenStore for $store {
@@ -218,7 +219,8 @@ mod query {
     // A write of two statements runs them in a transaction of its own, which is a savepoint on a
     // connection already in one, so a failed second statement leaves nothing of the first.
 
-    /// When a family ends, as the index has it: the sooner of its idle and its max expiry.
+    /// When a family ends, the sooner of its idle and its max expiry, as the index has
+    /// it.
     const ENDS_AT: &str = "min(idle_expires_at, ifnull(expires_at, idle_expires_at))";
 
     /// Keeps `family` at generation 0 with `token`.
@@ -351,8 +353,8 @@ mod query {
         Ok(Written::Done)
     }
 
-    /// Adds `token` to the family at `generation`. Writes take turns, so no rotation moves the
-    /// family between the check and the insert.
+    /// Adds `token` to the family at `generation`. Writes take turns, so no rotation
+    /// moves the family between the check and the insert.
     pub async fn add(
         conn: &mut SqliteConnection,
         tables: &Tables,
@@ -409,8 +411,8 @@ mod query {
         Ok(deleted.rows_affected())
     }
 
-    /// Deletes up to `limit` of the families that ended at or before `now`, with their tokens,
-    /// those that ended first first, giving how many.
+    /// Deletes up to `limit` of the families that ended at or before `now`, with their
+    /// tokens, those that ended first first, giving how many.
     pub async fn purge(
         conn: &mut SqliteConnection,
         tables: &Tables,

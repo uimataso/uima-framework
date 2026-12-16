@@ -19,7 +19,7 @@ async fn migrations_are_locked() {
 
 #[tokio::test]
 async fn it_passes_the_contract() {
-    let sqlite = TestSqlite::start(&app()).await;
+    let sqlite = TestSqlite::new(&Migrator::DEFAULT).await;
     contract::run_all(async || isolated(&sqlite).await.1).await;
 
     // The store's own cases, on the directory the contract ran in.
@@ -41,7 +41,7 @@ async fn it_passes_the_contract() {
 
 #[tokio::test]
 async fn it_passes_the_contract_on_a_transaction() {
-    let sqlite = TestSqlite::start(&app()).await;
+    let sqlite = TestSqlite::new(&Migrator::DEFAULT).await;
     contract::run_all(async || {
         let (sqlite, store) = isolated(&sqlite).await;
         // Never committed; each case sees its own writes on it.
@@ -107,8 +107,9 @@ async fn revoke_subject_on_a_transaction_signs_out_once_it_commits(sqlite: &Test
     }
 }
 
-/// Two refreshes of one token, each on a transaction, as a client sends them at once. The second
-/// begins once the first commits, then takes the token within the grace.
+/// Two refreshes of one token, each on a transaction, as a client sends them at
+/// once. The second begins once the first commits, then takes the token within the
+/// grace.
 async fn refreshes_of_one_token_on_two_transactions_at_once_each_get_a_token(sqlite: &TestSqlite) {
     let (sqlite, store) = isolated(sqlite).await;
     let now = Timestamp::from_second(1_798_761_600).unwrap();
@@ -146,8 +147,8 @@ async fn refreshes_of_one_token_on_two_transactions_at_once_each_get_a_token(sql
     }
 }
 
-/// Why a refresh goes on the pool: the revoke of a reuse found on a transaction that is then
-/// dropped rolls back, keeping the thief's sign-in.
+/// Why a refresh goes on the pool. The revoke of a reuse found on a transaction
+/// that is then dropped rolls back, keeping the thief's sign-in.
 async fn a_reuse_found_on_a_transaction_rolls_back_with_it(sqlite: &TestSqlite) {
     let (sqlite, store) = isolated(sqlite).await;
     let now = Timestamp::from_second(1_798_761_600).unwrap();
@@ -172,7 +173,8 @@ async fn a_reuse_found_on_a_transaction_rolls_back_with_it(sqlite: &TestSqlite) 
     );
 }
 
-/// A refresh of a sign-in a transaction revoked waits for it, and finds it gone once it commits.
+/// A refresh of a sign-in a transaction revoked waits for it, and finds it gone
+/// once it commits.
 async fn a_refresh_waits_for_a_transaction_that_revoked_its_sign_in(sqlite: &TestSqlite) {
     let (sqlite, store) = isolated(sqlite).await;
     let now = Timestamp::from_second(1_798_761_600).unwrap();
@@ -206,6 +208,8 @@ fn app() -> Migrator {
 async fn isolated(sqlite: &TestSqlite) -> (SqliteClient, SqliteRefreshTokenStore) {
     let sqlite = sqlite.isolated().await;
     let prefix = TablePrefix::new("auth").unwrap();
+    // Beside another migrator's, as two crates share a prefix.
+    sqlite.migrate_in(&prefix, &app()).await.unwrap();
     sqlite.migrate_in(&prefix, migrator()).await.unwrap();
     let store = SqliteRefreshTokenStore::new(sqlite.clone(), &prefix);
     (sqlite, store)
@@ -291,8 +295,8 @@ async fn create_with_a_token_kept_already_keeps_no_family(sqlite: &TestSqlite) {
     check!(kept(&sqlite).await == 1);
 }
 
-/// The failed create rolls back to where it began only, so the transaction goes on with what it
-/// wrote before.
+/// The failed create rolls back to where it began only, so the transaction goes on
+/// with what it wrote before.
 async fn create_on_a_transaction_with_a_token_kept_already_keeps_the_transaction_s_writes(
     sqlite: &TestSqlite,
 ) {
@@ -383,9 +387,7 @@ async fn stores_with_two_prefixes_keep_their_sign_ins_apart(sqlite: &TestSqlite)
         sqlite.migrate_in(&prefix, migrator()).await.unwrap();
         stores.push(SqliteRefreshTokenStore::new(sqlite.clone(), &prefix));
     }
-    let [users, admins] = &stores[..] else {
-        unreachable!("two prefixes make two stores")
-    };
+    assert!(let [users, admins] = &stores[..]);
     let subject = Subject::new("user-7").unwrap();
 
     // The same sign-in in both, which one table would refuse.
@@ -467,7 +469,8 @@ async fn kept(sqlite: &SqliteClient) -> i64 {
         .unwrap()
 }
 
-/// How many sign-ins of `subject` the store with the prefix `auth` in `sqlite` keeps.
+/// How many sign-ins of `subject` the store with the prefix `auth` in `sqlite`
+/// keeps.
 async fn subjects_left(sqlite: &SqliteClient, subject: &str) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM auth_uima_refresh_families WHERE subject = ?1")
         .bind(subject.to_owned())
