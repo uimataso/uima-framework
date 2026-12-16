@@ -322,6 +322,72 @@ fn is_access_typ(typ: &str) -> bool {
     subtype.eq_ignore_ascii_case(TYP)
 }
 
+#[cfg(any(test, feature = "testing"))]
+pub mod testing {
+    //! A key for tests.
+
+    use super::*;
+
+    /// An [`Hs256AccessTokenKey`] with a fixed secret, issuer and TTL, for a test's
+    /// context, which often needs a `Default` one. Never use it outside tests.
+    ///
+    /// ```
+    /// use uima_auth::jwt::AccessTokenKey as _;
+    /// use uima_auth::jwt::testing::TestAccessTokenKey;
+    /// use uima_time::jiff::Timestamp;
+    ///
+    /// let key = TestAccessTokenKey::default();
+    /// let now = Timestamp::now();
+    /// let issued = key.sign("user-7", &serde_json::json!({}), now).unwrap();
+    /// let claims = key.verify::<serde_json::Value>(issued.token.expose(), now).unwrap();
+    /// assert_eq!(claims.subject, "user-7");
+    /// ```
+    #[derive(Debug, Clone)]
+    pub struct TestAccessTokenKey(Hs256AccessTokenKey);
+
+    impl TestAccessTokenKey {
+        /// How long its tokens last.
+        pub const TTL: Duration = Duration::from_secs(60 * 60);
+    }
+
+    impl Default for TestAccessTokenKey {
+        fn default() -> Self {
+            let secret = AccessTokenSecret::new("test-only-access-secret-0123456789")
+                .expect("a valid secret");
+            let ttl = AccessTtl::new(Self::TTL).expect("a valid TTL");
+            Self(Hs256AccessTokenKey::new(secret, "test", ttl))
+        }
+    }
+
+    impl AccessTokenKey for TestAccessTokenKey {
+        fn sign<P: Serialize>(
+            &self,
+            subject: &str,
+            payload: &P,
+            now: Timestamp,
+        ) -> Result<IssuedAccessToken, SignError> {
+            self.0.sign(subject, payload, now)
+        }
+
+        fn verify<P: DeserializeOwned>(
+            &self,
+            token: &str,
+            now: Timestamp,
+        ) -> Result<Claims<P>, VerifyError> {
+            self.0.verify(token, now)
+        }
+
+        fn verify_lapsed<P: DeserializeOwned>(
+            &self,
+            token: &str,
+            now: Timestamp,
+            grace: Duration,
+        ) -> Result<Claims<P>, VerifyError> {
+            self.0.verify_lapsed(token, now, grace)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -688,5 +754,21 @@ mod tests {
             format!("{:?}", key()) == r#"Hs256AccessTokenKey { issuer: "sowah", ttl: 3600s, .. }"#
         );
         check!(!format!("{issued:?}").contains(issued.token.expose().as_str()));
+    }
+
+    /// The test key's tokens verify until its TTL is up, and only with it.
+    #[test]
+    fn the_test_key_s_tokens_last_its_ttl_and_need_it() {
+        use testing::TestAccessTokenKey;
+
+        let test_key = TestAccessTokenKey::default();
+        let issued = test_key.sign("user-7", &member(), now()).unwrap();
+        let token = issued.token.expose();
+
+        let last = now() + TestAccessTokenKey::TTL - Duration::from_secs(1);
+        check!(test_key.verify::<Access>(token, last).is_ok());
+        let error = test_key.verify::<Access>(token, last + Duration::from_secs(1));
+        assert!(let Err(VerifyError::Expired) = error);
+        assert!(let Err(VerifyError::Invalid) = key().verify::<Access>(token, now()));
     }
 }
