@@ -103,7 +103,8 @@ impl<U> Deref for ScopedUow<U> {
 
 /// The cases a [`HasUnitOfWork`] passes, run by each adapter on a context that also implements
 /// [`Probe`](contract::Probe). Only an adapter isolating its units of work also runs
-/// [`concurrency`](contract::concurrency).
+/// [`concurrency`](contract::concurrency), and only one whose open unit of work lets writes to
+/// other data go on also runs [`concurrent_writes`](contract::concurrent_writes).
 #[cfg(feature = "testing")]
 pub mod contract {
     use uima_testing::{check, run_case};
@@ -208,8 +209,8 @@ pub mod contract {
         Ok(())
     }
 
-    /// Cases that overlap a unit of work with other writes, which only an adapter isolating
-    /// them, such as a database, passes.
+    /// Cases that look from outside at a unit of work's writes before it commits, which only an
+    /// adapter isolating them, such as a database, passes.
     pub mod concurrency {
         use uima_testing::{check, run_case};
 
@@ -223,8 +224,6 @@ pub mod contract {
             C: HasUnitOfWork<Uow: Probe> + Probe,
         {
             run_case(&isolated, uncommitted_writes_are_unseen_outside).await;
-            run_case(&isolated, rollback_keeps_writes_made_outside).await;
-            run_case(&isolated, rollback_keeps_another_units_commit).await;
         }
 
         pub async fn uncommitted_writes_are_unseen_outside<C>(ctx: &C) -> anyhow::Result<()>
@@ -241,6 +240,26 @@ pub mod contract {
             uow.commit().await?;
             check!(ctx.exists(key).await?);
             Ok(())
+        }
+    }
+
+    /// Cases that write outside a unit of work, or in a second one, while one is open, which only
+    /// an adapter whose units of work lock no more than the data they write passes, such as
+    /// Postgres with its row locks. SQLite's units of work take turns, so it doesn't run them.
+    pub mod concurrent_writes {
+        use uima_testing::{check, run_case};
+
+        use super::Probe;
+        use crate::Uuid;
+        use crate::unit_of_work::HasUnitOfWork;
+
+        /// Runs every case, each on its own context from `isolated`.
+        pub async fn run_all<C>(isolated: impl AsyncFn() -> C)
+        where
+            C: HasUnitOfWork<Uow: Probe> + Probe,
+        {
+            run_case(&isolated, rollback_keeps_writes_made_outside).await;
+            run_case(&isolated, rollback_keeps_another_units_commit).await;
         }
 
         pub async fn rollback_keeps_writes_made_outside<C>(ctx: &C) -> anyhow::Result<()>
@@ -368,7 +387,7 @@ mod tests {
 
         use super::*;
         use crate::Uuid;
-        use crate::unit_of_work::contract::{self, Probe, concurrency};
+        use crate::unit_of_work::contract::{self, Probe, concurrency, concurrent_writes};
 
         /// One way a unit of work breaks its contract.
         #[derive(Clone, Copy, PartialEq)]
@@ -531,7 +550,9 @@ mod tests {
         #[tokio::test]
         async fn units_of_work_writing_through_fail_the_concurrency_cases() {
             let ran = tokio::spawn(concurrency::run_all(async || Memory::default())).await;
+            check!(ran.is_err_and(|error| error.is_panic()));
 
+            let ran = tokio::spawn(concurrent_writes::run_all(async || Memory::default())).await;
             check!(ran.is_err_and(|error| error.is_panic()));
         }
 
@@ -584,13 +605,13 @@ mod tests {
             );
             check!(
                 fails(None, |ctx| async move {
-                    concurrency::rollback_keeps_writes_made_outside(&ctx).await
+                    concurrent_writes::rollback_keeps_writes_made_outside(&ctx).await
                 })
                 .await
             );
             check!(
                 fails(None, |ctx| async move {
-                    concurrency::rollback_keeps_another_units_commit(&ctx).await
+                    concurrent_writes::rollback_keeps_another_units_commit(&ctx).await
                 })
                 .await
             );

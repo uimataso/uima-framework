@@ -1,0 +1,239 @@
+//! Connects a service to a SQLite database file through sqlx.
+//!
+//! # Examples
+//!
+//! ```no_run
+//! # async fn run() -> anyhow::Result<()> {
+//! use sqlx::migrate::Migrator;
+//! use uima_config::Env;
+//! use uima_client_sqlite_sqlx::{SqliteClient, SqliteConfig, SqlitePath};
+//!
+//! # static MIGRATOR: Migrator = Migrator::DEFAULT;
+//! // static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+//!
+//! let env = Env::from_process();
+//! // SQLITE_PATH=/data/app.sqlite3
+//! let path = SqlitePath::from_env(&env, "SQLITE")?;
+//! let config = SqliteConfig::default().with_env(&env, "SQLITE")?;
+//!
+//! let sqlite = SqliteClient::connect(&path, &config).await?;
+//! sqlite.migrate(&MIGRATOR).await?;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # One instance
+//!
+//! The database is a file one process opens, so a service on it runs one instance. Writes take
+//! turns, one at a time, while reads go on beside them. A commit is on disk once it returns.
+//!
+//! # Features
+//!
+//! - `testing`: adds the `testing` module, with `TestSqlite` for a database per test case.
+
+use std::fmt;
+use std::path::Path;
+
+use anyhow::Context as _;
+use sqlx::migrate::{Migration, Migrator};
+use sqlx::pool::PoolConnection;
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteSynchronous};
+use sqlx::{AssertSqlSafe, SqlSafeStr as _, SqlitePool};
+use tracing::info;
+use uima_core::Failure;
+
+mod config;
+mod error;
+mod sqlite_path;
+mod table_prefix;
+#[cfg(feature = "testing")]
+pub mod testing;
+#[cfg(all(test, feature = "testing"))]
+mod tests;
+mod transaction;
+
+use config::whole_millis;
+pub use config::{AcquireTimeout, BusyTimeout, MaxConnections, SqliteConfig};
+pub use error::SqliteContext;
+pub use sqlite_path::{SqlitePath, SqlitePathErrorKind};
+pub use table_prefix::{TablePrefix, TablePrefixErrorKind};
+pub use transaction::SqliteTransaction;
+
+/// What a migration of [`SqliteClient::migrate_in`] writes where a name takes the prefix.
+pub const PREFIX_PLACEHOLDER: &str = "{prefix}";
+
+/// A pool of connections to one database file.
+#[derive(Clone)]
+pub struct SqliteClient {
+    pool: SqlitePool,
+    path: SqlitePath,
+}
+
+impl SqliteClient {
+    /// Opens the database file at `path`, creating it when it isn't there, giving up after
+    /// `acquire_timeout`.
+    ///
+    /// Fails when the file's directory isn't there, as the app doesn't create it, so a volume
+    /// that isn't mounted fails here rather than leaving the database somewhere it doesn't last.
+    pub async fn connect(path: &SqlitePath, config: &SqliteConfig) -> anyhow::Result<Self> {
+        let failed = || format!("failed to open {path}");
+
+        let dir = match path.as_path().parent() {
+            Some(dir) if !dir.as_os_str().is_empty() => dir,
+            _ => Path::new("."),
+        };
+        let is_dir = tokio::fs::metadata(dir)
+            .await
+            .is_ok_and(|metadata| metadata.is_dir());
+        anyhow::ensure!(
+            is_dir,
+            "the directory of {path} doesn't exist; create it beforehand"
+        );
+        let existed = tokio::fs::try_exists(path.as_path())
+            .await
+            .with_context(failed)?;
+
+        let options = SqliteConnectOptions::new()
+            .filename(path.as_path())
+            .create_if_missing(true)
+            .foreign_keys(true)
+            .synchronous(SqliteSynchronous::Full)
+            .busy_timeout(whole_millis(config.busy_timeout.get()));
+        let pool = SqlitePoolOptions::new()
+            .max_connections(config.max_connections.get())
+            .acquire_timeout(config.acquire_timeout.get())
+            .connect_with(options)
+            .await
+            .with_context(failed)?;
+        // On the file rather than each connection, since it lasts and changing it waits on no
+        // `busy_timeout`.
+        let mode: String = sqlx::query_scalar("PRAGMA journal_mode = WAL")
+            .fetch_one(&pool)
+            .await
+            .with_context(failed)?;
+        anyhow::ensure!(
+            mode == "wal",
+            "{path} stays in journal mode {mode}, not WAL"
+        );
+
+        if !existed {
+            info!(%path, "created a sqlite database");
+        }
+        info!(%path, "opened sqlite");
+
+        Ok(Self {
+            pool,
+            path: path.clone(),
+        })
+    }
+
+    /// Runs `migrator`, the app's own migrations.
+    pub async fn migrate(&self, migrator: &Migrator) -> anyhow::Result<()> {
+        migrator
+            .run(&self.pool)
+            .await
+            .context("failed to migrate sqlite")?;
+
+        info!(path = %self.path, "migrated sqlite");
+
+        Ok(())
+    }
+
+    /// Runs a crate's `migrator` with each [`PREFIX_PLACEHOLDER`] in its migrations replaced by
+    /// `prefix`, recording them in its table name with `prefix` in front, so two prefixes keep
+    /// their tables and records apart.
+    ///
+    /// Fails when a migration has no placeholder, or has what looks like a misspelled one, such
+    /// as `{prefx}`, since its names would then clash with another prefix's.
+    pub async fn migrate_in(
+        &self,
+        prefix: &TablePrefix,
+        migrator: &Migrator,
+    ) -> anyhow::Result<()> {
+        let prefixed = prefixed(prefix, migrator)
+            .with_context(|| format!("failed to migrate sqlite with prefix {prefix}"))?;
+        prefixed
+            .run(&self.pool)
+            .await
+            .with_context(|| format!("failed to migrate sqlite with prefix {prefix}"))?;
+
+        info!(path = %self.path, %prefix, "migrated sqlite");
+
+        Ok(())
+    }
+
+    /// The pool, whose connections each wait up to `busy_timeout` for another's write.
+    pub fn pool(&self) -> &SqlitePool {
+        &self.pool
+    }
+
+    /// A connection from the pool, back in it when dropped, so a repo runs a statement the same
+    /// way here and on a [`SqliteTransaction`].
+    pub async fn conn(&self) -> Result<PoolConnection<sqlx::Sqlite>, Failure> {
+        self.pool
+            .acquire()
+            .await
+            .sqlite_context("failed to take a pooled connection")
+    }
+
+    /// The database file's path.
+    pub fn path(&self) -> &SqlitePath {
+        &self.path
+    }
+}
+
+impl fmt::Debug for SqliteClient {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SqliteClient")
+            .field("path", &self.path.as_str())
+            .finish_non_exhaustive()
+    }
+}
+
+/// `migrator` with `prefix` in place of each placeholder and in front of its table name.
+fn prefixed(prefix: &TablePrefix, migrator: &Migrator) -> anyhow::Result<Migrator> {
+    let mut migrations = Vec::new();
+    for migration in migrator.iter() {
+        let template = migration.sql.as_str();
+        anyhow::ensure!(
+            template.contains(PREFIX_PLACEHOLDER),
+            "migration {} has no {PREFIX_PLACEHOLDER}",
+            migration.version,
+        );
+        let sql = template.replace(PREFIX_PLACEHOLDER, prefix.as_str());
+        if let Some(placeholder) = placeholder_left(&sql) {
+            anyhow::bail!(
+                "migration {} has {placeholder}, where only {PREFIX_PLACEHOLDER} is replaced",
+                migration.version,
+            );
+        }
+        migrations.push(Migration::new(
+            migration.version,
+            migration.description.clone(),
+            migration.migration_type,
+            AssertSqlSafe(sql).into_sql_str(),
+            migration.no_tx,
+        ));
+    }
+
+    let mut prefixed = Migrator::with_migrations(migrations);
+    // sqlx has no getter for the name the crate's migrator set, only this field it keeps public.
+    prefixed.dangerous_set_table_name(format!("{prefix}_{}", migrator.table_name));
+    Ok(prefixed)
+}
+
+/// The first `{word}` in `sql`, of lowercase letters and `_`, which reads as a placeholder.
+fn placeholder_left(sql: &str) -> Option<&str> {
+    let mut rest = sql;
+    while let Some(start) = rest.find('{') {
+        let after = &rest[start + 1..];
+        let word = after
+            .find(|c: char| !(c.is_ascii_lowercase() || c == '_'))
+            .unwrap_or(after.len());
+        if word > 0 && after[word..].starts_with('}') {
+            return Some(&rest[start..start + word + 2]);
+        }
+        rest = after;
+    }
+    None
+}

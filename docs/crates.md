@@ -105,6 +105,11 @@ The migrator records what it ran in `_uima_<port>_migrations`, such as `_uima_lo
 two crates can share a schema. Migrations use only Postgres' built-in types, and are locked as
 [a service's are](project-setup.md#tests).
 
+In SQLite, which has no schemas, a store takes a `TablePrefix` instead, and the app runs its
+migrator with `SqliteClient::migrate_in`. Its migrations write `{prefix}` in front of every table
+and index name, which the client replaces, so the tables all stay in one file, where the app's
+transaction can write them together with its own.
+
 ## Test helpers
 
 `uima-testing` holds test helpers any crate can use, and depends on no other `uima-*` crate:

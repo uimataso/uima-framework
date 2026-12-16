@@ -63,7 +63,7 @@ mod tests {
     use std::task::Poll;
 
     use sqlx::ConnectOptions as _;
-    use uima_core::unit_of_work::contract::{self, Probe, concurrency};
+    use uima_core::unit_of_work::contract::{self, Probe, concurrency, concurrent_writes};
     use uima_core::{FailureKind, ScopedUow, Uuid};
     use uima_testing::check;
 
@@ -115,6 +115,7 @@ mod tests {
 
         contract::run_all(isolated).await;
         concurrency::run_all(isolated).await;
+        concurrent_writes::run_all(isolated).await;
     }
 
     #[tokio::test]
