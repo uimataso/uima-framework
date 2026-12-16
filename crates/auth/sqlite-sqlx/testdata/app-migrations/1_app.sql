@@ -1,0 +1,3 @@
+CREATE TABLE {prefix}_app (
+  id INTEGER PRIMARY KEY
+) STRICT;

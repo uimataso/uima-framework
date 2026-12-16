@@ -3999,6 +3999,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "uima-auth-sqlite-sqlx"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "indoc",
+ "sqlx",
+ "tokio",
+ "uima-auth",
+ "uima-client-sqlite-sqlx",
+ "uima-core",
+ "uima-migrations-lock",
+ "uima-port-macro",
+ "uima-testing",
+ "uima-time",
+]
+
+[[package]]
 name = "uima-cancel"
 version = "0.0.0"
 dependencies = [

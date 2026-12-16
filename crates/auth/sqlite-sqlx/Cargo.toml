@@ -1,0 +1,39 @@
+[package]
+name = "uima-auth-sqlite-sqlx"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[package.metadata.uima]
+role = "impl"
+
+[dependencies]
+# local crates
+uima-auth = { workspace = true }
+uima-client-sqlite-sqlx = { workspace = true }
+uima-core = { workspace = true }
+uima-time = { workspace = true }
+
+# workspace dependencies
+anyhow = { workspace = true }
+sqlx = { workspace = true, features = [
+  "macros",
+  "migrate",
+  "sqlite-bundled",
+  "uuid",
+] }
+
+# crate-local dependencies
+indoc = "2"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
+uima-auth = { workspace = true, features = ["testing"] }
+uima-client-sqlite-sqlx = { workspace = true, features = ["testing"] }
+uima-migrations-lock = { workspace = true }
+uima-port-macro = { workspace = true }
+uima-testing = { workspace = true }
+
+[lints]
+workspace = true
