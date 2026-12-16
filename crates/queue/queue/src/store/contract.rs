@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
-use uima_testing::{assert, check, run_case};
+use uima_testing::{Cases, assert, check};
 
 use super::*;
 use crate::{HasTaskQueue, Task, TaskQueue as _};
@@ -22,31 +22,34 @@ const ENDED: Duration = Duration::from_millis(1500);
 
 /// Runs every case, each on its own empty store from `isolated`.
 pub async fn run_all<S: HasTaskQueue + TaskStore>(isolated: impl AsyncFn() -> S) {
-    run_case(&isolated, claim_takes_an_added_task).await;
-    run_case(&isolated, claim_takes_only_its_kind).await;
-    run_case(&isolated, claim_takes_at_most_its_limit_due_longest_first).await;
-    run_case(&isolated, claims_at_once_take_a_task_once).await;
-    run_case(&isolated, a_claimed_task_is_due_again_once_its_lease_ends).await;
-    run_case(&isolated, a_lease_runs_from_the_claim).await;
-    run_case(
-        &isolated,
-        a_late_write_is_made_until_the_task_is_claimed_again,
-    )
-    .await;
-    run_case(&isolated, a_completed_task_is_gone).await;
-    run_case(&isolated, a_retried_task_is_due_after_the_delay).await;
-    run_case(&isolated, a_retried_task_is_due_at_once_without_a_delay).await;
-    run_case(&isolated, a_given_up_task_is_never_claimed).await;
-    run_case(&isolated, a_write_changes_only_its_own_task).await;
-    run_case(&isolated, a_lost_claim_writes_nothing).await;
-    run_case(&isolated, a_failure_s_error_of_any_text_is_written).await;
-    run_case(&isolated, the_longest_lease_and_delay_are_taken).await;
-    run_case(&isolated, stats_count_tasks_of_their_kind).await;
+    let mut cases = Cases::new(&isolated);
+    cases.run(claim_takes_an_added_task).await;
+    cases.run(claim_takes_only_its_kind).await;
+    cases
+        .run(claim_takes_at_most_its_limit_due_longest_first)
+        .await;
+    cases.run(claims_at_once_take_a_task_once).await;
+    cases
+        .run(a_claimed_task_is_due_again_once_its_lease_ends)
+        .await;
+    cases.run(a_lease_runs_from_the_claim).await;
+    cases
+        .run(a_late_write_is_made_until_the_task_is_claimed_again)
+        .await;
+    cases.run(a_completed_task_is_gone).await;
+    cases.run(a_retried_task_is_due_after_the_delay).await;
+    cases
+        .run(a_retried_task_is_due_at_once_without_a_delay)
+        .await;
+    cases.run(a_given_up_task_is_never_claimed).await;
+    cases.run(a_write_changes_only_its_own_task).await;
+    cases.run(a_lost_claim_writes_nothing).await;
+    cases.run(a_failure_s_error_of_any_text_is_written).await;
+    cases.run(the_longest_lease_and_delay_are_taken).await;
+    cases.run(stats_count_tasks_of_their_kind).await;
 }
 
-pub async fn claim_takes_an_added_task<S: HasTaskQueue + TaskStore>(
-    store: &S,
-) -> anyhow::Result<()> {
+async fn claim_takes_an_added_task<S: HasTaskQueue + TaskStore>(store: &S) -> anyhow::Result<()> {
     check!(store.claim(Note::KIND, 10, LONG).await? == []);
     // Text a store could mangle, down to a NUL.
     let text = "a \"quoted\" \\ 檔\n\0";
@@ -59,9 +62,7 @@ pub async fn claim_takes_an_added_task<S: HasTaskQueue + TaskStore>(
     Ok(())
 }
 
-pub async fn claim_takes_only_its_kind<S: HasTaskQueue + TaskStore>(
-    store: &S,
-) -> anyhow::Result<()> {
+async fn claim_takes_only_its_kind<S: HasTaskQueue + TaskStore>(store: &S) -> anyhow::Result<()> {
     store.task_queue().enqueue(&Other {}).await?;
     check!(store.claim(Note::KIND, 10, LONG).await? == []);
 
@@ -71,7 +72,7 @@ pub async fn claim_takes_only_its_kind<S: HasTaskQueue + TaskStore>(
     Ok(())
 }
 
-pub async fn claim_takes_at_most_its_limit_due_longest_first<S: HasTaskQueue + TaskStore>(
+async fn claim_takes_at_most_its_limit_due_longest_first<S: HasTaskQueue + TaskStore>(
     store: &S,
 ) -> anyhow::Result<()> {
     for text in ["a", "b", "c"] {
@@ -94,7 +95,7 @@ pub async fn claim_takes_at_most_its_limit_due_longest_first<S: HasTaskQueue + T
     Ok(())
 }
 
-pub async fn claims_at_once_take_a_task_once<S: HasTaskQueue + TaskStore>(
+async fn claims_at_once_take_a_task_once<S: HasTaskQueue + TaskStore>(
     store: &S,
 ) -> anyhow::Result<()> {
     for at in 0..40 {
@@ -116,7 +117,7 @@ pub async fn claims_at_once_take_a_task_once<S: HasTaskQueue + TaskStore>(
     Ok(())
 }
 
-pub async fn a_claimed_task_is_due_again_once_its_lease_ends<S: HasTaskQueue + TaskStore>(
+async fn a_claimed_task_is_due_again_once_its_lease_ends<S: HasTaskQueue + TaskStore>(
     store: &S,
 ) -> anyhow::Result<()> {
     store.task_queue().enqueue(&Note::new("a")).await?;
@@ -131,9 +132,7 @@ pub async fn a_claimed_task_is_due_again_once_its_lease_ends<S: HasTaskQueue + T
     Ok(())
 }
 
-pub async fn a_lease_runs_from_the_claim<S: HasTaskQueue + TaskStore>(
-    store: &S,
-) -> anyhow::Result<()> {
+async fn a_lease_runs_from_the_claim<S: HasTaskQueue + TaskStore>(store: &S) -> anyhow::Result<()> {
     store.task_queue().enqueue(&Note::new("a")).await?;
     // Due for longer than the lease.
     tokio::time::sleep(ENDED).await;
@@ -143,7 +142,7 @@ pub async fn a_lease_runs_from_the_claim<S: HasTaskQueue + TaskStore>(
     Ok(())
 }
 
-pub async fn a_late_write_is_made_until_the_task_is_claimed_again<S: HasTaskQueue + TaskStore>(
+async fn a_late_write_is_made_until_the_task_is_claimed_again<S: HasTaskQueue + TaskStore>(
     store: &S,
 ) -> anyhow::Result<()> {
     let [completed, retried, given_up] = claim_three(store, SHORT).await?;
@@ -156,9 +155,7 @@ pub async fn a_late_write_is_made_until_the_task_is_claimed_again<S: HasTaskQueu
     Ok(())
 }
 
-pub async fn a_completed_task_is_gone<S: HasTaskQueue + TaskStore>(
-    store: &S,
-) -> anyhow::Result<()> {
+async fn a_completed_task_is_gone<S: HasTaskQueue + TaskStore>(store: &S) -> anyhow::Result<()> {
     store.task_queue().enqueue(&Note::new("a")).await?;
     store.task_queue().enqueue(&Note::new("b")).await?;
     let done = claim_one_of(store, 1, SHORT).await?;
@@ -172,7 +169,7 @@ pub async fn a_completed_task_is_gone<S: HasTaskQueue + TaskStore>(
     Ok(())
 }
 
-pub async fn a_retried_task_is_due_after_the_delay<S: HasTaskQueue + TaskStore>(
+async fn a_retried_task_is_due_after_the_delay<S: HasTaskQueue + TaskStore>(
     store: &S,
 ) -> anyhow::Result<()> {
     store.task_queue().enqueue(&Note::new("a")).await?;
@@ -188,7 +185,7 @@ pub async fn a_retried_task_is_due_after_the_delay<S: HasTaskQueue + TaskStore>(
     Ok(())
 }
 
-pub async fn a_retried_task_is_due_at_once_without_a_delay<S: HasTaskQueue + TaskStore>(
+async fn a_retried_task_is_due_at_once_without_a_delay<S: HasTaskQueue + TaskStore>(
     store: &S,
 ) -> anyhow::Result<()> {
     store.task_queue().enqueue(&Note::new("a")).await?;
@@ -200,7 +197,7 @@ pub async fn a_retried_task_is_due_at_once_without_a_delay<S: HasTaskQueue + Tas
     Ok(())
 }
 
-pub async fn a_given_up_task_is_never_claimed<S: HasTaskQueue + TaskStore>(
+async fn a_given_up_task_is_never_claimed<S: HasTaskQueue + TaskStore>(
     store: &S,
 ) -> anyhow::Result<()> {
     store.task_queue().enqueue(&Note::new("a")).await?;
@@ -213,7 +210,7 @@ pub async fn a_given_up_task_is_never_claimed<S: HasTaskQueue + TaskStore>(
     Ok(())
 }
 
-pub async fn a_write_changes_only_its_own_task<S: HasTaskQueue + TaskStore>(
+async fn a_write_changes_only_its_own_task<S: HasTaskQueue + TaskStore>(
     store: &S,
 ) -> anyhow::Result<()> {
     // All at the same attempt, as `held` is.
@@ -231,9 +228,7 @@ pub async fn a_write_changes_only_its_own_task<S: HasTaskQueue + TaskStore>(
     Ok(())
 }
 
-pub async fn a_lost_claim_writes_nothing<S: HasTaskQueue + TaskStore>(
-    store: &S,
-) -> anyhow::Result<()> {
+async fn a_lost_claim_writes_nothing<S: HasTaskQueue + TaskStore>(store: &S) -> anyhow::Result<()> {
     store.task_queue().enqueue(&Note::new("a")).await?;
     let lost = claim_one(store, SHORT).await?.claim;
     tokio::time::sleep(ENDED).await;
@@ -254,7 +249,7 @@ pub async fn a_lost_claim_writes_nothing<S: HasTaskQueue + TaskStore>(
     Ok(())
 }
 
-pub async fn a_failure_s_error_of_any_text_is_written<S: HasTaskQueue + TaskStore>(
+async fn a_failure_s_error_of_any_text_is_written<S: HasTaskQueue + TaskStore>(
     store: &S,
 ) -> anyhow::Result<()> {
     // Text a store could mangle or refuse, down to a NUL, long and with a cause.
@@ -271,7 +266,7 @@ pub async fn a_failure_s_error_of_any_text_is_written<S: HasTaskQueue + TaskStor
     Ok(())
 }
 
-pub async fn the_longest_lease_and_delay_are_taken<S: HasTaskQueue + TaskStore>(
+async fn the_longest_lease_and_delay_are_taken<S: HasTaskQueue + TaskStore>(
     store: &S,
 ) -> anyhow::Result<()> {
     store.task_queue().enqueue(&Note::new("a")).await?;
@@ -283,7 +278,7 @@ pub async fn the_longest_lease_and_delay_are_taken<S: HasTaskQueue + TaskStore>(
     Ok(())
 }
 
-pub async fn stats_count_tasks_of_their_kind<S: HasTaskQueue + TaskStore>(
+async fn stats_count_tasks_of_their_kind<S: HasTaskQueue + TaskStore>(
     store: &S,
 ) -> anyhow::Result<()> {
     check!(store.stats(Note::KIND).await? == TaskStats::default());

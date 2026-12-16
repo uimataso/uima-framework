@@ -38,7 +38,7 @@ mod with_a_server {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use uima_core::FailureKind;
-    use uima_testing::{assert, check, run_case};
+    use uima_testing::{Cases, assert, check};
 
     use super::*;
     use crate::testing::{TestPostgres, test_migrator};
@@ -153,18 +153,17 @@ mod with_a_server {
         let created = AtomicU32::new(0);
         let isolated = async || Case::new(&server, &created);
 
-        run_case(
-            &isolated,
-            connect_refuses_a_missing_database_and_creates_nothing,
-        )
-        .await;
-        run_case(&isolated, connect_reaches_a_database_on_an_ipv6_host).await;
-        run_case(&isolated, connect_reports_why_an_existing_database_refused).await;
-        run_case(
-            &isolated,
-            connect_gives_up_on_a_server_that_stalls_setting_up_a_connection,
-        )
-        .await;
+        let mut cases = Cases::new(&isolated);
+        cases
+            .run(connect_refuses_a_missing_database_and_creates_nothing)
+            .await;
+        cases.run(connect_reaches_a_database_on_an_ipv6_host).await;
+        cases
+            .run(connect_reports_why_an_existing_database_refused)
+            .await;
+        cases
+            .run(connect_gives_up_on_a_server_that_stalls_setting_up_a_connection)
+            .await;
     }
 
     #[tokio::test]
@@ -173,15 +172,18 @@ mod with_a_server {
         let created = AtomicU32::new(0);
         let isolated = async || Case::new(&server, &created);
 
-        run_case(&isolated, connect_sets_the_lock_timeout_on_every_connection).await;
-        run_case(&isolated, conn_takes_a_pooled_connection_and_gives_it_back).await;
-        run_case(&isolated, the_pool_takes_its_size_and_acquire_timeout).await;
-        run_case(
-            &isolated,
-            every_connection_in_the_pool_carries_the_lock_timeout,
-        )
-        .await;
-        run_case(&isolated, debug_doesnt_show_the_password).await;
+        let mut cases = Cases::new(&isolated);
+        cases
+            .run(connect_sets_the_lock_timeout_on_every_connection)
+            .await;
+        cases
+            .run(conn_takes_a_pooled_connection_and_gives_it_back)
+            .await;
+        cases.run(the_pool_takes_its_size_and_acquire_timeout).await;
+        cases
+            .run(every_connection_in_the_pool_carries_the_lock_timeout)
+            .await;
+        cases.run(debug_doesnt_show_the_password).await;
     }
 
     #[tokio::test]
@@ -190,35 +192,36 @@ mod with_a_server {
         let created = AtomicU32::new(0);
         let isolated = async || Case::new(&server, &created);
 
-        run_case(&isolated, migrate_works_when_instances_start_together).await;
-        run_case(&isolated, the_test_migrations_fail_with_a_lock_timeout).await;
-        run_case(&isolated, migrate_can_run_on_another_task).await;
-        run_case(&isolated, migrate_runs_without_the_lock_timeout).await;
-        run_case(&isolated, migrate_in_keeps_each_schema_s_tables_apart).await;
-        run_case(
-            &isolated,
-            migrate_in_works_when_another_instance_makes_the_schema_first,
-        )
-        .await;
-        run_case(&isolated, migrate_in_runs_without_the_lock_timeout).await;
-        run_case(&isolated, migrate_in_refuses_a_schema_named_for_its_role).await;
-        run_case(
-            &isolated,
-            migrate_in_puts_the_schema_alone_on_the_search_path,
-        )
-        .await;
-        run_case(&isolated, migrate_in_works_in_a_schema_named_by_a_keyword).await;
-        run_case(
-            &isolated,
-            migrate_in_uses_a_schema_made_for_a_role_that_cant_make_one,
-        )
-        .await;
-        run_case(&isolated, migrate_in_says_why_it_couldnt_make_the_schema).await;
-        run_case(
-            &isolated,
-            migrate_in_gives_up_on_a_server_that_stalls_migrating,
-        )
-        .await;
+        let mut cases = Cases::new(&isolated);
+        cases.run(migrate_works_when_instances_start_together).await;
+        cases
+            .run(the_test_migrations_fail_with_a_lock_timeout)
+            .await;
+        cases.run(migrate_can_run_on_another_task).await;
+        cases.run(migrate_runs_without_the_lock_timeout).await;
+        cases.run(migrate_in_keeps_each_schema_s_tables_apart).await;
+        cases
+            .run(migrate_in_works_when_another_instance_makes_the_schema_first)
+            .await;
+        cases.run(migrate_in_runs_without_the_lock_timeout).await;
+        cases
+            .run(migrate_in_refuses_a_schema_named_for_its_role)
+            .await;
+        cases
+            .run(migrate_in_puts_the_schema_alone_on_the_search_path)
+            .await;
+        cases
+            .run(migrate_in_works_in_a_schema_named_by_a_keyword)
+            .await;
+        cases
+            .run(migrate_in_uses_a_schema_made_for_a_role_that_cant_make_one)
+            .await;
+        cases
+            .run(migrate_in_says_why_it_couldnt_make_the_schema)
+            .await;
+        cases
+            .run(migrate_in_gives_up_on_a_server_that_stalls_migrating)
+            .await;
     }
 
     async fn connect_refuses_a_missing_database_and_creates_nothing(case: &Case<'_>) {

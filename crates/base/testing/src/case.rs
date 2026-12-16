@@ -5,18 +5,21 @@ use std::panic::{AssertUnwindSafe, Location, catch_unwind};
 use std::pin::pin;
 use std::task::Poll;
 
-/// Runs one case of a contract on a new context from `isolated`.
+/// Runs the cases of a contract, each on a new context from `isolated`, and fails
+/// once they have all run.
 ///
-/// A case is an `async fn` taking `&C`, returning `()` or `Result<(), E: Debug>`.
-/// When it or `isolated` panics, or it returns an error, `run_case` panics with the
-/// case's name, the line that called `run_case`, and the panic message or the
-/// error.
+/// A case is an `async fn` taking `&C`, returning `()` or `Result<(), E: Debug>`. A
+/// case fails when it or `isolated` panics, or it returns an error; the next case
+/// runs all the same. When `Cases` is dropped after any failed, it panics listing
+/// each failed case with its name, the line that ran it, and the panic message or
+/// the error.
 ///
 /// ```
-/// use uima_testing::{check, run_case};
+/// use uima_testing::{Cases, check};
 ///
 /// pub async fn run_all(isolated: impl AsyncFn() -> Vec<u32>) {
-///     run_case(&isolated, starts_empty).await;
+///     let mut cases = Cases::new(&isolated);
+///     cases.run(starts_empty).await;
 /// }
 ///
 /// async fn starts_empty(list: &Vec<u32>) {
@@ -24,28 +27,63 @@ use std::task::Poll;
 /// }
 /// # tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(run_all(async || Vec::new()));
 /// ```
-#[track_caller]
-pub fn run_case<'a, C, R>(
-    isolated: &'a impl AsyncFn() -> C,
-    case: impl AsyncFn(&C) -> R + 'a,
-) -> impl Future<Output = ()> + 'a
-where
-    C: 'a,
-    R: CaseOutcome,
-{
-    let at = Location::caller();
-    let name = case_name(&case);
-    async move {
-        let failure = match catch_panic(isolated()).await {
-            Err(message) => Some(format!("isolated panicked: {message}")),
-            Ok(ctx) => match catch_panic(case(&ctx)).await {
-                Err(message) => Some(format!("panicked: {message}")),
-                Ok(outcome) => outcome.into_result().err(),
-            },
-        };
-        if let Some(failure) = failure {
-            panic!("case `{name}`, run at {at}, {failure}");
+pub struct Cases<'a, I> {
+    isolated: &'a I,
+    ran: usize,
+    failures: Vec<String>,
+}
+
+impl<'a, I> Cases<'a, I> {
+    /// Cases that each run on a new context from `isolated`.
+    pub fn new(isolated: &'a I) -> Self {
+        Self {
+            isolated,
+            ran: 0,
+            failures: Vec::new(),
         }
+    }
+
+    /// Runs `case` on a new context, keeping its failure for the drop to report.
+    #[track_caller]
+    pub fn run<C, R>(&mut self, case: impl AsyncFn(&C) -> R) -> impl Future<Output = ()>
+    where
+        I: AsyncFn() -> C,
+        R: CaseOutcome,
+    {
+        let at = Location::caller();
+        let name = case_name(&case);
+        async move {
+            self.ran += 1;
+            let failure = match catch_panic((self.isolated)()).await {
+                Err(message) => Some(format!("isolated panicked: {message}")),
+                Ok(ctx) => match catch_panic(case(&ctx)).await {
+                    Err(message) => Some(format!("panicked: {message}")),
+                    Ok(outcome) => outcome.into_result().err(),
+                },
+            };
+            if let Some(failure) = failure {
+                self.failures
+                    .push(format!("case `{name}`, run at {at}, {failure}"));
+            }
+        }
+    }
+}
+
+impl<I> Drop for Cases<'_, I> {
+    fn drop(&mut self) {
+        if self.failures.is_empty() || std::thread::panicking() {
+            return;
+        }
+        let list: String = self
+            .failures
+            .iter()
+            .map(|failure| format!("\n- {failure}"))
+            .collect();
+        panic!(
+            "{} of {} cases failed:{list}",
+            self.failures.len(),
+            self.ran
+        );
     }
 }
 
@@ -168,11 +206,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_passing_case_returns() {
+    async fn passing_cases_return() {
         let isolated = async || Ctx { id: 1 };
+        let mut cases = Cases::new(&isolated);
 
-        run_case(&isolated, passes).await;
-        run_case(&isolated, passes_with_ok).await;
+        cases.run(passes).await;
+        cases.run(passes_with_ok).await;
     }
 
     #[tokio::test]
@@ -181,12 +220,15 @@ mod tests {
         let isolated = async || Ctx {
             id: made.fetch_add(1, Ordering::SeqCst),
         };
+        let mut cases = Cases::new(&isolated);
 
-        run_case(&isolated, passes).await;
-        run_case(&isolated, async |ctx: &Ctx| {
-            check!(ctx.id == 1);
-        })
-        .await;
+        cases.run(passes).await;
+        cases
+            .run(async |ctx: &Ctx| {
+                check!(ctx.id == 1);
+            })
+            .await;
+        drop(cases);
         check!(made.load(Ordering::SeqCst) == 2);
     }
 
@@ -194,38 +236,51 @@ mod tests {
     async fn a_case_that_awaits_runs_to_its_end() {
         let done = AtomicU32::new(0);
         let isolated = async || Ctx { id: 1 };
+        let mut cases = Cases::new(&isolated);
 
-        run_case(&isolated, async |_: &Ctx| {
-            tokio::task::yield_now().await;
-            done.store(1, Ordering::SeqCst);
+        cases
+            .run(async |_: &Ctx| {
+                tokio::task::yield_now().await;
+                done.store(1, Ordering::SeqCst);
+            })
+            .await;
+        drop(cases);
+        check!(done.load(Ordering::SeqCst) == 1);
+    }
+
+    #[tokio::test]
+    async fn cases_after_a_failure_still_run_and_each_failure_is_listed() {
+        let at = line_below(4);
+        let message = panic_of(async {
+            let isolated = async || Ctx { id: 7 };
+            let mut cases = Cases::new(&isolated);
+            cases.run(fails_a_check).await;
+            cases.run(passes).await;
+            cases.run(panics).await;
         })
         .await;
-        check!(done.load(Ordering::SeqCst) == 1);
+
+        let mut lines = message.lines();
+        check!(lines.next() == Some("2 of 3 cases failed:"));
+        let first = lines.next().unwrap_or_default();
+        check!(first.starts_with("- case `fails_a_check`, run at "));
+        check!(first.contains(&at));
+        check!(first.ends_with("panicked: check failed"));
+        let second = lines.next().unwrap_or_default();
+        check!(second.starts_with("- case `panics`, run at "));
+        check!(second.ends_with("panicked: boom"));
+        check!(lines.next() == None);
     }
 
     #[tokio::test]
     async fn a_failure_after_an_await_fails_the_case() {
         let message = panic_of(async {
             let isolated = async || Ctx { id: 7 };
-            run_case(&isolated, fails_after_an_await).await;
+            Cases::new(&isolated).run(fails_after_an_await).await;
         })
         .await;
 
-        check!(message.starts_with("case `fails_after_an_await`, run at "));
-    }
-
-    #[tokio::test]
-    async fn a_failing_check_names_the_case_and_the_line() {
-        let at = line_below(3);
-        let message = panic_of(async {
-            let isolated = async || Ctx { id: 7 };
-            run_case(&isolated, fails_a_check).await;
-        })
-        .await;
-
-        assert!(message.starts_with("case `fails_a_check`, run at "));
-        check!(message.contains(&at));
-        check!(message.ends_with("panicked: check failed"));
+        check!(message.contains("\n- case `fails_after_an_await`, run at "));
     }
 
     #[tokio::test]
@@ -233,34 +288,20 @@ mod tests {
         let at = line_below(3);
         let message = panic_of(async {
             let isolated = async || Ctx { id: 7 };
-            run_case(&isolated, returns_an_error).await;
+            Cases::new(&isolated).run(returns_an_error).await;
         })
         .await;
 
-        assert!(message.starts_with("case `returns_an_error`, run at "));
+        assert!(message.starts_with("1 of 1 cases failed:\n- case `returns_an_error`, run at "));
         check!(message.contains(&at));
         check!(message.ends_with(r#"returned an error: "no row 7""#));
-    }
-
-    #[tokio::test]
-    async fn a_panic_names_the_case_and_the_line_and_shows_its_message() {
-        let at = line_below(3);
-        let message = panic_of(async {
-            let isolated = async || Ctx { id: 7 };
-            run_case(&isolated, panics).await;
-        })
-        .await;
-
-        assert!(message.starts_with("case `panics`, run at "));
-        check!(message.contains(&at));
-        check!(message.ends_with("panicked: boom"));
     }
 
     #[tokio::test]
     async fn a_non_string_panic_says_so() {
         let message = panic_of(async {
             let isolated = async || Ctx { id: 7 };
-            run_case(&isolated, panics_with_a_number).await;
+            Cases::new(&isolated).run(panics_with_a_number).await;
         })
         .await;
 
@@ -268,15 +309,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_panicking_fresh_names_the_case_and_the_line() {
+    async fn a_panicking_isolated_names_the_case_and_the_line() {
         let at = line_below(3);
         let message = panic_of(async {
             let isolated = async || -> Ctx { panic!("db down") };
-            run_case(&isolated, passes).await;
+            Cases::new(&isolated).run(passes).await;
         })
         .await;
 
-        assert!(message.starts_with("case `passes`, run at "));
+        assert!(message.contains("\n- case `passes`, run at "));
         check!(message.contains(&at));
         check!(message.ends_with("isolated panicked: db down"));
     }
