@@ -53,11 +53,7 @@ impl PageRule {
     }
 
     /// The offset query a request asks for, with the default limit when it gives none
-    /// and offset 0.
-    ///
-    /// A limit above the max is taken as the max, so lowering the max later doesn't
-    /// turn a client's request into an error; the page's `has_more` tells the client
-    /// there is more.
+    /// and offset 0. A limit above the max is taken as the max.
     ///
     /// Fails when `limit` is 0.
     pub fn offset_query(
