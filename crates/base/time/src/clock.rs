@@ -40,13 +40,13 @@ impl Clock for SystemClock {
     }
 }
 
-/// `ts` without what's below a microsecond, toward zero: before 1970 that's later.
+/// `ts` without what's below a microsecond, toward the past, before 1970 too.
 pub(crate) fn to_micros(ts: Timestamp) -> Timestamp {
     let micros = TimestampRound::new()
         .smallest(Unit::Microsecond)
-        .mode(RoundMode::Trunc);
+        .mode(RoundMode::Floor);
     ts.round(micros)
-        .expect("truncating toward zero stays in range")
+        .expect("flooring to a microsecond stays in range")
 }
 
 #[cfg(test)]
@@ -77,7 +77,7 @@ mod tests {
         check!(to_micros(ts) == Timestamp::new(1_767_225_600, 123_456_000).unwrap());
         check!(to_micros(Timestamp::MIN) == Timestamp::MIN);
         check!(
-            to_micros(Timestamp::new(-1, -1_999).unwrap()) == Timestamp::new(-1, -1_000).unwrap()
+            to_micros(Timestamp::new(-1, -1_999).unwrap()) == Timestamp::new(-1, -2_000).unwrap()
         );
         check!(
             to_micros(Timestamp::MAX)

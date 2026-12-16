@@ -110,7 +110,7 @@ mod tests {
 
         check!(tz.name() == "Asia/Taipei");
         check!(tz.to_string() == "Asia/Taipei");
-        check!(noon_utc.to_zoned(tz.zone().clone()).hour() == 20);
+        check!(noon_utc.to_zoned_datetime(tz.zone().clone()).hour() == 20);
     }
 
     #[test]
