@@ -3,82 +3,51 @@
 //!
 //! # Examples
 //!
-//! An app issues and revokes on its own transaction, so a new user's first sign-in
-//! or a password change commits with the rest of it, by implementing
-//! [`RefreshTokenIssuer`] on the transaction as on its pool, each method on a
-//! [`RefreshTokenManager`] on the store [`on`](PostgresRefreshTokenStore::on) the
-//! transaction. It serves [`RefreshTokenRotator`] from its pool's context only:
+//! The app keeps [`PostgresRefreshTokens`] and its [`RefreshPolicy`] beside its
+//! client, and lends an issuer on the client's connection, so with
+//! `Db<InTransaction>` as its transaction a new user's first sign-in or a password
+//! change commits with the rest of it. It serves [`RefreshTokenRotator`] from a
+//! [`PostgresRefreshTokenStore`] on its pool only, as its doc says.
 //!
-//! [`RefreshTokenIssuer`]: uima_auth::refresh::RefreshTokenIssuer
+//! [`RefreshPolicy`]: uima_auth::refresh::RefreshPolicy
 //! [`RefreshTokenRotator`]: uima_auth::refresh::RefreshTokenRotator
-//! [`RefreshTokenManager`]: uima_auth::refresh::RefreshTokenManager
 //!
 //! ```no_run
-//! use std::fmt::Display;
-//! use std::str::FromStr;
-//!
 //! use uima_auth::refresh::{
-//!     HasRefreshTokenIssuer, HasRefreshTokenRotator, IssuedRefreshToken, PurgeJob, RefreshIdleTtl,
-//!     RefreshToken, RefreshTokenIssuer, RefreshTokenManager, RefreshTokenRotator, Revoked,
+//!     PurgeJob, RefreshIdleTtl, RefreshPolicy, RefreshTokenIssuerOn, RefreshTokenManager,
 //! };
-//! use uima_auth_postgres_sqlx::{PostgresRefreshTokenStore, migrator};
-//! use uima_client_postgres_sqlx::{InTransaction, Postgres, Schema};
-//! use uima_core::Failure;
-//! use uima_port_macro::HasPort;
-//! use uima_time::jiff::Timestamp;
+//! use uima_auth_postgres_sqlx::{PostgresRefreshTokenStore, PostgresRefreshTokens, migrator};
+//! use uima_client_postgres_sqlx::{Pool, Postgres, Schema, Source};
 //!
-//! const IDLE: RefreshIdleTtl = RefreshIdleTtl::from_secs(30 * 24 * 60 * 60);
+//! const POLICY: RefreshPolicy = RefreshPolicy::new(RefreshIdleTtl::from_secs(30 * 24 * 60 * 60));
 //!
-//! #[derive(HasPort)]
-//! struct App {
-//!     #[has_port(RefreshTokenIssuer, RefreshTokenRotator)]
-//!     sign_ins: RefreshTokenManager<PostgresRefreshTokenStore>,
+//! struct Db<S = Pool> {
+//!     postgres: Postgres<S>,
+//!     sign_ins: PostgresRefreshTokens,
 //! }
 //!
-//! struct Transaction {
-//!     postgres: Postgres<InTransaction>,
-//!     sign_ins: PostgresRefreshTokenStore,
-//! }
+//! impl<S: Source> RefreshTokenIssuerOn for Db<S> {
+//!     type Issuer<'a>
+//!         = RefreshTokenManager<PostgresRefreshTokenStore<&'a Postgres<S>>>
+//!     where
+//!         Self: 'a;
 //!
-//! impl Transaction {
-//!     fn issuer(
-//!         &self,
-//!     ) -> RefreshTokenManager<PostgresRefreshTokenStore<&Postgres<InTransaction>>> {
-//!         RefreshTokenManager::new(self.sign_ins.on(&self.postgres), IDLE)
+//!     fn issuer_on(&self) -> Self::Issuer<'_> {
+//!         RefreshTokenManager::new(self.sign_ins.on(&self.postgres), POLICY)
 //!     }
 //! }
 //!
-//! impl RefreshTokenIssuer for Transaction {
-//!     async fn issue<T: Display + FromStr + Sync>(
-//!         &self,
-//!         subject: &T,
-//!         now: Timestamp,
-//!     ) -> Result<IssuedRefreshToken, Failure> {
-//!         self.issuer().issue(subject, now).await
-//!     }
-//!
-//!     async fn revoke<T: FromStr + Send>(
-//!         &self,
-//!         token: &RefreshToken,
-//!     ) -> Result<Option<Revoked<T>>, Failure> {
-//!         self.issuer().revoke(token).await
-//!     }
-//!
-//!     async fn revoke_subject<T: Display + Sync>(&self, subject: &T) -> Result<u64, Failure> {
-//!         self.issuer().revoke_subject(subject).await
-//!     }
-//! }
-//!
-//! async fn app(postgres: Postgres) -> anyhow::Result<App> {
+//! async fn db(
+//!     postgres: Postgres,
+//! ) -> anyhow::Result<(Db, RefreshTokenManager<PostgresRefreshTokenStore>)> {
 //!     let schema = Schema::new("auth_users")?;
 //!     postgres.migrate_in(&schema, migrator()).await?;
-//!     let sign_ins = PostgresRefreshTokenStore::new(postgres, &schema);
+//!     let sign_ins = PostgresRefreshTokens::new(&schema);
+//!     let rotator = RefreshTokenManager::new(sign_ins.store(postgres.clone()), POLICY);
 //!
 //!     // Run by a `uima_worker::periodic::Runner`.
-//!     let purge = PurgeJob::new("purge-user-sign-ins", sign_ins.clone());
-//!     Ok(App {
-//!         sign_ins: RefreshTokenManager::new(sign_ins, IDLE),
-//!     })
+//!     let purge = PurgeJob::new("purge-user-sign-ins", sign_ins.store(postgres.clone()));
+//!     Ok((Db { postgres, sign_ins }, rotator))
 //! }
 //! ```
 
@@ -88,7 +57,7 @@ use sqlx::migrate::Migrator;
 use uima_auth::refresh::{
     Family, FamilyUid, Found, NewFamily, RefreshTokenStore, Rotation, Subject, TokenHash, Written,
 };
-use uima_client_postgres_sqlx::{InTransaction, PgContext as _, Postgres, Schema};
+use uima_client_postgres_sqlx::{PgContext as _, Postgres, Schema, Source};
 use uima_core::{Failure, FailureKind, PortResult, Uuid};
 use uima_time::jiff::Timestamp;
 
@@ -111,19 +80,20 @@ pub fn migrator() -> &'static Migrator {
     &MIGRATOR
 }
 
-/// A [`RefreshTokenStore`] on the tables that [`migrator`] makes in a schema,
-/// writing on `P`, the pool or, from [`on`](Self::on), a transaction.
+/// The `uima_refresh_families` and `uima_refresh_tokens` tables of a schema, which
+/// [`migrator`] makes, holding no connection.
+///
+/// An app keeps it beside its client and lends a [`PostgresRefreshTokenStore`] with
+/// [`on`](Self::on), so its transaction lends one on its own connection.
 #[derive(Debug, Clone)]
-pub struct PostgresRefreshTokenStore<P = Postgres> {
-    postgres: P,
+pub struct PostgresRefreshTokens {
     tables: Arc<Tables>,
 }
 
-impl PostgresRefreshTokenStore {
-    /// A store on `postgres`, in `schema`, where [`migrator`] must have run.
-    pub fn new(postgres: Postgres, schema: &Schema) -> Self {
+impl PostgresRefreshTokens {
+    /// The tables in `schema`, where [`migrator`] must have run.
+    pub fn new(schema: &Schema) -> Self {
         Self {
-            postgres,
             tables: Arc::new(Tables {
                 families: schema.table("uima_refresh_families"),
                 tokens: schema.table("uima_refresh_tokens"),
@@ -131,33 +101,64 @@ impl PostgresRefreshTokenStore {
         }
     }
 
-    /// The store on `tx`, whose writes commit or roll back with it.
+    /// A store on `postgres`'s connection, writing in its transaction when it is one.
     ///
-    /// A sign-in it writes stays locked until `tx` ends, so a refresh of it waits until
-    /// then, and fails once that is longer than the pool's `lock_timeout`; write
-    /// sign-ins last before committing.
-    pub fn on<'t>(
+    /// A sign-in written in a transaction stays locked until it ends, so a refresh of
+    /// it waits until then, and fails once that is longer than the pool's
+    /// `lock_timeout`; write sign-ins last before committing.
+    pub fn on<'a, S: Source>(
         &self,
-        tx: &'t Postgres<InTransaction>,
-    ) -> PostgresRefreshTokenStore<&'t Postgres<InTransaction>> {
+        postgres: &'a Postgres<S>,
+    ) -> PostgresRefreshTokenStore<&'a Postgres<S>> {
         PostgresRefreshTokenStore {
-            postgres: tx,
-            tables: self.tables.clone(),
+            postgres,
+            tokens: self.clone(),
         }
+    }
+
+    /// A store on `postgres`'s pool, which it holds.
+    ///
+    /// It is for the [`RefreshTokenRotator`], a [`PurgeJob`] and tests. A use case's
+    /// context lends a store with [`on`](Self::on) instead, so its transaction lends
+    /// one on its own connection.
+    ///
+    /// [`RefreshTokenRotator`]: uima_auth::refresh::RefreshTokenRotator
+    /// [`PurgeJob`]: uima_auth::refresh::PurgeJob
+    pub fn store(&self, postgres: Postgres) -> PostgresRefreshTokenStore {
+        PostgresRefreshTokenStore {
+            postgres,
+            tokens: self.clone(),
+        }
+    }
+}
+
+/// A [`RefreshTokenStore`] on [`PostgresRefreshTokens`], writing on `P`, a pool it
+/// holds from [`store`](PostgresRefreshTokens::store), or a [`Postgres`] it borrows
+/// from [`on`](PostgresRefreshTokens::on).
+#[derive(Debug, Clone)]
+pub struct PostgresRefreshTokenStore<P = Postgres> {
+    postgres: P,
+    tokens: PostgresRefreshTokens,
+}
+
+impl PostgresRefreshTokenStore {
+    /// The store on a borrow of the pool it holds.
+    fn on_pool(&self) -> PostgresRefreshTokenStore<&Postgres> {
+        self.tokens.on(&self.postgres)
     }
 }
 
 impl RefreshTokenStore for PostgresRefreshTokenStore {
     async fn create(&self, family: &NewFamily, token: &TokenHash) -> PortResult<()> {
-        query::create(self.postgres.pool(), &self.tables, family, token).await
+        self.on_pool().create(family, token).await
     }
 
     async fn find(&self, token: &TokenHash) -> PortResult<Option<Found>> {
-        query::find(self.postgres.pool(), &self.tables, token).await
+        self.on_pool().find(token).await
     }
 
     async fn rotate(&self, rotation: &Rotation) -> PortResult<Written> {
-        query::rotate(self.postgres.pool(), &self.tables, rotation).await
+        self.on_pool().rotate(rotation).await
     }
 
     async fn add(
@@ -166,40 +167,27 @@ impl RefreshTokenStore for PostgresRefreshTokenStore {
         generation: u32,
         token: &TokenHash,
     ) -> PortResult<Written> {
-        query::add(
-            self.postgres.pool(),
-            &self.tables,
-            family,
-            generation,
-            token,
-        )
-        .await
+        self.on_pool().add(family, generation, token).await
     }
 
     async fn revoke(&self, family: FamilyUid) -> PortResult<()> {
-        query::revoke(self.postgres.pool(), &self.tables, family).await
+        self.on_pool().revoke(family).await
     }
 
     async fn revoke_subject(&self, subject: &Subject) -> PortResult<u64> {
-        query::revoke_subject(self.postgres.pool(), &self.tables, subject).await
+        self.on_pool().revoke_subject(subject).await
     }
 
     async fn purge(&self, now: Timestamp) -> PortResult<u64> {
-        loop {
-            let batch = query::purge(self.postgres.pool(), &self.tables, now, PURGE_BATCH).await?;
-            // Goes on when other writes took the whole batch first, as more may be left.
-            if batch.deleted > 0 || batch.found == 0 {
-                return Ok(batch.deleted);
-            }
-        }
+        self.on_pool().purge(now).await
     }
 }
 
-impl RefreshTokenStore for PostgresRefreshTokenStore<&Postgres<InTransaction>> {
+impl<S: Source> RefreshTokenStore for PostgresRefreshTokenStore<&Postgres<S>> {
     async fn create(&self, family: &NewFamily, token: &TokenHash) -> PortResult<()> {
         query::create(
             &mut *self.postgres.conn().await?,
-            &self.tables,
+            &self.tokens.tables,
             family,
             token,
         )
@@ -207,11 +195,21 @@ impl RefreshTokenStore for PostgresRefreshTokenStore<&Postgres<InTransaction>> {
     }
 
     async fn find(&self, token: &TokenHash) -> PortResult<Option<Found>> {
-        query::find(&mut *self.postgres.conn().await?, &self.tables, token).await
+        query::find(
+            &mut *self.postgres.conn().await?,
+            &self.tokens.tables,
+            token,
+        )
+        .await
     }
 
     async fn rotate(&self, rotation: &Rotation) -> PortResult<Written> {
-        query::rotate(&mut *self.postgres.conn().await?, &self.tables, rotation).await
+        query::rotate(
+            &mut *self.postgres.conn().await?,
+            &self.tokens.tables,
+            rotation,
+        )
+        .await
     }
 
     async fn add(
@@ -222,7 +220,7 @@ impl RefreshTokenStore for PostgresRefreshTokenStore<&Postgres<InTransaction>> {
     ) -> PortResult<Written> {
         query::add(
             &mut *self.postgres.conn().await?,
-            &self.tables,
+            &self.tokens.tables,
             family,
             generation,
             token,
@@ -231,17 +229,27 @@ impl RefreshTokenStore for PostgresRefreshTokenStore<&Postgres<InTransaction>> {
     }
 
     async fn revoke(&self, family: FamilyUid) -> PortResult<()> {
-        query::revoke(&mut *self.postgres.conn().await?, &self.tables, family).await
+        query::revoke(
+            &mut *self.postgres.conn().await?,
+            &self.tokens.tables,
+            family,
+        )
+        .await
     }
 
     async fn revoke_subject(&self, subject: &Subject) -> PortResult<u64> {
-        query::revoke_subject(&mut *self.postgres.conn().await?, &self.tables, subject).await
+        query::revoke_subject(
+            &mut *self.postgres.conn().await?,
+            &self.tokens.tables,
+            subject,
+        )
+        .await
     }
 
     async fn purge(&self, now: Timestamp) -> PortResult<u64> {
         loop {
             let mut conn = self.postgres.conn().await?;
-            let batch = query::purge(&mut *conn, &self.tables, now, PURGE_BATCH).await?;
+            let batch = query::purge(&mut *conn, &self.tokens.tables, now, PURGE_BATCH).await?;
             // Goes on when other writes took the whole batch first, as more may be left.
             if batch.deleted > 0 || batch.found == 0 {
                 return Ok(batch.deleted);
@@ -555,13 +563,60 @@ mod query {
     }
 }
 
+/// An issuer can't be used once its transaction ends:
+///
+/// ```compile_fail
+/// # use uima_auth::refresh::{RefreshPolicy, RefreshTokenIssuer as _, RefreshTokenManager};
+/// # use uima_auth_postgres_sqlx::PostgresRefreshTokens;
+/// # use uima_client_postgres_sqlx::Postgres;
+/// # use uima_core::{HasTransaction as _, Transaction as _};
+/// # use uima_time::jiff::Timestamp;
+/// async fn sign_in(
+///     postgres: &Postgres,
+///     sign_ins: &PostgresRefreshTokens,
+///     policy: RefreshPolicy,
+///     now: Timestamp,
+/// ) -> anyhow::Result<()> {
+///     let tx = postgres.begin().await?;
+///     let issuer = RefreshTokenManager::new(sign_ins.on(&tx), policy);
+///     tx.commit().await?;
+///     issuer.issue(&"user-7".to_owned(), now).await?;
+///     Ok(())
+/// }
+/// ```
+///
+/// A transaction lends no issuer on the pool:
+///
+/// ```compile_fail
+/// # use uima_auth::refresh::{RefreshPolicy, RefreshTokenIssuerOn, RefreshTokenManager};
+/// # use uima_auth_postgres_sqlx::{PostgresRefreshTokenStore, PostgresRefreshTokens};
+/// # use uima_client_postgres_sqlx::{InTransaction, Postgres};
+/// struct Tx {
+///     postgres: Postgres<InTransaction>,
+///     pool: Postgres,
+///     sign_ins: PostgresRefreshTokens,
+///     policy: RefreshPolicy,
+/// }
+///
+/// impl RefreshTokenIssuerOn for Tx {
+///     type Issuer<'a> =
+///         RefreshTokenManager<PostgresRefreshTokenStore<&'a Postgres<InTransaction>>>;
+///
+///     fn issuer_on(&self) -> Self::Issuer<'_> {
+///         RefreshTokenManager::new(self.sign_ins.on(&self.pool), self.policy)
+///     }
+/// }
+/// ```
+#[cfg(doctest)]
+struct MisusesDontCompile;
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
     use uima_auth::refresh::{
-        RefreshError, RefreshIdleTtl, RefreshMaxTtl, RefreshToken, RefreshTokenIssuer as _,
-        RefreshTokenManager, RefreshTokenRotator as _, contract,
+        RefreshError, RefreshIdleTtl, RefreshMaxTtl, RefreshPolicy, RefreshToken,
+        RefreshTokenIssuer as _, RefreshTokenManager, RefreshTokenRotator as _, contract,
     };
     use uima_client_postgres_sqlx::InTransaction;
     use uima_client_postgres_sqlx::testing::TestPostgres;
@@ -611,7 +666,7 @@ mod tests {
             // Never committed; each case sees its own writes on it.
             let tx: &'static Postgres<InTransaction> =
                 Box::leak(Box::new(postgres.begin().await.unwrap()));
-            store.on(tx)
+            store.tokens.on(tx)
         })
         .await;
     }
@@ -622,7 +677,7 @@ mod tests {
 
     /// An issuer on `store`.
     fn issuer<S: RefreshTokenStore>(store: S) -> RefreshTokenManager<S> {
-        RefreshTokenManager::new(store, IDLE).with_max(MAX)
+        RefreshTokenManager::new(store, RefreshPolicy::new(IDLE).with_max(MAX))
     }
 
     async fn a_sign_in_issued_on_a_transaction_is_kept_once_it_commits(postgres: &TestPostgres) {
@@ -631,11 +686,16 @@ mod tests {
 
         for commits in [false, true] {
             let tx = postgres.begin().await.unwrap();
-            let issued = issuer(store.on(&tx))
+            let issued = issuer(store.tokens.on(&tx))
                 .issue(&USER.to_owned(), now)
                 .await
                 .unwrap();
-            check!(let Ok(Some(_)) = store.on(&tx).find(&TokenHash::of(&issued.token)).await);
+            let found = store
+                .tokens
+                .on(&tx)
+                .find(&TokenHash::of(&issued.token))
+                .await;
+            check!(let Ok(Some(_)) = found);
             check!(store.find(&TokenHash::of(&issued.token)).await.unwrap() == None);
             if commits {
                 tx.commit().await.unwrap();
@@ -658,7 +718,13 @@ mod tests {
 
         for commits in [false, true] {
             let tx = postgres.begin().await.unwrap();
-            check!(issuer(store.on(&tx)).revoke_subject(&USER).await.unwrap() == 1);
+            check!(
+                issuer(store.tokens.on(&tx))
+                    .revoke_subject(&USER)
+                    .await
+                    .unwrap()
+                    == 1
+            );
             check!(let Ok(Some(_)) = store.find(&TokenHash::of(&issued.token)).await);
             if commits {
                 tx.commit().await.unwrap();
@@ -684,7 +750,7 @@ mod tests {
             .await
             .unwrap();
         let first = postgres.begin().await.unwrap();
-        let rotated = issuer(store.on(&first))
+        let rotated = issuer(store.tokens.on(&first))
             .refresh::<String>(&issued.token, now + Duration::from_secs(1))
             .await
             .unwrap();
@@ -694,7 +760,7 @@ mod tests {
             let token = RefreshToken::new(issued.token.expose()).unwrap();
             async move {
                 let tx = postgres.begin().await.unwrap();
-                let refreshed = issuer(store.on(&tx))
+                let refreshed = issuer(store.tokens.on(&tx))
                     .refresh::<String>(&token, now + Duration::from_secs(2))
                     .await;
                 tx.commit().await.unwrap();
@@ -726,7 +792,7 @@ mod tests {
             .unwrap();
 
         let tx = postgres.begin().await.unwrap();
-        let reused = issuer(store.on(&tx))
+        let reused = issuer(store.tokens.on(&tx))
             .refresh::<String>(&stolen.token, now + Duration::from_secs(60))
             .await;
         assert!(let Err(RefreshError::Reused) = reused);
@@ -749,7 +815,10 @@ mod tests {
             .await
             .unwrap();
         let tx = postgres.begin().await.unwrap();
-        issuer(store.on(&tx)).revoke_subject(&USER).await.unwrap();
+        issuer(store.tokens.on(&tx))
+            .revoke_subject(&USER)
+            .await
+            .unwrap();
 
         let refresh = tokio::spawn({
             let store = store.clone();
@@ -777,7 +846,7 @@ mod tests {
         // Beside another migrator's, as two crates share a schema.
         postgres.migrate_in(&schema, &app()).await.unwrap();
         postgres.migrate_in(&schema, migrator()).await.unwrap();
-        let store = PostgresRefreshTokenStore::new(postgres.clone(), &schema);
+        let store = PostgresRefreshTokens::new(&schema).store(postgres.clone());
         (postgres, store)
     }
 
@@ -856,7 +925,7 @@ mod tests {
         let rotating = postgres.begin().await.unwrap();
         let rotated = query::rotate(
             &mut *rotating.conn().await.unwrap(),
-            &store.tables,
+            &store.tokens.tables,
             &rotation,
         )
         .await;
@@ -886,7 +955,7 @@ mod tests {
         let rotating = postgres.begin().await.unwrap();
         let rotated = query::rotate(
             &mut *rotating.conn().await.unwrap(),
-            &store.tables,
+            &store.tokens.tables,
             &rotation,
         )
         .await;
@@ -1000,7 +1069,7 @@ mod tests {
         let revoking = postgres.begin().await.unwrap();
         let revoked = query::revoke_subject(
             &mut *revoking.conn().await.unwrap(),
-            &store.tables,
+            &store.tokens.tables,
             &Subject::new("user-7").unwrap(),
         )
         .await;
@@ -1023,7 +1092,7 @@ mod tests {
         for schema in ["users", "admins"] {
             let schema = Schema::new(schema).unwrap();
             postgres.migrate_in(&schema, migrator()).await.unwrap();
-            stores.push(PostgresRefreshTokenStore::new(postgres.clone(), &schema));
+            stores.push(PostgresRefreshTokens::new(&schema).store(postgres.clone()));
         }
         assert!(let [users, admins] = &stores[..]);
         let subject = Subject::new("user-7").unwrap();

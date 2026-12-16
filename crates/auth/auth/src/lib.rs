@@ -49,7 +49,7 @@
 //!     HasRefreshTokenIssuer, HasRefreshTokenRotator, RefreshError, RefreshToken,
 //!     RefreshTokenIssuer as _, RefreshTokenManager, RefreshTokenRotator as _,
 //! };
-//! # use uima_auth::refresh::RefreshIdleTtl;
+//! # use uima_auth::refresh::{RefreshIdleTtl, RefreshPolicy};
 //! # use uima_auth::{password::testing::fast_hasher, refresh::testing::MemoryRefreshTokenStore};
 //! use uima_core::{Failure, Uuid};
 //! use uima_port_macro::HasPort;
@@ -160,7 +160,7 @@
 //! #     access_tokens: Hs256AccessTokenKey::new(secret, "payment", AccessTtl::from_secs(60 * 60)),
 //! #     refresh_tokens: RefreshTokenManager::new(
 //! #         MemoryRefreshTokenStore::default(),
-//! #         RefreshIdleTtl::from_secs(30 * 24 * 60 * 60),
+//! #         RefreshPolicy::new(RefreshIdleTtl::from_secs(30 * 24 * 60 * 60)),
 //! #     ),
 //! #     clock: SystemClock,
 //! #     users: MemoryUsers::default(),

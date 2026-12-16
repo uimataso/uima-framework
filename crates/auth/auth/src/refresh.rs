@@ -12,8 +12,8 @@
 //! refreshes at once.
 //!
 //! A sign-in expires once it goes [`RefreshIdleTtl`] without a refresh, and, for a
-//! manager given one, [`RefreshMaxTtl`] after it began however often it is
-//! refreshed. It stays in the store until a [`PurgeJob`] deletes it, which the
+//! [`RefreshPolicy`] given one, [`RefreshMaxTtl`] after it began however often it
+//! is refreshed. It stays in the store until a [`PurgeJob`] deletes it, which the
 //! service runs. The store keeps only each token's SHA-256, so a leaked row can't
 //! be traded in.
 //!
@@ -25,7 +25,7 @@
 //! ```
 //! use uima_auth::refresh::{
 //!     HasRefreshTokenIssuer, HasRefreshTokenRotator, RefreshError, RefreshIdleTtl, RefreshMaxTtl,
-//!     RefreshTokenIssuer as _, RefreshTokenRotator as _, RefreshTokenManager,
+//!     RefreshPolicy, RefreshTokenIssuer as _, RefreshTokenManager, RefreshTokenRotator as _,
 //! };
 //! # use uima_auth::refresh::testing::MemoryRefreshTokenStore;
 //! use uima_core::Uuid;
@@ -58,8 +58,10 @@
 //!     Ok(())
 //! }
 //! # let ctx = Ctx {
-//! #     refresh_tokens: RefreshTokenManager::new(MemoryRefreshTokenStore::default(), IDLE)
-//! #         .with_max(MAX),
+//! #     refresh_tokens: RefreshTokenManager::new(
+//! #         MemoryRefreshTokenStore::default(),
+//! #         RefreshPolicy::new(IDLE).with_max(MAX),
+//! #     ),
 //! # };
 //! # tokio::runtime::Builder::new_current_thread().build().unwrap()
 //! #     .block_on(sign_in_and_refresh(&ctx, SystemClock.now()))
@@ -146,6 +148,85 @@ pub trait RefreshTokenIssuer: Send + Sync {
     ) -> impl Future<Output = Result<u64, Failure>> + Send;
 }
 
+/// Serves [`RefreshTokenIssuer`] through an issuer it lends per call, which borrows
+/// its connection from `self`.
+///
+/// A store's crate gives the store, and an app implements this on its context and
+/// its transaction with a [`RefreshTokenManager`] on that store, so a sign-in
+/// issued or revoked in the transaction commits with the rest of it:
+///
+/// ```
+/// use uima_auth::refresh::{
+///     FamilyUid, Found, NewFamily, RefreshPolicy, RefreshTokenIssuerOn, RefreshTokenManager,
+///     RefreshTokenStore, Rotation, Subject, TokenHash, Written,
+/// };
+/// use uima_core::PortResult;
+/// use uima_time::jiff::Timestamp;
+///
+/// // A store crate's store, on a borrowed connection.
+/// struct Store<'a> {
+///     conn: &'a Conn,
+/// }
+///
+/// impl RefreshTokenStore for Store<'_> {
+///     // ...
+/// #   async fn create(&self, _: &NewFamily, _: &TokenHash) -> PortResult<()> { Ok(()) }
+/// #   async fn find(&self, _: &TokenHash) -> PortResult<Option<Found>> { Ok(None) }
+/// #   async fn rotate(&self, _: &Rotation) -> PortResult<Written> { Ok(Written::Stale) }
+/// #   async fn add(&self, _: FamilyUid, _: u32, _: &TokenHash) -> PortResult<Written> {
+/// #       Ok(Written::Stale)
+/// #   }
+/// #   async fn revoke(&self, _: FamilyUid) -> PortResult<()> { Ok(()) }
+/// #   async fn revoke_subject(&self, _: &Subject) -> PortResult<u64> { Ok(0) }
+/// #   async fn purge(&self, _: Timestamp) -> PortResult<u64> { Ok(0) }
+/// }
+///
+/// // The app's transaction.
+/// struct Transaction {
+///     conn: Conn,
+///     policy: RefreshPolicy,
+/// }
+///
+/// impl RefreshTokenIssuerOn for Transaction {
+///     type Issuer<'a> = RefreshTokenManager<Store<'a>>;
+///
+///     fn issuer_on(&self) -> RefreshTokenManager<Store<'_>> {
+///         RefreshTokenManager::new(Store { conn: &self.conn }, self.policy)
+///     }
+/// }
+/// # struct Conn;
+/// ```
+pub trait RefreshTokenIssuerOn: Send + Sync {
+    /// The issuer lent, which borrows from `self`.
+    type Issuer<'a>: RefreshTokenIssuer
+    where
+        Self: 'a;
+
+    /// Lends the issuer.
+    fn issuer_on(&self) -> Self::Issuer<'_>;
+}
+
+impl<U: RefreshTokenIssuerOn> RefreshTokenIssuer for U {
+    async fn issue<T: Display + FromStr + Sync>(
+        &self,
+        subject: &T,
+        now: Timestamp,
+    ) -> Result<IssuedRefreshToken, Failure> {
+        self.issuer_on().issue(subject, now).await
+    }
+
+    async fn revoke<T: FromStr + Send>(
+        &self,
+        token: &RefreshToken,
+    ) -> Result<Option<Revoked<T>>, Failure> {
+        self.issuer_on().revoke(token).await
+    }
+
+    async fn revoke_subject<T: Display + Sync>(&self, subject: &T) -> Result<u64, Failure> {
+        self.issuer_on().revoke_subject(subject).await
+    }
+}
+
 /// Trades a service's refresh tokens for the next ones of their sign-ins, which a
 /// [`RefreshTokenIssuer`] issued.
 ///
@@ -175,45 +256,61 @@ pub trait RefreshTokenRotator: Send + Sync {
 /// A [`RefreshTokenIssuer`] and [`RefreshTokenRotator`] that keeps its sign-ins in
 /// `S`.
 ///
-/// It holds only the store, the TTLs and the grace, so a service makes one for each
+/// It holds only the store and a [`RefreshPolicy`], so a service makes one for each
 /// store it issues with, such as one on each transaction.
 pub struct RefreshTokenManager<S> {
     store: S,
+    policy: RefreshPolicy,
+}
+
+impl<S: RefreshTokenStore> RefreshTokenManager<S> {
+    /// A manager keeping its sign-ins in `store`, which last and are taken again as
+    /// `policy` says.
+    pub fn new(store: S, policy: RefreshPolicy) -> Self {
+        Self { store, policy }
+    }
+}
+
+/// How long a [`RefreshTokenManager`]'s sign-ins last, and how long after a token
+/// was traded it is taken again.
+///
+/// A service keeps one for each kind of subject, and gives it to every manager of
+/// that kind, such as the one on its pool and those on its transactions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefreshPolicy {
     idle: Duration,
     max: Option<Duration>,
     grace: Duration,
 }
 
-impl<S: RefreshTokenStore> RefreshTokenManager<S> {
-    /// A manager keeping its sign-ins in `store`, which expire after `idle` without a
-    /// refresh, and last while they are refreshed, with the [`RefreshGrace::DEFAULT`]
-    /// grace.
-    pub fn new(store: S, idle: RefreshIdleTtl) -> Self {
+impl RefreshPolicy {
+    /// Sign-ins that expire after `idle` without a refresh, and last while they are
+    /// refreshed, with the [`RefreshGrace::DEFAULT`] grace.
+    pub const fn new(idle: RefreshIdleTtl) -> Self {
         Self {
-            store,
             idle: idle.get(),
             max: None,
             grace: RefreshGrace::DEFAULT.get(),
         }
     }
 
-    /// The manager with its sign-ins expiring `max` after they began, however often
-    /// they are refreshed.
-    pub fn with_max(self, max: RefreshMaxTtl) -> Self {
+    /// The policy with its sign-ins expiring `max` after they began, however often they
+    /// are refreshed.
+    pub const fn with_max(self, max: RefreshMaxTtl) -> Self {
         Self {
             max: Some(max.get()),
             ..self
         }
     }
 
-    /// The manager taking a token traded in again for `grace` after it was traded,
+    /// The policy taking a token traded in again for `grace` after it was traded,
     /// instead of [`RefreshGrace::DEFAULT`].
     ///
     /// With [`RefreshGrace::ZERO`], a token is never taken again. Of refreshes of one
     /// token at once, at most one gets the next token, and the others fail as a
     /// conflict or, when one finds the token already traded, revoke the sign-in. A
     /// client must then send one refresh at a time.
-    pub fn with_grace(self, grace: RefreshGrace) -> Self {
+    pub const fn with_grace(self, grace: RefreshGrace) -> Self {
         Self {
             grace: grace.get(),
             ..self
@@ -238,8 +335,8 @@ impl<S: RefreshTokenStore> RefreshTokenIssuer for RefreshTokenManager<S> {
             uid: FamilyUid::generate(),
             subject,
             created_at: now,
-            idle_expires_at: now + self.idle,
-            expires_at: self.max.map(|max| now + max),
+            idle_expires_at: now + self.policy.idle,
+            expires_at: self.policy.max.map(|max| now + max),
         };
         self.store.create(&family, &TokenHash::of(&token)).await?;
         Ok(IssuedRefreshToken {
@@ -283,7 +380,7 @@ impl<S: RefreshTokenStore> RefreshTokenRotator for RefreshTokenManager<S> {
         let mut lost = false;
         for _ in 0..ATTEMPTS {
             let found = self.store.find(&hash).await?.ok_or(RefreshError::Invalid)?;
-            let (subject, next) = match judge(&found, now, self.grace) {
+            let (subject, next) = match judge(&found, now, self.policy.grace) {
                 Judged::Invalid => return Err(RefreshError::Invalid),
                 Judged::Reused if lost => break,
                 Judged::Reused => return Err(self.revoke_reused(&found.family).await?),
@@ -323,7 +420,7 @@ impl<S: RefreshTokenStore> RefreshTokenManager<S> {
         now: Timestamp,
     ) -> Result<Option<(RefreshToken, Timestamp)>, Failure> {
         let next = RefreshToken::generate();
-        let idle_expires_at = now + self.idle;
+        let idle_expires_at = now + self.policy.idle;
         let rotation = Rotation {
             family: found.family.uid,
             from: found.generation,
@@ -370,8 +467,7 @@ impl<S: RefreshTokenStore> RefreshTokenManager<S> {
 impl<S> fmt::Debug for RefreshTokenManager<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RefreshTokenManager")
-            .field("idle", &self.idle)
-            .field("max", &self.max)
+            .field("policy", &self.policy)
             .finish_non_exhaustive()
     }
 }
@@ -517,7 +613,7 @@ uima_core::duration!(
 impl RefreshGrace {
     /// No grace, so a token traded in is never taken again.
     pub const ZERO: Self = Self::MIN;
-    /// The grace of a manager not given one, 10 seconds.
+    /// The grace of a policy not given one, 10 seconds.
     pub const DEFAULT: Self = Self::from_secs(10);
 }
 

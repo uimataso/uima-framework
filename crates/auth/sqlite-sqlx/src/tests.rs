@@ -2,9 +2,10 @@ use std::time::Duration;
 
 use tokio::task::JoinHandle;
 use uima_auth::refresh::{
-    RefreshError, RefreshIdleTtl, RefreshMaxTtl, RefreshToken, RefreshTokenIssuer as _,
-    RefreshTokenManager, RefreshTokenRotator as _, contract,
+    RefreshError, RefreshIdleTtl, RefreshMaxTtl, RefreshPolicy, RefreshToken,
+    RefreshTokenIssuer as _, RefreshTokenManager, RefreshTokenRotator as _, contract,
 };
+use uima_client_sqlite_sqlx::InTransaction;
 use uima_client_sqlite_sqlx::testing::TestSqlite;
 use uima_core::{HasTransaction as _, Transaction as _};
 use uima_migrations_lock::check_migrations_lock;
@@ -49,7 +50,7 @@ async fn it_passes_the_contract_on_a_transaction() {
         let (sqlite, store) = isolated(&sqlite).await;
         // Never committed; each case sees its own writes on it.
         let tx: &'static Sqlite<InTransaction> = Box::leak(Box::new(sqlite.begin().await.unwrap()));
-        store.on(tx)
+        store.tokens.on(tx)
     })
     .await;
 }
@@ -60,7 +61,7 @@ const USER: &str = "user-7";
 
 /// An issuer on `store`.
 fn issuer<S: RefreshTokenStore>(store: S) -> RefreshTokenManager<S> {
-    RefreshTokenManager::new(store, IDLE).with_max(MAX)
+    RefreshTokenManager::new(store, RefreshPolicy::new(IDLE).with_max(MAX))
 }
 
 async fn a_sign_in_issued_on_a_transaction_is_kept_once_it_commits(sqlite: &TestSqlite) {
@@ -69,11 +70,11 @@ async fn a_sign_in_issued_on_a_transaction_is_kept_once_it_commits(sqlite: &Test
 
     for commits in [false, true] {
         let tx = sqlite.begin().await.unwrap();
-        let issued = issuer(store.on(&tx))
+        let issued = issuer(store.tokens.on(&tx))
             .issue(&USER.to_owned(), now)
             .await
             .unwrap();
-        check!(let Ok(Some(_)) = store.on(&tx).find(&TokenHash::of(&issued.token)).await);
+        check!(let Ok(Some(_)) = store.tokens.on(&tx).find(&TokenHash::of(&issued.token)).await);
         // A read on the pool goes on beside the transaction, and doesn't see its writes.
         check!(store.find(&TokenHash::of(&issued.token)).await.unwrap() == None);
         if commits {
@@ -97,7 +98,13 @@ async fn revoke_subject_on_a_transaction_signs_out_once_it_commits(sqlite: &Test
 
     for commits in [false, true] {
         let tx = sqlite.begin().await.unwrap();
-        check!(issuer(store.on(&tx)).revoke_subject(&USER).await.unwrap() == 1);
+        check!(
+            issuer(store.tokens.on(&tx))
+                .revoke_subject(&USER)
+                .await
+                .unwrap()
+                == 1
+        );
         check!(let Ok(Some(_)) = store.find(&TokenHash::of(&issued.token)).await);
         if commits {
             tx.commit().await.unwrap();
@@ -121,7 +128,7 @@ async fn refreshes_of_one_token_on_two_transactions_at_once_each_get_a_token(sql
         .await
         .unwrap();
     let first = sqlite.begin().await.unwrap();
-    let rotated = issuer(store.on(&first))
+    let rotated = issuer(store.tokens.on(&first))
         .refresh::<String>(&issued.token, now + Duration::from_secs(1))
         .await
         .unwrap();
@@ -131,7 +138,7 @@ async fn refreshes_of_one_token_on_two_transactions_at_once_each_get_a_token(sql
         let token = RefreshToken::new(issued.token.expose()).unwrap();
         async move {
             let tx = sqlite.begin().await.unwrap();
-            let refreshed = issuer(store.on(&tx))
+            let refreshed = issuer(store.tokens.on(&tx))
                 .refresh::<String>(&token, now + Duration::from_secs(2))
                 .await;
             tx.commit().await.unwrap();
@@ -163,7 +170,7 @@ async fn a_reuse_found_on_a_transaction_rolls_back_with_it(sqlite: &TestSqlite) 
         .unwrap();
 
     let tx = sqlite.begin().await.unwrap();
-    let reused = issuer(store.on(&tx))
+    let reused = issuer(store.tokens.on(&tx))
         .refresh::<String>(&stolen.token, now + Duration::from_secs(60))
         .await;
     assert!(let Err(RefreshError::Reused) = reused);
@@ -186,7 +193,10 @@ async fn a_refresh_waits_for_a_transaction_that_revoked_its_sign_in(sqlite: &Tes
         .await
         .unwrap();
     let tx = sqlite.begin().await.unwrap();
-    issuer(store.on(&tx)).revoke_subject(&USER).await.unwrap();
+    issuer(store.tokens.on(&tx))
+        .revoke_subject(&USER)
+        .await
+        .unwrap();
 
     let refresh = tokio::spawn({
         let store = store.clone();
@@ -214,7 +224,7 @@ async fn isolated(sqlite: &TestSqlite) -> (Sqlite, SqliteRefreshTokenStore) {
     // Beside another migrator's, as two crates share a prefix.
     sqlite.migrate_in(&prefix, &app()).await.unwrap();
     sqlite.migrate_in(&prefix, migrator()).await.unwrap();
-    let store = SqliteRefreshTokenStore::new(sqlite.clone(), &prefix);
+    let store = SqliteRefreshTokens::new(&prefix).store(sqlite.clone());
     (sqlite, store)
 }
 
@@ -223,7 +233,7 @@ async fn an_add_waits_for_a_rotation_of_its_family_and_is_stale(sqlite: &TestSql
     let (uid, now) = created(&store).await;
     // A rotation that moved the family and hasn't committed yet.
     let rotating = sqlite.begin().await.unwrap();
-    let rotated = store.on(&rotating).rotate(&rotation(uid, now)).await;
+    let rotated = store.tokens.on(&rotating).rotate(&rotation(uid, now)).await;
     check!(rotated.unwrap() == Written::Done);
     let again = token(FamilyUid::from(Uuid::from_u128(3)));
 
@@ -248,7 +258,7 @@ async fn a_purge_waits_for_a_rotation_of_an_ended_family_and_keeps_it(sqlite: &T
         ..rotation(uid, now)
     };
     let rotating = sqlite.begin().await.unwrap();
-    let rotated = store.on(&rotating).rotate(&rotation).await;
+    let rotated = store.tokens.on(&rotating).rotate(&rotation).await;
     check!(rotated.unwrap() == Written::Done);
 
     let purge = tokio::spawn({
@@ -306,13 +316,14 @@ async fn create_on_a_transaction_with_a_token_kept_already_keeps_the_transaction
     let (sqlite, store) = isolated(sqlite).await;
     let (uid, now) = created(&store).await;
     let tx = sqlite.begin().await.unwrap();
-    let issued = issuer(store.on(&tx))
+    let issued = issuer(store.tokens.on(&tx))
         .issue(&"user-9".to_owned(), now)
         .await
         .unwrap();
 
     check!(
         store
+            .tokens
             .on(&tx)
             .create(&another(now), &token(uid))
             .await
@@ -388,7 +399,7 @@ async fn purge_finds_the_sign_ins_that_ended_by_the_index(sqlite: &TestSqlite) {
     let (sqlite, store) = isolated(sqlite).await;
     let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "EXPLAIN QUERY PLAN {}",
-        query::purge_statement(&store.tables)
+        query::purge_statement(&store.tokens.tables)
     )))
     .bind(0_i64)
     .bind(1_i64)
@@ -410,7 +421,7 @@ async fn stores_with_two_prefixes_keep_their_sign_ins_apart(sqlite: &TestSqlite)
     for prefix in ["users", "admins"] {
         let prefix = TablePrefix::new(prefix).unwrap();
         sqlite.migrate_in(&prefix, migrator()).await.unwrap();
-        stores.push(SqliteRefreshTokenStore::new(sqlite.clone(), &prefix));
+        stores.push(SqliteRefreshTokens::new(&prefix).store(sqlite.clone()));
     }
     assert!(let [users, admins] = &stores[..]);
     let subject = Subject::new("user-7").unwrap();
