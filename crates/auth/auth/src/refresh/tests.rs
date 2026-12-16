@@ -1074,6 +1074,7 @@ async fn the_contract_fails_a_broken_store() {
 #[tokio::test]
 async fn the_memory_store_passes_the_contract() {
     contract::run_all(async || MemoryRefreshTokenStore::default()).await;
+    contract::concurrency::run_all(async || MemoryRefreshTokenStore::default()).await;
 }
 
 #[test]

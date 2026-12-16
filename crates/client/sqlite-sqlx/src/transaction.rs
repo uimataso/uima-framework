@@ -1,63 +1,39 @@
-//! [`SqliteTransaction`], a SQLite transaction as a [`Transaction`].
+//! [`HasTransaction`] for [`Sqlite`], and [`Transaction`] for
+//! `Sqlite<InTransaction>`.
 
-use sqlx::SqliteConnection;
-use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard};
+use tokio::sync::Mutex;
 use uima_core::{Failure, HasTransaction, Transaction};
 
-use crate::SqliteClient;
 use crate::error::failure;
+use crate::source::BEGIN;
+use crate::{InTransaction, Sqlite};
 
-/// A transaction on one pool connection, which rolls back when dropped without
-/// `commit`.
-///
-/// It begins with `BEGIN IMMEDIATE`, taking the database's write lock until it
-/// ends, so transactions take turns, and a write through the client itself waits
-/// for the one open, up to `busy_timeout`. Keep them short.
-///
-/// An app implements its repos on it as on its context, reaching the connection
-/// through
-/// [`conn`](Self::conn).
-#[derive(Debug)]
-pub struct SqliteTransaction {
-    tx: Mutex<sqlx::Transaction<'static, sqlx::Sqlite>>,
-}
+impl HasTransaction for Sqlite {
+    type Tx = Sqlite<InTransaction>;
 
-impl SqliteTransaction {
-    /// The transaction's connection, held until the guard drops. Another `conn` on the
-    /// same transaction waits for that, so drop the guard before calling another of its
-    /// methods.
-    ///
-    /// Never fails; it returns a `Result` like [`SqliteClient::conn`], so a repo's code
-    /// is the same on both.
-    pub async fn conn(&self) -> Result<MappedMutexGuard<'_, SqliteConnection>, Failure> {
-        Ok(MutexGuard::map(self.tx.lock().await, |tx| &mut **tx))
+    /// Begins with `BEGIN IMMEDIATE`, waiting up to `busy_timeout` for another
+    /// transaction to end, failing as a [`Timeout`](uima_core::FailureKind::Timeout)
+    /// after.
+    async fn begin(&self) -> Result<Sqlite<InTransaction>, Failure> {
+        let tx = self.pool().begin_with(BEGIN).await.map_err(failure)?;
+        Ok(Sqlite {
+            source: InTransaction { tx: Mutex::new(tx) },
+        })
     }
 }
 
-impl HasTransaction for SqliteClient {
-    type Tx = SqliteTransaction;
-
-    /// Waits up to `busy_timeout` for another transaction to end, failing as a
-    /// [`Timeout`](uima_core::FailureKind::Timeout) after.
-    async fn begin(&self) -> Result<SqliteTransaction, Failure> {
-        // A deferred transaction that has read fails at once on its first write when another
-        // connection wrote since, where an immediate one waits its turn before reading.
-        let tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(failure)?;
-        Ok(SqliteTransaction { tx: Mutex::new(tx) })
-    }
-}
-
-impl Transaction for SqliteTransaction {
+impl Transaction for Sqlite<InTransaction> {
     async fn commit(self) -> Result<(), Failure> {
-        self.tx.into_inner().commit().await.map_err(failure)
+        self.source.tx.into_inner().commit().await.map_err(failure)
     }
 
     async fn rollback(self) -> Result<(), Failure> {
-        self.tx.into_inner().rollback().await.map_err(failure)
+        self.source
+            .tx
+            .into_inner()
+            .rollback()
+            .await
+            .map_err(failure)
     }
 }
 
@@ -70,7 +46,7 @@ mod tests {
 
     use uima_core::transaction::contract::{self, Probe, concurrency};
     use uima_core::{FailureKind, Uuid};
-    use uima_testing::check;
+    use uima_testing::{assert, check};
 
     use super::*;
     use crate::testing::{TestSqlite, test_migrator};
@@ -79,7 +55,7 @@ mod tests {
     const WRITE: &str = "INSERT INTO probes (key) VALUES ($1)";
     const EXISTS: &str = "SELECT EXISTS (SELECT 1 FROM probes WHERE key = $1)";
 
-    impl Probe for SqliteClient {
+    impl Probe for Sqlite {
         async fn write(&self, key: Uuid) -> anyhow::Result<()> {
             sqlx::query(WRITE)
                 .bind(key.to_string())
@@ -96,7 +72,7 @@ mod tests {
         }
     }
 
-    impl Probe for SqliteTransaction {
+    impl Probe for Sqlite<InTransaction> {
         async fn write(&self, key: Uuid) -> anyhow::Result<()> {
             sqlx::query(WRITE)
                 .bind(key.to_string())
@@ -133,7 +109,7 @@ mod tests {
             ..SqliteConfig::default()
         };
         let client = sqlite.isolated_with(&config).await;
-        let other = SqliteClient::connect(client.path(), &SqliteConfig::default())
+        let other = Sqlite::connect(client.path(), &SqliteConfig::default())
             .await
             .unwrap();
 
@@ -238,5 +214,76 @@ mod tests {
             busy_timeout: BusyTimeout::new(Duration::from_millis(200)).unwrap(),
             ..SqliteConfig::default()
         }
+    }
+
+    #[tokio::test]
+    async fn a_repo_s_own_transaction_on_the_pool_takes_the_write_lock_at_once() {
+        let sqlite = TestSqlite::new(&test_migrator().await).await;
+        let client = sqlite.isolated_with(&short_busy_timeout()).await;
+
+        let mut conn = client.conn().await.unwrap();
+        let _own = conn.begin().await.unwrap();
+        let error = client.transaction("second").await.unwrap_err();
+        check!(error.kind() == FailureKind::Timeout);
+    }
+
+    #[tokio::test]
+    async fn a_repo_s_own_transaction_in_a_transaction_is_a_savepoint() {
+        let sqlite = TestSqlite::new(&test_migrator().await).await;
+        let client = sqlite.isolated().await;
+        let (before, dropped, after) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+
+        let tx = client.begin().await.unwrap();
+        tx.write(before).await.unwrap();
+        {
+            let mut conn = tx.conn().await.unwrap();
+            let mut own = conn.begin().await.unwrap();
+            sqlx::query(WRITE)
+                .bind(dropped.to_string())
+                .execute(&mut *own)
+                .await
+                .unwrap();
+        }
+        tx.write(after).await.unwrap();
+        tx.commit().await.unwrap();
+
+        check!(client.exists(before).await.unwrap());
+        check!(!client.exists(dropped).await.unwrap());
+        check!(client.exists(after).await.unwrap());
+
+        // Released, its writes still go with the outer transaction.
+        let released = Uuid::now_v7();
+        let tx = client.begin().await.unwrap();
+        {
+            let mut conn = tx.conn().await.unwrap();
+            let mut own = conn.begin().await.unwrap();
+            sqlx::query(WRITE)
+                .bind(released.to_string())
+                .execute(&mut *own)
+                .await
+                .unwrap();
+            own.commit().await.unwrap();
+        }
+        tx.rollback().await.unwrap();
+        check!(!client.exists(released).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn taking_the_transaction_s_connection_twice_fails_rather_than_waits() {
+        let sqlite = TestSqlite::new(&test_migrator().await).await;
+        let tx = sqlite.isolated().await.begin().await.unwrap();
+
+        let held = tx.conn().await.unwrap();
+        let error = tx.write(Uuid::now_v7()).await.unwrap_err();
+        check!(
+            error
+                .to_string()
+                .contains("the transaction's connection is in use")
+        );
+        assert!(let Err(error) = tx.conn().await);
+        check!(error.kind() == FailureKind::Other);
+
+        drop(held);
+        tx.write(Uuid::now_v7()).await.unwrap();
     }
 }

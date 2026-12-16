@@ -5,13 +5,13 @@
 //! An app adds tasks in its transaction by implementing [`TaskQueue`] on it:
 //!
 //! ```no_run
-//! use uima_client_sqlite_sqlx::{SqliteClient, SqliteTransaction, TablePrefix};
+//! use uima_client_sqlite_sqlx::{InTransaction, Sqlite, TablePrefix};
 //! use uima_core::PortResult;
 //! use uima_queue::{Task, TaskQueue};
 //! use uima_queue_sqlite_sqlx::{SqliteTaskStore, migrator};
 //!
 //! struct Transaction {
-//!     sqlite: SqliteTransaction,
+//!     sqlite: Sqlite<InTransaction>,
 //!     tasks: SqliteTaskStore,
 //! }
 //!
@@ -22,7 +22,7 @@
 //!     }
 //! }
 //!
-//! async fn tasks(sqlite: SqliteClient) -> anyhow::Result<SqliteTaskStore> {
+//! async fn tasks(sqlite: Sqlite) -> anyhow::Result<SqliteTaskStore> {
 //!     let prefix = TablePrefix::new("queue")?;
 //!     sqlite.migrate_in(&prefix, migrator()).await?;
 //!     Ok(SqliteTaskStore::new(sqlite, &prefix))
@@ -51,7 +51,7 @@ use std::time::Duration;
 use anyhow::Context as _;
 use sqlx::SqliteExecutor;
 use sqlx::migrate::Migrator;
-use uima_client_sqlite_sqlx::{SqliteClient, SqliteContext as _, TablePrefix};
+use uima_client_sqlite_sqlx::{Sqlite, SqliteContext as _, TablePrefix};
 use uima_core::PortResult;
 use uima_queue::{
     Claim, ClaimedTask, Payload, Task, TaskId, TaskKind, TaskQueue, TaskStats, TaskStore, Written,
@@ -59,7 +59,7 @@ use uima_queue::{
 };
 
 /// The migrations that make the `uima_tasks` table, to run with
-/// [`SqliteClient::migrate_in`].
+/// [`Sqlite::migrate_in`].
 ///
 /// Running instances of the release before keep working after a later release's
 /// migrations, but can't start again.
@@ -78,14 +78,14 @@ pub fn migrator() -> &'static Migrator {
 /// transaction. For one inside, use [`enqueue_on`](Self::enqueue_on).
 #[derive(Debug, Clone)]
 pub struct SqliteTaskStore {
-    sqlite: SqliteClient,
+    sqlite: Sqlite,
     /// `uima_tasks` with its prefix.
     table: Arc<str>,
 }
 
 impl SqliteTaskStore {
     /// A store on `sqlite`, with `prefix`, where [`migrator`] must have run.
-    pub fn new(sqlite: SqliteClient, prefix: &TablePrefix) -> Self {
+    pub fn new(sqlite: Sqlite, prefix: &TablePrefix) -> Self {
         Self {
             sqlite,
             table: prefix.table("uima_tasks").into(),
@@ -377,7 +377,7 @@ mod tests {
     }
 
     /// A store with the prefix `queue` in a database of its own.
-    async fn isolated(sqlite: &TestSqlite) -> (SqliteClient, SqliteTaskStore) {
+    async fn isolated(sqlite: &TestSqlite) -> (Sqlite, SqliteTaskStore) {
         let sqlite = sqlite.isolated().await;
         let prefix = TablePrefix::new("queue").unwrap();
         // Beside another migrator's, as two crates share a prefix.
@@ -565,7 +565,7 @@ mod tests {
     }
 
     /// A `photos` table whose deleted rows' keys a trigger adds as tasks.
-    async fn with_photos(sqlite: &SqliteClient) {
+    async fn with_photos(sqlite: &Sqlite) {
         sqlx::raw_sql(indoc::indoc! {"
             CREATE TABLE photos (key TEXT PRIMARY KEY) STRICT;
             INSERT INTO photos VALUES ('kept'), ('deleted');

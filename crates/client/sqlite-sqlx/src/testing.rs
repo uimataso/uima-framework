@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use sqlx::migrate::Migrator;
 use tempfile::TempDir;
 
-use crate::{SqliteClient, SqliteConfig, SqlitePath};
+use crate::{Sqlite, SqliteConfig, SqlitePath};
 
 /// The migrated database every case's database is copied from.
 const TEMPLATE: &str = "template.sqlite3";
@@ -45,7 +45,7 @@ impl TestSqlite {
             .prefix("uima-test-sqlite")
             .tempdir()
             .expect("the test's directory is made");
-        let template = SqliteClient::connect(&path(dir.path(), TEMPLATE), &SqliteConfig::default())
+        let template = Sqlite::connect(&path(dir.path(), TEMPLATE), &SqliteConfig::default())
             .await
             .expect("the template database opens");
         template
@@ -67,7 +67,7 @@ impl TestSqlite {
     /// # Panics
     ///
     /// If the database can't be copied or opened.
-    pub async fn isolated(&self) -> SqliteClient {
+    pub async fn isolated(&self) -> Sqlite {
         self.isolated_with(&SqliteConfig::default()).await
     }
 
@@ -77,7 +77,7 @@ impl TestSqlite {
     /// # Panics
     ///
     /// If the database can't be copied or opened.
-    pub async fn isolated_with(&self, config: &SqliteConfig) -> SqliteClient {
+    pub async fn isolated_with(&self, config: &SqliteConfig) -> Sqlite {
         let name = format!(
             "case_{}.sqlite3",
             self.created.fetch_add(1, Ordering::Relaxed)
@@ -86,7 +86,7 @@ impl TestSqlite {
         tokio::fs::copy(self.dir.path().join(TEMPLATE), case.as_path())
             .await
             .expect("the case's database is copied from the template");
-        SqliteClient::connect(&case, config)
+        Sqlite::connect(&case, config)
             .await
             .expect("the case's database opens")
     }
@@ -126,7 +126,7 @@ mod tests {
     use super::*;
     use crate::BusyTimeout;
 
-    async fn names(sqlite: &SqliteClient) -> Vec<String> {
+    async fn names(sqlite: &Sqlite) -> Vec<String> {
         sqlx::query_scalar("SELECT name FROM users ORDER BY id")
             .fetch_all(sqlite.pool())
             .await

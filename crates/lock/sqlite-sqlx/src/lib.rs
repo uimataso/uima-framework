@@ -3,7 +3,7 @@
 //! # Examples
 //!
 //! ```no_run
-//! # async fn run(sqlite: uima_client_sqlite_sqlx::SqliteClient) -> anyhow::Result<()> {
+//! # async fn run(sqlite: uima_client_sqlite_sqlx::Sqlite) -> anyhow::Result<()> {
 //! use uima_client_sqlite_sqlx::TablePrefix;
 //! use uima_lock_sqlite_sqlx::{SqliteLockProvider, migrator};
 //!
@@ -18,12 +18,12 @@
 use std::sync::{Arc, LazyLock};
 
 use sqlx::migrate::Migrator;
-use uima_client_sqlite_sqlx::{SqliteClient, SqliteContext as _, TablePrefix};
+use uima_client_sqlite_sqlx::{Sqlite, SqliteContext as _, TablePrefix};
 use uima_core::{PortResult, Uuid};
 use uima_lock::{Extended, Lease, LockKey, LockProvider, TryAcquire, Ttl};
 
 /// The migrations that make the `uima_locks` table, to run with
-/// [`SqliteClient::migrate_in`].
+/// [`Sqlite::migrate_in`].
 ///
 /// Running instances of the release before keep working after a later release's
 /// migrations, but can't start again.
@@ -44,14 +44,14 @@ pub fn migrator() -> &'static Migrator {
 /// is the machine's, to the millisecond.
 #[derive(Debug, Clone)]
 pub struct SqliteLockProvider {
-    sqlite: SqliteClient,
+    sqlite: Sqlite,
     /// `uima_locks` with its prefix.
     table: Arc<str>,
 }
 
 impl SqliteLockProvider {
     /// A provider on `sqlite`, with `prefix`, where [`migrator`] must have run.
-    pub fn new(sqlite: SqliteClient, prefix: &TablePrefix) -> Self {
+    pub fn new(sqlite: Sqlite, prefix: &TablePrefix) -> Self {
         Self {
             sqlite,
             table: prefix.table("uima_locks").into(),
@@ -210,7 +210,7 @@ mod tests {
         providers_with_two_prefixes_keep_their_keys_apart(&sqlite).await;
     }
 
-    async fn providers_with_two_prefixes_keep_their_keys_apart(sqlite: &SqliteClient) {
+    async fn providers_with_two_prefixes_keep_their_keys_apart(sqlite: &Sqlite) {
         let (jobs, mail) = (
             TablePrefix::new("jobs").unwrap(),
             TablePrefix::new("mail").unwrap(),

@@ -229,7 +229,7 @@ mod tests {
 
         use super::*;
         use crate::testing::{TestSqlite, test_migrator};
-        use crate::{BusyTimeout, SqliteClient, SqliteConfig};
+        use crate::{BusyTimeout, Sqlite, SqliteConfig};
 
         #[tokio::test]
         async fn errors_take_their_causes_kind_or_the_contracts_error() {
@@ -245,7 +245,7 @@ mod tests {
             NoGroup,
         }
 
-        async fn add_member(sqlite: &SqliteClient) -> PortResult<(), MemberError> {
+        async fn add_member(sqlite: &Sqlite) -> PortResult<(), MemberError> {
             sqlx::query("INSERT INTO members (group_id) VALUES (7)")
                 .execute(sqlite.pool())
                 .await

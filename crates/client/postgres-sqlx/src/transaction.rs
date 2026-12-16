@@ -1,53 +1,33 @@
-//! [`PostgresTransaction`], a Postgres transaction as a [`Transaction`].
+//! [`HasTransaction`] for [`Postgres`], and [`Transaction`] for
+//! `Postgres<InTransaction>`.
 
-use sqlx::PgConnection;
-use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard};
+use tokio::sync::Mutex;
 use uima_core::{Failure, HasTransaction, Transaction};
 
-use crate::PostgresClient;
 use crate::error::failure;
+use crate::source::BEGIN;
+use crate::{InTransaction, Postgres};
 
-/// A transaction on one pool connection, which rolls back when dropped without
-/// `commit`.
-///
-/// An app implements its repos on it as on its context, reaching the connection
-/// through
-/// [`conn`](Self::conn).
-#[derive(Debug)]
-pub struct PostgresTransaction {
-    tx: Mutex<sqlx::Transaction<'static, sqlx::Postgres>>,
-}
+impl HasTransaction for Postgres {
+    type Tx = Postgres<InTransaction>;
 
-impl PostgresTransaction {
-    /// The transaction's connection, held until the guard drops. Another `conn` on the
-    /// same transaction waits for that, so drop the guard before calling another of its
-    /// methods.
-    ///
-    /// Session state on it follows the rule on [`PostgresClient::pool`].
-    ///
-    /// Never fails; it returns a `Result` like [`PostgresClient::conn`], so a repo's
-    /// code is the same on both.
-    pub async fn conn(&self) -> Result<MappedMutexGuard<'_, PgConnection>, Failure> {
-        Ok(MutexGuard::map(self.tx.lock().await, |tx| &mut **tx))
+    /// Begins with `BEGIN ISOLATION LEVEL READ COMMITTED`, whatever the database's
+    /// default.
+    async fn begin(&self) -> Result<Postgres<InTransaction>, Failure> {
+        let tx = self.pool().begin_with(BEGIN).await.map_err(failure)?;
+        Ok(Postgres {
+            source: InTransaction { tx: Mutex::new(tx) },
+        })
     }
 }
 
-impl HasTransaction for PostgresClient {
-    type Tx = PostgresTransaction;
-
-    async fn begin(&self) -> Result<PostgresTransaction, Failure> {
-        let tx = self.pool.begin().await.map_err(failure)?;
-        Ok(PostgresTransaction { tx: Mutex::new(tx) })
-    }
-}
-
-impl Transaction for PostgresTransaction {
+impl Transaction for Postgres<InTransaction> {
     /// Fails when a statement failed earlier, since Postgres then answers `COMMIT` by
     /// rolling back without an error. A deferred constraint fails here as a
     /// [`Failure`], so a port whose contract names it checks it first with
     /// `SET CONSTRAINTS ... IMMEDIATE`.
     async fn commit(self) -> Result<(), Failure> {
-        let mut tx = self.tx.into_inner();
+        let mut tx = self.source.tx.into_inner();
         sqlx::raw_sql("SELECT 1")
             .execute(&mut *tx)
             .await
@@ -56,7 +36,12 @@ impl Transaction for PostgresTransaction {
     }
 
     async fn rollback(self) -> Result<(), Failure> {
-        self.tx.into_inner().rollback().await.map_err(failure)
+        self.source
+            .tx
+            .into_inner()
+            .rollback()
+            .await
+            .map_err(failure)
     }
 }
 
@@ -69,7 +54,7 @@ mod tests {
     use sqlx::ConnectOptions as _;
     use uima_core::transaction::contract::{self, Probe, concurrency, concurrent_writes};
     use uima_core::{FailureKind, ScopedTransaction, Uuid};
-    use uima_testing::check;
+    use uima_testing::{assert, check};
 
     use super::*;
     use crate::testing::{TestPostgres, test_migrator};
@@ -78,7 +63,7 @@ mod tests {
     const WRITE: &str = "INSERT INTO probes (key) VALUES ($1::uuid)";
     const EXISTS: &str = "SELECT EXISTS (SELECT 1 FROM probes WHERE key = $1::uuid)";
 
-    impl Probe for PostgresClient {
+    impl Probe for Postgres {
         async fn write(&self, key: Uuid) -> anyhow::Result<()> {
             sqlx::query(WRITE)
                 .bind(key.to_string())
@@ -95,7 +80,7 @@ mod tests {
         }
     }
 
-    impl Probe for PostgresTransaction {
+    impl Probe for Postgres<InTransaction> {
         async fn write(&self, key: Uuid) -> anyhow::Result<()> {
             sqlx::query(WRITE)
                 .bind(key.to_string())
@@ -214,7 +199,7 @@ mod tests {
     }
 
     /// A transaction whose connection the server has closed.
-    async fn cut_off(postgres: &PostgresClient) -> ScopedTransaction<PostgresTransaction> {
+    async fn cut_off(postgres: &Postgres) -> ScopedTransaction<Postgres<InTransaction>> {
         let tx = postgres.transaction("create group").await.unwrap();
         let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
             .fetch_one(&mut *tx.conn().await.unwrap())
@@ -242,7 +227,7 @@ mod tests {
     }
 
     /// A serializable transaction that has read the probes.
-    async fn serializable(postgres: &PostgresClient) -> ScopedTransaction<PostgresTransaction> {
+    async fn serializable(postgres: &Postgres) -> ScopedTransaction<Postgres<InTransaction>> {
         let tx = postgres.transaction("create group").await.unwrap();
         let mut conn = tx.conn().await.unwrap();
         sqlx::query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
@@ -269,5 +254,97 @@ mod tests {
         let error = second.commit().await.unwrap_err();
         check!(error.to_string() == "failed to commit create group");
         check!(error.kind() == FailureKind::Conflict);
+    }
+
+    /// The connection's `transaction_isolation`.
+    async fn isolation(conn: &mut sqlx::PgConnection) -> String {
+        sqlx::query_scalar("SHOW transaction_isolation")
+            .fetch_one(conn)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn transactions_are_read_committed_whatever_the_default() {
+        let server = TestPostgres::start(&test_migrator().await).await;
+        // One connection, so the session's default holds for every begin.
+        let config = PostgresConfig {
+            max_connections: MaxConnections::new(1).unwrap(),
+            ..PostgresConfig::default()
+        };
+        let postgres = server.isolated_with(&config).await;
+        sqlx::query("SET default_transaction_isolation = 'serializable'")
+            .execute(postgres.pool())
+            .await
+            .unwrap();
+        check!(isolation(&mut postgres.conn().await.unwrap()).await == "serializable");
+
+        let tx = postgres.begin().await.unwrap();
+        check!(isolation(&mut tx.conn().await.unwrap()).await == "read committed");
+        tx.rollback().await.unwrap();
+
+        let mut conn = postgres.conn().await.unwrap();
+        let mut own = conn.begin().await.unwrap();
+        check!(isolation(&mut own).await == "read committed");
+    }
+
+    #[tokio::test]
+    async fn a_repo_s_own_transaction_in_a_transaction_is_a_savepoint() {
+        let server = TestPostgres::start(&test_migrator().await).await;
+        let postgres = server.isolated().await;
+        let (before, dropped, after) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+
+        let tx = postgres.begin().await.unwrap();
+        tx.write(before).await.unwrap();
+        {
+            let mut conn = tx.conn().await.unwrap();
+            let mut own = conn.begin().await.unwrap();
+            sqlx::query(WRITE)
+                .bind(dropped.to_string())
+                .execute(&mut *own)
+                .await
+                .unwrap();
+        }
+        tx.write(after).await.unwrap();
+        tx.commit().await.unwrap();
+
+        check!(postgres.exists(before).await.unwrap());
+        check!(!postgres.exists(dropped).await.unwrap());
+        check!(postgres.exists(after).await.unwrap());
+
+        // Released, its writes still go with the outer transaction.
+        let released = Uuid::now_v7();
+        let tx = postgres.begin().await.unwrap();
+        {
+            let mut conn = tx.conn().await.unwrap();
+            let mut own = conn.begin().await.unwrap();
+            sqlx::query(WRITE)
+                .bind(released.to_string())
+                .execute(&mut *own)
+                .await
+                .unwrap();
+            own.commit().await.unwrap();
+        }
+        tx.rollback().await.unwrap();
+        check!(!postgres.exists(released).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn taking_the_transaction_s_connection_twice_fails_rather_than_waits() {
+        let server = TestPostgres::start(&test_migrator().await).await;
+        let tx = server.isolated().await.begin().await.unwrap();
+
+        let held = tx.conn().await.unwrap();
+        let error = tx.write(Uuid::now_v7()).await.unwrap_err();
+        check!(
+            error
+                .to_string()
+                .contains("the transaction's connection is in use")
+        );
+        assert!(let Err(error) = tx.conn().await);
+        check!(error.kind() == FailureKind::Other);
+
+        drop(held);
+        tx.write(Uuid::now_v7()).await.unwrap();
     }
 }

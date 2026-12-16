@@ -99,14 +99,14 @@ Light crates keep an app that needs no database or OpenAPI from building them.
 
 A crate that keeps tables in Postgres puts them in a schema the app gives it, so two stores of one
 crate, such as refresh tokens for users and for admins, each have tables of their own. Its store
-takes a `Schema`, and the app runs its migrator there with `PostgresClient::migrate_in`.
+takes a `Schema`, and the app runs its migrator there with `Postgres::migrate_in`.
 
 The migrator records what it ran in `_uima_<port>_migrations`, such as `_uima_lock_migrations`, so
 two crates can share a schema. Migrations use only Postgres' built-in types, and are locked as
 [a service's are](project-setup.md#tests).
 
 In SQLite, which has no schemas, a store takes a `TablePrefix` instead, and the app runs its
-migrator with `SqliteClient::migrate_in`. Its migrations write `{prefix}` in front of every table
+migrator with `Sqlite::migrate_in`. Its migrations write `{prefix}` in front of every table
 and index name, which the client replaces, so the tables all stay in one file, where the app's
 transaction can write them together with its own.
 

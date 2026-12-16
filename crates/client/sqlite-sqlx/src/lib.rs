@@ -6,7 +6,7 @@
 //! # async fn run() -> anyhow::Result<()> {
 //! use sqlx::migrate::Migrator;
 //! use uima_config::Env;
-//! use uima_client_sqlite_sqlx::{SqliteClient, SqliteConfig, SqlitePath};
+//! use uima_client_sqlite_sqlx::{Sqlite, SqliteConfig, SqlitePath};
 //!
 //! # static MIGRATOR: Migrator = Migrator::DEFAULT;
 //! // static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
@@ -16,10 +16,40 @@
 //! let path = SqlitePath::from_env(&env, "SQLITE")?;
 //! let config = SqliteConfig::default().with_env(&env, "SQLITE")?;
 //!
-//! let sqlite = SqliteClient::connect(&path, &config).await?;
+//! let sqlite = Sqlite::connect(&path, &config).await?;
 //! sqlite.migrate(&MIGRATOR).await?;
 //! # Ok(())
 //! # }
+//! ```
+//!
+//! A repo, written once for the pool and a transaction:
+//!
+//! ```
+//! use uima_client_sqlite_sqlx::{Source, Sqlite, SqliteContext as _};
+//! use uima_core::Failure;
+//!
+//! trait PullRepo {
+//!     async fn save(&self, id: i64) -> Result<(), Failure>;
+//! }
+//!
+//! impl<S: Source> PullRepo for Sqlite<S> {
+//!     async fn save(&self, id: i64) -> Result<(), Failure> {
+//!         let mut conn = self.conn().await?;
+//!         // BEGIN IMMEDIATE on the pool, SAVEPOINT in a transaction
+//!         let mut tx = conn.begin().await?;
+//!         sqlx::query("INSERT INTO pulls (id) VALUES ($1)")
+//!             .bind(id)
+//!             .execute(&mut *tx)
+//!             .await
+//!             .sqlite_context("failed to save the pull")?;
+//!         sqlx::query("INSERT INTO pull_items (pull_id) VALUES ($1)")
+//!             .bind(id)
+//!             .execute(&mut *tx)
+//!             .await
+//!             .sqlite_context("failed to save the pull's items")?;
+//!         tx.commit().await.sqlite_context("failed to commit the pull")
+//!     }
+//! }
 //! ```
 //!
 //! # The database file
@@ -34,18 +64,15 @@
 //! - `testing`: adds the `testing` module, with `TestSqlite` for a database per
 //!   test case.
 
-use std::fmt;
-
 use anyhow::Context as _;
 use sqlx::migrate::{Migration, Migrator};
-use sqlx::pool::PoolConnection;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::{AssertSqlSafe, SqlSafeStr as _, SqlitePool};
 use tracing::info;
-use uima_core::Failure;
 
 mod config;
 mod error;
+mod source;
 mod sqlite_path;
 mod table_prefix;
 #[cfg(feature = "testing")]
@@ -57,22 +84,41 @@ mod transaction;
 use config::whole_millis;
 pub use config::{AcquireTimeout, BusyTimeout, MaxConnections, SqliteConfig};
 pub use error::SqliteContext;
+pub use source::{Conn, InTransaction, Pool, Source};
 pub use sqlite_path::{SqlitePath, SqlitePathErrorKind};
 pub use table_prefix::{TablePrefix, TablePrefixErrorKind};
-pub use transaction::SqliteTransaction;
 
-/// The placeholder a migration run by [`SqliteClient::migrate_in`] writes where the
+/// The placeholder a migration run by [`Sqlite::migrate_in`] writes where the
 /// prefix goes.
 pub const PREFIX_PLACEHOLDER: &str = "{prefix}";
 
-/// A pool of connections to one database file.
-#[derive(Clone)]
-pub struct SqliteClient {
-    pool: SqlitePool,
-    path: SqlitePath,
+/// One database file, reached through its pool or through an open transaction.
+///
+/// `Sqlite` is `Sqlite<Pool>`, and [`begin`](uima_core::HasTransaction::begin)
+/// gives a `Sqlite<InTransaction>`.
+#[derive(Debug, Clone)]
+pub struct Sqlite<S = Pool> {
+    pub(crate) source: S,
 }
 
-impl SqliteClient {
+impl<S: Source> Sqlite<S> {
+    /// A connection from the source, given back when dropped.
+    ///
+    /// In a transaction it fails as [`Other`](uima_core::FailureKind::Other), rather
+    /// than waiting, while a connection taken before is still held, as one taken while
+    /// calling another port of the same transaction would wait for itself.
+    ///
+    /// A repo changes no setting on it with `PRAGMA`, which stays on a pooled
+    /// connection for whoever takes it next, even when set in a transaction that rolls
+    /// back.
+    pub async fn conn(&self) -> Result<Conn<'_, S>, uima_core::Failure> {
+        Ok(Conn {
+            inner: self.source.conn().await?,
+        })
+    }
+}
+
+impl Sqlite {
     /// Opens the database file at `path`, creating it when it isn't there, giving up
     /// after `acquire_timeout`.
     ///
@@ -118,19 +164,21 @@ impl SqliteClient {
         info!(%path, "opened sqlite");
 
         Ok(Self {
-            pool,
-            path: path.clone(),
+            source: Pool {
+                pool,
+                path: path.clone(),
+            },
         })
     }
 
     /// Runs `migrator`, the app's own migrations.
     pub async fn migrate(&self, migrator: &Migrator) -> anyhow::Result<()> {
         migrator
-            .run(&self.pool)
+            .run(self.pool())
             .await
             .context("failed to migrate sqlite")?;
 
-        info!(path = %self.path, "migrated sqlite");
+        info!(path = %self.path(), "migrated sqlite");
 
         Ok(())
     }
@@ -149,40 +197,23 @@ impl SqliteClient {
         let prefixed = prefixed(prefix, migrator)
             .with_context(|| format!("failed to migrate sqlite with prefix {prefix}"))?;
         prefixed
-            .run(&self.pool)
+            .run(self.pool())
             .await
             .with_context(|| format!("failed to migrate sqlite with prefix {prefix}"))?;
 
-        info!(path = %self.path, %prefix, "migrated sqlite");
+        info!(path = %self.path(), %prefix, "migrated sqlite");
 
         Ok(())
     }
 
     /// The pool, whose connections each wait up to `busy_timeout` for another's write.
     pub fn pool(&self) -> &SqlitePool {
-        &self.pool
-    }
-
-    /// A connection from the pool, back in it when dropped, so a repo runs a statement
-    /// the same way here and on a [`SqliteTransaction`].
-    pub async fn conn(&self) -> Result<PoolConnection<sqlx::Sqlite>, Failure> {
-        self.pool
-            .acquire()
-            .await
-            .sqlite_context("failed to take a pooled connection")
+        &self.source.pool
     }
 
     /// The database file's path.
     pub fn path(&self) -> &SqlitePath {
-        &self.path
-    }
-}
-
-impl fmt::Debug for SqliteClient {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SqliteClient")
-            .field("path", &self.path.as_str())
-            .finish_non_exhaustive()
+        &self.source.path
     }
 }
 

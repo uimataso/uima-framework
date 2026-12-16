@@ -21,6 +21,7 @@ async fn migrations_are_locked() {
 async fn it_passes_the_contract() {
     let sqlite = TestSqlite::new(&Migrator::DEFAULT).await;
     contract::run_all(async || isolated(&sqlite).await.1).await;
+    contract::concurrency::run_all(async || isolated(&sqlite).await.1).await;
 
     // The store's own cases, on the directory the contract ran in.
 
@@ -43,10 +44,11 @@ async fn it_passes_the_contract() {
 #[tokio::test]
 async fn it_passes_the_contract_on_a_transaction() {
     let sqlite = TestSqlite::new(&Migrator::DEFAULT).await;
+    // Not `concurrency`, as its one connection takes one call at a time.
     contract::run_all(async || {
         let (sqlite, store) = isolated(&sqlite).await;
         // Never committed; each case sees its own writes on it.
-        let tx: &'static SqliteTransaction = Box::leak(Box::new(sqlite.begin().await.unwrap()));
+        let tx: &'static Sqlite<InTransaction> = Box::leak(Box::new(sqlite.begin().await.unwrap()));
         store.on(tx)
     })
     .await;
@@ -206,7 +208,7 @@ fn app() -> Migrator {
 }
 
 /// A store with the prefix `auth` in a database of its own.
-async fn isolated(sqlite: &TestSqlite) -> (SqliteClient, SqliteRefreshTokenStore) {
+async fn isolated(sqlite: &TestSqlite) -> (Sqlite, SqliteRefreshTokenStore) {
     let sqlite = sqlite.isolated().await;
     let prefix = TablePrefix::new("auth").unwrap();
     // Beside another migrator's, as two crates share a prefix.
@@ -485,7 +487,7 @@ fn rotation(uid: FamilyUid, now: Timestamp) -> Rotation {
 }
 
 /// How many sign-ins the store with the prefix `auth` in `sqlite` keeps.
-async fn kept(sqlite: &SqliteClient) -> i64 {
+async fn kept(sqlite: &Sqlite) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM auth_uima_refresh_families")
         .fetch_one(sqlite.pool())
         .await
@@ -494,7 +496,7 @@ async fn kept(sqlite: &SqliteClient) -> i64 {
 
 /// How many sign-ins of `subject` the store with the prefix `auth` in `sqlite`
 /// keeps.
-async fn subjects_left(sqlite: &SqliteClient, subject: &str) -> i64 {
+async fn subjects_left(sqlite: &Sqlite, subject: &str) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM auth_uima_refresh_families WHERE subject = ?1")
         .bind(subject.to_owned())
         .fetch_one(sqlite.pool())

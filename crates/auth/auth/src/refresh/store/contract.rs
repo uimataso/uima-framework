@@ -7,10 +7,6 @@ use uima_testing::{Cases, check};
 use super::*;
 use crate::refresh::RefreshToken;
 
-/// How many times a case of writes at once runs, each a new chance for them to
-/// interleave.
-const AT_ONCE: usize = 20;
-
 /// Runs every case, each on its own store from `isolated`.
 pub async fn run_all<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) {
     let mut cases = Cases::new(&isolated);
@@ -24,7 +20,6 @@ pub async fn run_all<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) {
     cases.run(rotate_keeps_each_token_at_its_generation).await;
     cases.run(rotate_from_another_generation_is_stale).await;
     cases.run(rotate_of_a_revoked_or_gone_family_is_stale).await;
-    cases.run(rotates_at_once_move_the_family_once).await;
     cases.run(add_puts_a_token_beside_the_newest).await;
     cases.run(add_at_another_generation_is_stale).await;
     cases.run(add_to_a_revoked_or_gone_family_is_stale).await;
@@ -35,11 +30,6 @@ pub async fn run_all<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) {
         .await;
     cases.run(families_are_kept_apart).await;
     cases.run(subjects_are_kept_as_given).await;
-    cases.run(rotate_and_revoke_at_once_leave_no_token).await;
-    cases
-        .run(rotate_and_revoke_subject_at_once_leave_no_token)
-        .await;
-    cases.run(rotate_and_purge_at_once_leave_no_token).await;
 }
 
 async fn create_keeps_a_family_at_generation_0(
@@ -222,36 +212,6 @@ async fn rotate_of_a_revoked_or_gone_family_is_stale(
     check!(store.find(&revoked.token).await? == None);
     check!(store.find(&gone.token).await? == None);
     check!(store.find(&first).await? == None);
-    Ok(())
-}
-
-async fn rotates_at_once_move_the_family_once(
-    store: &impl RefreshTokenStore,
-) -> anyhow::Result<()> {
-    let (family, first) = created(store, "user-7").await?;
-    let [a, b, c, d] = [(); 4].map(|()| rotation(&family, 0));
-    let written = tokio::join!(
-        store.rotate(&a),
-        store.rotate(&b),
-        store.rotate(&c),
-        store.rotate(&d)
-    );
-    let written = [written.0?, written.1?, written.2?, written.3?];
-
-    check!(
-        written
-            .iter()
-            .filter(|&&written| written == Written::Done)
-            .count()
-            == 1
-    );
-    check!(
-        store
-            .find(&first)
-            .await?
-            .map(|found| found.family.generation)
-            == Some(1)
-    );
     Ok(())
 }
 
@@ -452,58 +412,112 @@ async fn subjects_are_kept_as_given(store: &impl RefreshTokenStore) -> anyhow::R
     Ok(())
 }
 
-async fn rotate_and_revoke_at_once_leave_no_token(
-    store: &impl RefreshTokenStore,
-) -> anyhow::Result<()> {
-    for _ in 0..AT_ONCE {
-        let (family, first) = created(store, "user-7").await?;
-        let rotation = rotation(&family, 0);
+/// Cases that call the store several times at once, which a store on a transaction
+/// fails, as its one connection takes one call at a time.
+pub mod concurrency {
+    use uima_testing::{Cases, check};
 
-        let (rotated, revoked) = tokio::join!(store.rotate(&rotation), store.revoke(family.uid));
-        rotated?;
-        revoked?;
+    use super::*;
 
-        check!(store.find(&first).await? == None);
-        check!(store.find(&rotation.token).await? == None);
+    /// How many times a case of writes at once runs, each a new chance for them to
+    /// interleave.
+    const AT_ONCE: usize = 20;
+
+    /// Runs every case, each on its own store from `isolated`.
+    pub async fn run_all<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) {
+        let mut cases = Cases::new(&isolated);
+        cases.run(rotates_at_once_move_the_family_once).await;
+        cases.run(rotate_and_revoke_at_once_leave_no_token).await;
+        cases
+            .run(rotate_and_revoke_subject_at_once_leave_no_token)
+            .await;
+        cases.run(rotate_and_purge_at_once_leave_no_token).await;
     }
-    Ok(())
-}
 
-async fn rotate_and_revoke_subject_at_once_leave_no_token(
-    store: &impl RefreshTokenStore,
-) -> anyhow::Result<()> {
-    for _ in 0..AT_ONCE {
+    async fn rotates_at_once_move_the_family_once(
+        store: &impl RefreshTokenStore,
+    ) -> anyhow::Result<()> {
         let (family, first) = created(store, "user-7").await?;
-        let rotation = rotation(&family, 0);
-
-        let (rotated, revoked) = tokio::join!(
-            store.rotate(&rotation),
-            store.revoke_subject(&family.subject)
+        let [a, b, c, d] = [(); 4].map(|()| rotation(&family, 0));
+        let written = tokio::join!(
+            store.rotate(&a),
+            store.rotate(&b),
+            store.rotate(&c),
+            store.rotate(&d)
         );
-        rotated?;
-        check!(revoked? == 1);
+        let written = [written.0?, written.1?, written.2?, written.3?];
 
-        check!(store.find(&first).await? == None);
-        check!(store.find(&rotation.token).await? == None);
+        check!(
+            written
+                .iter()
+                .filter(|&&written| written == Written::Done)
+                .count()
+                == 1
+        );
+        check!(
+            store
+                .find(&first)
+                .await?
+                .map(|found| found.family.generation)
+                == Some(1)
+        );
+        Ok(())
     }
-    Ok(())
-}
 
-async fn rotate_and_purge_at_once_leave_no_token(
-    store: &impl RefreshTokenStore,
-) -> anyhow::Result<()> {
-    for _ in 0..AT_ONCE {
-        let (family, first) = created(store, "user-7").await?;
-        let rotation = rotation(&family, 0);
+    async fn rotate_and_revoke_at_once_leave_no_token(
+        store: &impl RefreshTokenStore,
+    ) -> anyhow::Result<()> {
+        for _ in 0..AT_ONCE {
+            let (family, first) = created(store, "user-7").await?;
+            let rotation = rotation(&family, 0);
 
-        let (rotated, purged) = tokio::join!(store.rotate(&rotation), store.purge(at(1000)));
-        rotated?;
-        check!(purged? == 1);
+            let (rotated, revoked) =
+                tokio::join!(store.rotate(&rotation), store.revoke(family.uid));
+            rotated?;
+            revoked?;
 
-        check!(store.find(&first).await? == None);
-        check!(store.find(&rotation.token).await? == None);
+            check!(store.find(&first).await? == None);
+            check!(store.find(&rotation.token).await? == None);
+        }
+        Ok(())
     }
-    Ok(())
+
+    async fn rotate_and_revoke_subject_at_once_leave_no_token(
+        store: &impl RefreshTokenStore,
+    ) -> anyhow::Result<()> {
+        for _ in 0..AT_ONCE {
+            let (family, first) = created(store, "user-7").await?;
+            let rotation = rotation(&family, 0);
+
+            let (rotated, revoked) = tokio::join!(
+                store.rotate(&rotation),
+                store.revoke_subject(&family.subject)
+            );
+            rotated?;
+            check!(revoked? == 1);
+
+            check!(store.find(&first).await? == None);
+            check!(store.find(&rotation.token).await? == None);
+        }
+        Ok(())
+    }
+
+    async fn rotate_and_purge_at_once_leave_no_token(
+        store: &impl RefreshTokenStore,
+    ) -> anyhow::Result<()> {
+        for _ in 0..AT_ONCE {
+            let (family, first) = created(store, "user-7").await?;
+            let rotation = rotation(&family, 0);
+
+            let (rotated, purged) = tokio::join!(store.rotate(&rotation), store.purge(at(1000)));
+            rotated?;
+            check!(purged? == 1);
+
+            check!(store.find(&first).await? == None);
+            check!(store.find(&rotation.token).await? == None);
+        }
+        Ok(())
+    }
 }
 
 /// Purges `store` until none is left, and gives how many it deleted.

@@ -16,13 +16,11 @@ async fn connect_fails_on_a_server_it_cant_reach() {
             ..PostgresConfig::default()
         };
 
-        let error = tokio::time::timeout(
-            Duration::from_secs(5),
-            PostgresClient::connect(&target, &config),
-        )
-        .await
-        .expect("connect gives up within its acquire timeout")
-        .unwrap_err();
+        let error =
+            tokio::time::timeout(Duration::from_secs(5), Postgres::connect(&target, &config))
+                .await
+                .expect("connect gives up within its acquire timeout")
+                .unwrap_err();
         let chain = format!("{error:#}");
         check!(
             chain.contains(&format!("failed to connect to {target}")),
@@ -89,24 +87,20 @@ mod with_a_server {
 
         /// Connects as the superuser to this case's database `name`, created when it is
         /// missing.
-        async fn connect(&self, name: &str, config: &PostgresConfig) -> PostgresClient {
+        async fn connect(&self, name: &str, config: &PostgresConfig) -> Postgres {
             connect(self.server, &self.existing_database(name).await, config).await
         }
     }
 
-    async fn connect(
-        server: &TestPostgres,
-        database: &str,
-        config: &PostgresConfig,
-    ) -> PostgresClient {
-        PostgresClient::connect(&server.url().with_database(database), config)
+    async fn connect(server: &TestPostgres, database: &str, config: &PostgresConfig) -> Postgres {
+        Postgres::connect(&server.url().with_database(database), config)
             .await
             .unwrap()
     }
 
     /// Whether the server has `database`.
     async fn exists(server: &TestPostgres, database: &str) -> bool {
-        let admin = PostgresClient::connect(server.url(), &PostgresConfig::default())
+        let admin = Postgres::connect(server.url(), &PostgresConfig::default())
             .await
             .unwrap();
         sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)")
@@ -140,7 +134,7 @@ mod with_a_server {
         PostgresUrl::new(url.as_str()).unwrap()
     }
 
-    async fn show(postgres: &PostgresClient, query: &'static str) -> String {
+    async fn show(postgres: &Postgres, query: &'static str) -> String {
         sqlx::query_scalar(query)
             .fetch_one(postgres.pool())
             .await
@@ -230,7 +224,7 @@ mod with_a_server {
             .url()
             .with_database(&case.missing_database("app").await);
 
-        let error = PostgresClient::connect(&url, &PostgresConfig::default())
+        let error = Postgres::connect(&url, &PostgresConfig::default())
             .await
             .unwrap_err();
         let chain = format!("{error:#}");
@@ -288,7 +282,7 @@ mod with_a_server {
         let database = case.existing_database("app").await;
         let target = on_host(case.server, "[::1]").with_database(&database);
 
-        let postgres = PostgresClient::connect(&target, &PostgresConfig::default())
+        let postgres = Postgres::connect(&target, &PostgresConfig::default())
             .await
             .unwrap();
         check!(show(&postgres, "SELECT current_database()").await == database);
@@ -339,11 +333,9 @@ mod with_a_server {
             acquire_timeout: AcquireTimeout::new(Duration::from_millis(500)).unwrap(),
             ..PostgresConfig::default()
         };
-        let connected = tokio::time::timeout(
-            Duration::from_secs(10),
-            PostgresClient::connect(&target, &config),
-        )
-        .await;
+        let connected =
+            tokio::time::timeout(Duration::from_secs(10), Postgres::connect(&target, &config))
+                .await;
         matches!(connected, Ok(Err(_)))
     }
 
@@ -366,7 +358,7 @@ mod with_a_server {
         }
         let target = as_role(case.server, &role, "app-password").with_database(&closed);
 
-        let error = PostgresClient::connect(&target, &PostgresConfig::default())
+        let error = Postgres::connect(&target, &PostgresConfig::default())
             .await
             .unwrap_err();
         let chain = format!("{error:#}");
@@ -427,7 +419,7 @@ mod with_a_server {
         for _ in 0..4 {
             let (target, migrator) = (target.clone(), migrator.clone());
             instances.spawn(async move {
-                let postgres = PostgresClient::connect(&target, &PostgresConfig::default()).await?;
+                let postgres = Postgres::connect(&target, &PostgresConfig::default()).await?;
                 postgres.migrate(&migrator).await
             });
         }
@@ -651,7 +643,7 @@ mod with_a_server {
 
     /// A client on this case's `app`, as a role that owns the schema `users` but can't
     /// make one.
-    async fn as_a_role_that_cant_make_a_schema(case: &Case<'_>) -> PostgresClient {
+    async fn as_a_role_that_cant_make_a_schema(case: &Case<'_>) -> Postgres {
         let role = case.role("app");
         admin(
             case.server,
@@ -667,7 +659,7 @@ mod with_a_server {
         .unwrap();
         let target =
             as_role(case.server, &role, "app-password").with_database(&case.database("app"));
-        PostgresClient::connect(&target, &PostgresConfig::default())
+        Postgres::connect(&target, &PostgresConfig::default())
             .await
             .unwrap()
     }
@@ -704,7 +696,7 @@ mod with_a_server {
             acquire_timeout: AcquireTimeout::new(Duration::from_millis(500)).unwrap(),
             ..PostgresConfig::default()
         };
-        let postgres = PostgresClient::connect(&target, &config).await.unwrap();
+        let postgres = Postgres::connect(&target, &config).await.unwrap();
 
         let migrated = tokio::time::timeout(
             Duration::from_secs(10),
