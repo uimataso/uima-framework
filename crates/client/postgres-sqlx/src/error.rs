@@ -109,7 +109,7 @@ fn kind(error: &sqlx::Error) -> FailureKind {
 #[cfg(test)]
 mod tests {
     use sqlx::Connection as _;
-    use uima_testing::check;
+    use uima_testing::{assert, check};
 
     use super::*;
 
@@ -145,9 +145,7 @@ mod tests {
         });
 
         check!(!asked);
-        let Err(PortError::Failed(error)) = result else {
-            panic!("the error stays a failure, got {result:?}");
-        };
+        assert!(let Err(PortError::Failed(error)) = result);
         check!(error.kind() == FailureKind::Timeout);
     }
 
@@ -167,7 +165,7 @@ mod tests {
     mod with_a_server {
         use std::time::Duration;
 
-        use uima_testing::check;
+        use uima_testing::{assert, check};
 
         use super::*;
         use crate::testing::{TestPostgres, test_migrator};
@@ -257,9 +255,7 @@ mod tests {
                 .unwrap();
 
             let result = add_member(&postgres).await;
-            let Err(PortError::Failed(error)) = result else {
-                panic!("the error stays a failure, got {result:?}");
-            };
+            assert!(let Err(PortError::Failed(error)) = result);
             check!(error.to_string() == "failed to add the member");
             check!(error.kind() == FailureKind::Other);
         }
