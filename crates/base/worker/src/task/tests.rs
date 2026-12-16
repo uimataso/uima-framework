@@ -159,6 +159,20 @@ async fn a_task_that_times_out_or_panics_fails() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_handler_that_panics_before_giving_its_future_fails_too() {
+    let (store, worker, _) = setup(config());
+    store.add("panic-now").await;
+    let logs = LogCapture::start();
+
+    run_for(worker, secs(1)).await;
+
+    let panicked = logged(&logs, Level::ERROR, "task failed");
+    assert!(let [panicked] = &panicked[..]);
+    check!(panicked.fields["error"] == "broken now");
+    check!(store.kept() == [("retry", "broken now".to_owned())]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_task_that_can_t_be_read_fails_with_an_error_that_leaves_it_out() {
     let (store, worker, handled) = setup(config());
     store.tasks.enqueue(&Secret::default()).await.unwrap();
@@ -369,6 +383,26 @@ async fn a_panic_reading_a_task_or_writing_it_is_logged() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_task_that_panics_is_logged_however_it_is_found_to_have_ended() {
+    // Found ended as it waits, as it claims, and as it stops.
+    for (claims_take, how_long) in [(secs(0), secs(3)), (secs(1), secs(3)), (secs(0), secs(1))] {
+        let (store, worker, _) = setup(config());
+        store.add("ok").await;
+        *store.claims_take.lock().unwrap() = claims_take;
+        // Its write panics 1.5 seconds after its claim, during a claim a poll later
+        // when claims take a second.
+        *store.writes_take.lock().unwrap() = millis(1500);
+        store.writes_panic.store(true, Ordering::SeqCst);
+        let logs = LogCapture::start();
+
+        run_for(worker, how_long).await;
+
+        let panicked = logged(&logs, Level::ERROR, "settling a task panicked");
+        check!(panicked.len() == 1, "{claims_take:?}, {how_long:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_panic_claiming_or_reading_the_stats_is_logged() {
     let (store, worker, _) = setup(config());
     store.reads_panic.store(true, Ordering::SeqCst);
@@ -382,6 +416,22 @@ async fn a_panic_claiming_or_reading_the_stats_is_logged() {
         check!(panicked.len() == 2, "{message}");
         check!(panicked[0].fields["error"] == "store broken", "{message}");
     }
+}
+
+#[test]
+fn its_config_values_are_kept_in_their_ranges() {
+    check!(MaxAttempts::new(0).is_err());
+    check!(MaxAttempts::new(1).is_ok());
+    check!(MaxAttempts::new(100).is_ok());
+    check!(MaxAttempts::new(101).is_err());
+    check!(TaskConcurrency::new(0).is_err());
+    check!(TaskConcurrency::new(1).is_ok());
+    check!(TaskConcurrency::new(1000).is_ok());
+    check!(TaskConcurrency::new(1001).is_err());
+    check!(TaskTimeout::MIN.get() == secs(1));
+    check!(TaskTimeout::MAX.get() == secs(24 * 60 * 60));
+    check!(TaskPoll::MIN.get() == secs(1));
+    check!(TaskPoll::MAX.get() == secs(60 * 60));
 }
 
 #[test]
@@ -653,29 +703,39 @@ struct Handler {
 impl TaskHandler for Handler {
     type Task = Note;
 
-    async fn handle(&self, task: Note) -> anyhow::Result<()> {
-        let _running = self.handled.start(&task.text);
-        let rate_limited = |secs| {
-            Failure::new(FailureKind::RateLimited, anyhow::anyhow!("429"))
-                .with_retry_after(Some(Duration::from_secs(secs)))
-        };
-        match task.text.as_str() {
-            "ok" => Ok(()),
-            "wait" => {
-                tokio::time::sleep(WAIT).await;
-                Ok(())
-            }
-            "fail" => Err(anyhow::anyhow!("down").context("delete")),
-            "slow" => {
-                tokio::time::sleep(Duration::from_secs(3600)).await;
-                Ok(())
-            }
-            "panic" => panic!("broken"),
-            "busy" => Err(anyhow::Error::from(rate_limited(90)).context("delete")),
-            "busy-port" => Err(PortError::<!>::Failed(rate_limited(1)).into()),
-            "busy-now" => Err(rate_limited(0).into()),
-            text => panic!("no such note: {text}"),
+    fn handle(&self, task: Note) -> impl Future<Output = anyhow::Result<()>> + Send {
+        // Before giving its future, as a handler that isn't an `async fn` can.
+        if task.text == "panic-now" {
+            panic!("broken now");
         }
+        let handled = self.handled.clone();
+        async move { handle(&handled, task).await }
+    }
+}
+
+/// Handles `task`, noting it in `handled`.
+async fn handle(handled: &Handled, task: Note) -> anyhow::Result<()> {
+    let _running = handled.start(&task.text);
+    let rate_limited = |secs| {
+        Failure::new(FailureKind::RateLimited, anyhow::anyhow!("429"))
+            .with_retry_after(Some(Duration::from_secs(secs)))
+    };
+    match task.text.as_str() {
+        "ok" => Ok(()),
+        "wait" => {
+            tokio::time::sleep(WAIT).await;
+            Ok(())
+        }
+        "fail" => Err(anyhow::anyhow!("down").context("delete")),
+        "slow" => {
+            tokio::time::sleep(Duration::from_secs(3600)).await;
+            Ok(())
+        }
+        "panic" => panic!("broken"),
+        "busy" => Err(anyhow::Error::from(rate_limited(90)).context("delete")),
+        "busy-port" => Err(PortError::<!>::Failed(rate_limited(1)).into()),
+        "busy-now" => Err(rate_limited(0).into()),
+        text => panic!("no such note: {text}"),
     }
 }
 
