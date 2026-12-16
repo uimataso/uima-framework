@@ -90,6 +90,9 @@ use uima_client_sqlite_sqlx::{SqliteClient, SqliteContext as _, SqliteTransactio
 use uima_core::{Failure, FailureKind, PortResult, Uuid};
 use uima_time::jiff::Timestamp;
 
+#[cfg(test)]
+mod tests;
+
 /// How many sign-ins a purge deletes at most. Few, since a sign-in has any number of tokens, and
 /// every other write waits for the statement.
 const PURGE_BATCH: u64 = 10;
@@ -461,6 +464,3 @@ mod query {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;
