@@ -162,7 +162,7 @@ pub struct TaskMetrics {
 ///
 /// Once cancelled, it claims no more and ends when its tasks do, at most 30 seconds
 /// past [`TaskConfig::timeout`]. A task cut off by a stop runs again once its claim
-/// ends, or is given up then if that was its last attempt.
+/// ends, or is given up when next claimed if that was its last attempt.
 pub struct TaskWorker<S, H> {
     shared: Arc<Shared<S, H>>,
 }
