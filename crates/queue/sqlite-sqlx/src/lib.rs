@@ -189,50 +189,6 @@ impl TaskStore for SqliteTaskStore {
     }
 }
 
-/// A queue can't be used once its transaction ends:
-///
-/// ```compile_fail
-/// # use uima_client_sqlite_sqlx::Sqlite;
-/// # use uima_core::{HasTransaction as _, Transaction as _};
-/// # use uima_queue::TaskQueue as _;
-/// # use uima_queue_sqlite_sqlx::SqliteTasks;
-/// # #[derive(serde::Serialize, serde::Deserialize)]
-/// # struct Ping;
-/// # impl uima_queue::Task for Ping {
-/// #     const KIND: uima_queue::TaskKind = uima_queue::TaskKind::from_static("ping");
-/// # }
-/// async fn add(sqlite: &Sqlite, tasks: &SqliteTasks) -> anyhow::Result<()> {
-///     let tx = sqlite.begin().await?;
-///     let queue = tasks.on(&tx);
-///     tx.commit().await?;
-///     queue.enqueue(&Ping).await?;
-///     Ok(())
-/// }
-/// ```
-///
-/// A transaction lends no queue on the pool:
-///
-/// ```compile_fail
-/// # use uima_client_sqlite_sqlx::{InTransaction, Sqlite};
-/// # use uima_queue::TaskQueueOn;
-/// # use uima_queue_sqlite_sqlx::{SqliteTaskQueue, SqliteTasks};
-/// struct Tx {
-///     sqlite: Sqlite<InTransaction>,
-///     pool: Sqlite,
-///     tasks: SqliteTasks,
-/// }
-///
-/// impl TaskQueueOn for Tx {
-///     type Queue<'a> = SqliteTaskQueue<'a, InTransaction>;
-///
-///     fn queue_on(&self) -> SqliteTaskQueue<'_, InTransaction> {
-///         self.tasks.on(&self.pool)
-///     }
-/// }
-/// ```
-#[cfg(doctest)]
-struct MisusesDontCompile;
-
 mod query {
     use indoc::formatdoc;
     use sqlx::AssertSqlSafe;
@@ -413,6 +369,50 @@ mod query {
             .expect("a century fits in i64 microseconds")
     }
 }
+
+/// A queue can't be used once its transaction ends:
+///
+/// ```compile_fail
+/// # use uima_client_sqlite_sqlx::Sqlite;
+/// # use uima_core::{HasTransaction as _, Transaction as _};
+/// # use uima_queue::TaskQueue as _;
+/// # use uima_queue_sqlite_sqlx::SqliteTasks;
+/// # #[derive(serde::Serialize, serde::Deserialize)]
+/// # struct Ping;
+/// # impl uima_queue::Task for Ping {
+/// #     const KIND: uima_queue::TaskKind = uima_queue::TaskKind::from_static("ping");
+/// # }
+/// async fn add(sqlite: &Sqlite, tasks: &SqliteTasks) -> anyhow::Result<()> {
+///     let tx = sqlite.begin().await?;
+///     let queue = tasks.on(&tx);
+///     tx.commit().await?;
+///     queue.enqueue(&Ping).await?;
+///     Ok(())
+/// }
+/// ```
+///
+/// A transaction lends no queue on the pool:
+///
+/// ```compile_fail
+/// # use uima_client_sqlite_sqlx::{InTransaction, Sqlite};
+/// # use uima_queue::TaskQueueOn;
+/// # use uima_queue_sqlite_sqlx::{SqliteTaskQueue, SqliteTasks};
+/// struct Tx {
+///     sqlite: Sqlite<InTransaction>,
+///     pool: Sqlite,
+///     tasks: SqliteTasks,
+/// }
+///
+/// impl TaskQueueOn for Tx {
+///     type Queue<'a> = SqliteTaskQueue<'a, InTransaction>;
+///
+///     fn queue_on(&self) -> SqliteTaskQueue<'_, InTransaction> {
+///         self.tasks.on(&self.pool)
+///     }
+/// }
+/// ```
+#[cfg(doctest)]
+struct MisusesDontCompile;
 
 #[cfg(test)]
 mod tests {
