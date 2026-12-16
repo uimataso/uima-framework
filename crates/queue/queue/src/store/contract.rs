@@ -39,6 +39,7 @@ pub async fn run_all<S: HasTaskQueue + TaskStore>(isolated: impl AsyncFn() -> S)
     run_case(&isolated, a_given_up_task_is_never_claimed).await;
     run_case(&isolated, a_write_changes_only_its_own_task).await;
     run_case(&isolated, a_lost_claim_writes_nothing).await;
+    run_case(&isolated, a_failure_s_error_of_any_text_is_written).await;
     run_case(&isolated, the_longest_lease_and_delay_are_taken).await;
     run_case(&isolated, stats_count_tasks_of_their_kind).await;
 }
@@ -86,7 +87,7 @@ pub async fn claim_takes_at_most_its_limit_due_longest_first<S: HasTaskQueue + T
     // Due after one added later.
     store.task_queue().enqueue(&Note::new("d")).await?;
     tokio::time::sleep(Duration::from_millis(5)).await;
-    store.retry(&c, Duration::ZERO).await?;
+    store.retry(&c, Duration::ZERO, &failed()).await?;
 
     check!(claim_texts(store, 1).await? == ["d"]);
     check!(claim_texts(store, 1).await? == ["c"]);
@@ -149,8 +150,8 @@ pub async fn a_late_write_is_made_until_the_task_is_claimed_again<S: HasTaskQueu
     tokio::time::sleep(ENDED).await;
 
     check!(store.complete(&completed).await? == Written::Done);
-    check!(store.retry(&retried, LONG).await? == Written::Done);
-    check!(store.give_up(&given_up).await? == Written::Done);
+    check!(store.retry(&retried, LONG, &failed()).await? == Written::Done);
+    check!(store.give_up(&given_up, &failed()).await? == Written::Done);
     check!(store.claim(Note::KIND, 10, LONG).await? == []);
     Ok(())
 }
@@ -177,7 +178,7 @@ pub async fn a_retried_task_is_due_after_the_delay<S: HasTaskQueue + TaskStore>(
     store.task_queue().enqueue(&Note::new("a")).await?;
     let claim = claim_one(store, LONG).await?.claim;
 
-    check!(store.retry(&claim, SHORT).await? == Written::Done);
+    check!(store.retry(&claim, SHORT, &failed()).await? == Written::Done);
 
     check!(store.claim(Note::KIND, 10, LONG).await? == []);
     tokio::time::sleep(ENDED).await;
@@ -193,7 +194,7 @@ pub async fn a_retried_task_is_due_at_once_without_a_delay<S: HasTaskQueue + Tas
     store.task_queue().enqueue(&Note::new("a")).await?;
     let claim = claim_one(store, LONG).await?.claim;
 
-    check!(store.retry(&claim, Duration::ZERO).await? == Written::Done);
+    check!(store.retry(&claim, Duration::ZERO, &failed()).await? == Written::Done);
 
     check!(claim_texts(store, 10).await? == ["a"]);
     Ok(())
@@ -205,7 +206,7 @@ pub async fn a_given_up_task_is_never_claimed<S: HasTaskQueue + TaskStore>(
     store.task_queue().enqueue(&Note::new("a")).await?;
     let claim = claim_one(store, SHORT).await?.claim;
 
-    check!(store.give_up(&claim).await? == Written::Done);
+    check!(store.give_up(&claim, &failed()).await? == Written::Done);
 
     tokio::time::sleep(ENDED).await;
     check!(store.claim(Note::KIND, 10, LONG).await? == []);
@@ -221,8 +222,8 @@ pub async fn a_write_changes_only_its_own_task<S: HasTaskQueue + TaskStore>(
     claim_one(store, LONG).await?;
 
     check!(store.complete(&completed).await? == Written::Done);
-    check!(store.give_up(&given_up).await? == Written::Done);
-    check!(store.retry(&retried, Duration::ZERO).await? == Written::Done);
+    check!(store.give_up(&given_up, &failed()).await? == Written::Done);
+    check!(store.retry(&retried, Duration::ZERO, &failed()).await? == Written::Done);
 
     let stats = store.stats(Note::KIND).await?;
     check!((stats.pending, stats.given_up) == (2, 1));
@@ -247,8 +248,25 @@ pub async fn a_lost_claim_writes_nothing<S: HasTaskQueue + TaskStore>(
 
     store.task_queue().enqueue(&Note::new("b")).await?;
     let given_up = claim_one(store, LONG).await?.claim;
-    check!(store.give_up(&given_up).await? == Written::Done);
+    check!(store.give_up(&given_up, &failed()).await? == Written::Done);
     check_lost(store, &given_up, "given up").await?;
+    check!(store.stats(Note::KIND).await?.given_up == 1);
+    Ok(())
+}
+
+pub async fn a_failure_s_error_of_any_text_is_written<S: HasTaskQueue + TaskStore>(
+    store: &S,
+) -> anyhow::Result<()> {
+    // Text a store could mangle or refuse, down to a NUL, long and with a cause.
+    let text = format!("a \"quoted\" \\ 檔\n\0{}", "x".repeat(100_000));
+    let cause = std::io::Error::other(text.clone());
+    let error = anyhow::Error::new(cause).context(text);
+    let [retried, given_up, _] = claim_three(store, LONG).await?;
+
+    check!(store.retry(&retried, Duration::ZERO, &*error).await? == Written::Done);
+    check!(store.give_up(&given_up, &*error).await? == Written::Done);
+
+    check!(claim_one(store, LONG).await?.claim.id == retried.id);
     check!(store.stats(Note::KIND).await?.given_up == 1);
     Ok(())
 }
@@ -260,7 +278,7 @@ pub async fn the_longest_lease_and_delay_are_taken<S: HasTaskQueue + TaskStore>(
     let claim = claim_one(store, Duration::MAX).await?.claim;
     check!(store.claim(Note::KIND, 10, LONG).await? == []);
 
-    check!(store.retry(&claim, Duration::MAX).await? == Written::Done);
+    check!(store.retry(&claim, Duration::MAX, &failed()).await? == Written::Done);
     check!(store.claim(Note::KIND, 10, LONG).await? == []);
     Ok(())
 }
@@ -273,7 +291,7 @@ pub async fn stats_count_tasks_of_their_kind<S: HasTaskQueue + TaskStore>(
     // Given up first, so the oldest of all isn't the oldest pending.
     store.task_queue().enqueue(&Note::new("given up")).await?;
     let claim = claim_one(store, LONG).await?.claim;
-    store.give_up(&claim).await?;
+    store.give_up(&claim, &failed()).await?;
     store.task_queue().enqueue(&Other {}).await?;
     let stats = store.stats(Note::KIND).await?;
     check!(
@@ -289,7 +307,7 @@ pub async fn stats_count_tasks_of_their_kind<S: HasTaskQueue + TaskStore>(
     tokio::time::sleep(gap).await;
     store.task_queue().enqueue(&Note::new("retried")).await?;
     let claim = claim_one(store, LONG).await?.claim;
-    store.retry(&claim, LONG).await?;
+    store.retry(&claim, LONG, &failed()).await?;
     tokio::time::sleep(SHORT / 2).await;
     store.task_queue().enqueue(&Note::new("claimed")).await?;
     claim_one(store, LONG).await?;
@@ -359,6 +377,11 @@ async fn claim_three<S: HasTaskQueue + TaskStore>(
     Ok([claimed[0].claim, claimed[1].claim, claimed[2].claim])
 }
 
+/// What a task failed with, where a case doesn't look at it.
+fn failed() -> std::io::Error {
+    std::io::Error::other("the task failed")
+}
+
 /// The texts of the notes a claim of `limit` takes, sorted.
 async fn claim_texts(store: &impl TaskStore, limit: u32) -> anyhow::Result<Vec<String>> {
     let mut texts = Vec::new();
@@ -372,9 +395,12 @@ async fn claim_texts(store: &impl TaskStore, limit: u32) -> anyhow::Result<Vec<S
 async fn check_lost(store: &impl TaskStore, claim: &Claim, why: &str) -> anyhow::Result<()> {
     check!(store.complete(claim).await? == Written::LostClaim, "{why}");
     check!(
-        store.retry(claim, Duration::ZERO).await? == Written::LostClaim,
+        store.retry(claim, Duration::ZERO, &failed()).await? == Written::LostClaim,
         "{why}"
     );
-    check!(store.give_up(claim).await? == Written::LostClaim, "{why}");
+    check!(
+        store.give_up(claim, &failed()).await? == Written::LostClaim,
+        "{why}"
+    );
     Ok(())
 }

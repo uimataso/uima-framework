@@ -46,6 +46,7 @@
 //! FOR EACH ROW EXECUTE FUNCTION photo_deleted();
 //! ```
 
+use std::error::Error;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
@@ -121,17 +122,54 @@ impl TaskStore for PostgresTaskStore {
         query::delete(self.postgres.pool(), &self.table, claim).await
     }
 
-    async fn retry(&self, claim: &Claim, delay: Duration) -> PortResult<Written> {
-        query::set_due(self.postgres.pool(), &self.table, claim, delay).await
+    async fn retry(
+        &self,
+        claim: &Claim,
+        delay: Duration,
+        error: &(dyn Error + Send + Sync),
+    ) -> PortResult<Written> {
+        let error = error_text(error);
+        query::set_due(self.postgres.pool(), &self.table, claim, delay, &error).await
     }
 
-    async fn give_up(&self, claim: &Claim) -> PortResult<Written> {
-        query::set_given_up(self.postgres.pool(), &self.table, claim).await
+    async fn give_up(
+        &self,
+        claim: &Claim,
+        error: &(dyn Error + Send + Sync),
+    ) -> PortResult<Written> {
+        let error = error_text(error);
+        query::set_given_up(self.postgres.pool(), &self.table, claim, &error).await
     }
 
     async fn stats(&self, kind: TaskKind) -> PortResult<TaskStats> {
         query::stats(self.postgres.pool(), &self.table, kind).await
     }
+}
+
+/// The most characters of an error a task keeps.
+const ERROR_LEN: usize = 2048;
+
+/// `error` and its causes, joined by `: `, without the NULs a `TEXT` can't hold, and cut to
+/// [`ERROR_LEN`] characters, the last of them a `…` when cut.
+fn error_text(error: &dyn Error) -> String {
+    let mut chain = error.to_string();
+    let mut cause = error.source();
+    while let Some(error) = cause {
+        chain.push_str(": ");
+        chain.push_str(&error.to_string());
+        cause = error.source();
+    }
+
+    let mut text: String = chain.chars().filter(|&c| c != '\0').collect();
+    if text.chars().nth(ERROR_LEN).is_some() {
+        let (end, _) = text
+            .char_indices()
+            .nth(ERROR_LEN - 1)
+            .expect("it is longer");
+        text.truncate(end);
+        text.push('…');
+    }
+    text
 }
 
 mod query {
@@ -226,40 +264,44 @@ mod query {
         Ok(written(&deleted))
     }
 
-    /// Makes the task of `claim` in `table` due after `delay`.
+    /// Makes the task of `claim` in `table` due after `delay`, with `error`.
     pub async fn set_due<'c>(
         e: impl PgExecutor<'c>,
         table: &str,
         claim: &Claim,
         delay: Duration,
+        error: &str,
     ) -> PortResult<Written> {
         let updated = sqlx::query(AssertSqlSafe(formatdoc! {"
             UPDATE {table}
-            SET due_at = clock_timestamp() + $3 * interval '1 microsecond'
+            SET due_at = clock_timestamp() + $3 * interval '1 microsecond', last_error = $4
             WHERE id = $1 AND attempt = $2 AND given_up_at IS NULL
         "}))
         .bind(claim.id.get())
         .bind(i64::from(claim.attempt))
         .bind(micros(delay))
+        .bind(error)
         .execute(e)
         .await
         .pg_context(format!("failed to retry task {}", claim.id))?;
         Ok(written(&updated))
     }
 
-    /// Gives up the task of `claim` in `table`.
+    /// Gives up the task of `claim` in `table`, with `error`.
     pub async fn set_given_up<'c>(
         e: impl PgExecutor<'c>,
         table: &str,
         claim: &Claim,
+        error: &str,
     ) -> PortResult<Written> {
         let updated = sqlx::query(AssertSqlSafe(formatdoc! {"
             UPDATE {table}
-            SET given_up_at = clock_timestamp()
+            SET given_up_at = clock_timestamp(), last_error = $3
             WHERE id = $1 AND attempt = $2 AND given_up_at IS NULL
         "}))
         .bind(claim.id.get())
         .bind(i64::from(claim.attempt))
+        .bind(error)
         .execute(e)
         .await
         .pg_context(format!("failed to give up task {}", claim.id))?;
@@ -349,6 +391,28 @@ mod tests {
         a_trigger_s_task_is_kept_from_a_temporary_table(&postgres).await;
         a_trigger_s_task_of_an_invalid_kind_fails(&postgres).await;
         stores_in_two_schemas_keep_their_tasks_apart(&postgres).await;
+        a_task_keeps_its_last_error(&postgres).await;
+    }
+
+    #[test]
+    fn an_error_s_text_is_its_chain_without_nuls() {
+        let error = anyhow::Error::new(std::io::Error::other("refused\0"))
+            .context("failed to send")
+            .context("failed to notify");
+        check!(error_text(&*error) == "failed to notify: failed to send: refused");
+    }
+
+    #[test]
+    fn an_error_s_text_is_cut_to_its_most_characters() {
+        let text = |error: String| error_text(&std::io::Error::other(error));
+
+        check!(text("檔".repeat(ERROR_LEN)) == "檔".repeat(ERROR_LEN));
+        let cut = text("檔".repeat(ERROR_LEN + 1));
+        check!(cut == format!("{}…", "檔".repeat(ERROR_LEN - 1)));
+        check!(cut.chars().count() == ERROR_LEN);
+        // NULs don't count.
+        let nuls = format!("{}{}", "\0".repeat(10), "a".repeat(ERROR_LEN));
+        check!(text(nuls) == "a".repeat(ERROR_LEN));
     }
 
     /// An app's migrations.
@@ -493,10 +557,44 @@ mod tests {
         }
     }
 
+    async fn a_task_keeps_its_last_error(postgres: &TestPostgres) {
+        let (postgres, store) = isolated(postgres).await;
+        let last_error = async || -> Option<String> {
+            sqlx::query_scalar("SELECT last_error FROM queue.uima_tasks")
+                .fetch_one(postgres.pool())
+                .await
+                .unwrap()
+        };
+        let failed = |text: &str| std::io::Error::other(text.to_owned());
+        store.enqueue(&file("a")).await.unwrap();
+        check!(last_error().await == None);
+
+        let held = claim_one(&store).await;
+        store
+            .retry(&held, Duration::ZERO, &failed("first"))
+            .await
+            .unwrap();
+        check!(last_error().await.as_deref() == Some("first"));
+
+        let lost = held;
+        let held = claim_one(&store).await;
+        let written = store.give_up(&lost, &failed("lost")).await.unwrap();
+        check!(written == Written::LostClaim);
+        store.give_up(&held, &failed("second")).await.unwrap();
+        check!(last_error().await.as_deref() == Some("second"));
+    }
+
     fn file(key: &str) -> DeleteFile {
         DeleteFile {
             key: key.to_owned(),
         }
+    }
+
+    /// The claim of the one task that is due.
+    async fn claim_one(store: &PostgresTaskStore) -> Claim {
+        let claimed = store.claim(DeleteFile::KIND, 10, LEASE).await.unwrap();
+        check!(claimed.len() == 1);
+        claimed[0].claim
     }
 
     /// The tasks that are due, claimed.
