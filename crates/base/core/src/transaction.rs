@@ -72,12 +72,12 @@ pub trait HasTransaction: Send + Sync {
 /// A transaction whose begin, commit and rollback errors name the operation it was
 /// started for. It reaches the transaction's ports through `Deref`.
 #[derive(Debug)]
-pub struct ScopedTransaction<U> {
-    inner: U,
+pub struct ScopedTransaction<T> {
+    inner: T,
     operation: &'static str,
 }
 
-impl<U: Transaction> ScopedTransaction<U> {
+impl<T: Transaction> ScopedTransaction<T> {
     /// [`Transaction::commit`], with an error naming the operation.
     pub async fn commit(self) -> Result<(), Failure> {
         let operation = self.operation;
@@ -97,10 +97,10 @@ impl<U: Transaction> ScopedTransaction<U> {
     }
 }
 
-impl<U> Deref for ScopedTransaction<U> {
-    type Target = U;
+impl<T> Deref for ScopedTransaction<T> {
+    type Target = T;
 
-    fn deref(&self) -> &U {
+    fn deref(&self) -> &T {
         &self.inner
     }
 }
