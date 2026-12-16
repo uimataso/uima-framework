@@ -580,6 +580,7 @@ mod tests {
     async fn it_passes_the_contract() {
         let postgres = TestPostgres::start(&app()).await;
         contract::run_all(async || isolated(&postgres).await.1).await;
+        contract::concurrency::run_all(async || isolated(&postgres).await.1).await;
 
         // The store's own cases, on the server the contract ran on.
 
@@ -604,8 +605,8 @@ mod tests {
     #[tokio::test]
     async fn it_passes_the_contract_on_a_transaction() {
         let postgres = TestPostgres::start(&app()).await;
-        // One call at a time, as its one connection takes them.
-        contract::run_one_at_a_time(async || {
+        // Not `concurrency`, as its one connection takes one call at a time.
+        contract::run_all(async || {
             let (postgres, store) = isolated(&postgres).await;
             // Never committed; each case sees its own writes on it.
             let tx: &'static Postgres<InTransaction> =

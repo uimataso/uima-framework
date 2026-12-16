@@ -21,6 +21,7 @@ async fn migrations_are_locked() {
 async fn it_passes_the_contract() {
     let sqlite = TestSqlite::new(&Migrator::DEFAULT).await;
     contract::run_all(async || isolated(&sqlite).await.1).await;
+    contract::concurrency::run_all(async || isolated(&sqlite).await.1).await;
 
     // The store's own cases, on the directory the contract ran in.
 
@@ -43,8 +44,8 @@ async fn it_passes_the_contract() {
 #[tokio::test]
 async fn it_passes_the_contract_on_a_transaction() {
     let sqlite = TestSqlite::new(&Migrator::DEFAULT).await;
-    // One call at a time, as its one connection takes them.
-    contract::run_one_at_a_time(async || {
+    // Not `concurrency`, as its one connection takes one call at a time.
+    contract::run_all(async || {
         let (sqlite, store) = isolated(&sqlite).await;
         // Never committed; each case sees its own writes on it.
         let tx: &'static Sqlite<InTransaction> = Box::leak(Box::new(sqlite.begin().await.unwrap()));

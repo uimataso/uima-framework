@@ -1,5 +1,5 @@
-//! [`Source`], where a [`Sqlite`](crate::Sqlite) takes its connection: [`Pool`] or
-//! [`InTransaction`].
+//! [`Source`], where a [`Sqlite`](crate::Sqlite) takes its connection, and the two
+//! there are, [`Pool`] and [`InTransaction`].
 
 use std::fmt;
 use std::ops::DerefMut;
@@ -17,8 +17,8 @@ use crate::error::SqliteContext as _;
 /// one waits its turn, up to `busy_timeout`, before reading.
 pub(crate) const BEGIN: &str = "BEGIN IMMEDIATE";
 
-/// Where a [`Sqlite`](crate::Sqlite) takes its connection: the [`Pool`], or the one
-/// connection of an open transaction, [`InTransaction`].
+/// Where a [`Sqlite`](crate::Sqlite) takes its connection, the [`Pool`] or the one
+/// connection of an open transaction ([`InTransaction`]).
 ///
 /// An app writes each repo once, over any source:
 ///
@@ -60,10 +60,10 @@ pub trait Source: fmt::Debug + Send + Sync + sealed::Sealed {
     /// Takes a connection.
     fn conn(&self) -> impl Future<Output = Result<Self::Conn<'_>, Failure>> + Send;
 
-    /// Begins a transaction of the repo's own on `conn`, a connection from this source:
-    /// `BEGIN IMMEDIATE` on the pool, a `SAVEPOINT` in a transaction, so the repo's
-    /// statements land all or none either way. A repo begins with this, not with sqlx's
-    /// `begin`, whose plain `BEGIN` is deferred.
+    /// Begins a transaction of the repo's own on `conn`, a connection from this source.
+    /// On the pool it begins with `BEGIN IMMEDIATE`, and in a transaction it is a
+    /// `SAVEPOINT`, so the repo's statements land all or none either way. A repo begins
+    /// with this, not with sqlx's `begin`, whose plain `BEGIN` is deferred.
     fn begin(
         conn: &mut SqliteConnection,
     ) -> impl Future<Output = Result<sqlx::Transaction<'_, sqlx::Sqlite>, Failure>> + Send;

@@ -67,9 +67,13 @@ pub struct Postgres<S = Pool> {
 }
 
 impl<S: Source> Postgres<S> {
-    /// A connection from the source, given back when dropped: from the pool, or the
-    /// transaction's own, which fails while taken elsewhere rather than waiting.
-    /// Session state on it follows the rule on [`pool`](Postgres::pool).
+    /// A connection from the source, given back when dropped.
+    ///
+    /// A repo changes no setting on it. One changed for the session stays on a pooled
+    /// connection for whoever takes it next, and one changed with `SET LOCAL` in a
+    /// repo's own transaction outlives a `SAVEPOINT`'s release. A repo takes an
+    /// advisory lock inside a transaction with `pg_advisory_xact_lock`, which ends with
+    /// it.
     pub async fn conn(&self) -> Result<S::Conn<'_>, uima_core::Failure> {
         self.source.conn().await
     }
@@ -158,11 +162,8 @@ impl Postgres {
         Ok(())
     }
 
-    /// The pool, whose connections carry `lock_timeout` for their whole session.
-    /// Session state stays on a connection for whoever takes it next, so a repo changes
-    /// none, and takes an advisory lock inside a transaction with
-    /// `pg_advisory_xact_lock`. A repo changes no setting inside a transaction either,
-    /// as [`Source::begin`] says.
+    /// The pool, whose connections carry `lock_timeout` for their whole session. A
+    /// connection taken from it follows the rule on [`conn`](Postgres::conn).
     pub fn pool(&self) -> &PgPool {
         &self.source.pool
     }

@@ -1,5 +1,5 @@
-//! [`Source`], where a [`Postgres`](crate::Postgres) takes its connection: [`Pool`]
-//! or [`InTransaction`].
+//! [`Source`], where a [`Postgres`](crate::Postgres) takes its connection, and the
+//! two there are, [`Pool`] and [`InTransaction`].
 
 use std::fmt;
 use std::ops::DerefMut;
@@ -17,8 +17,8 @@ use crate::error::PgContext as _;
 /// statement.
 pub(crate) const BEGIN: &str = "BEGIN ISOLATION LEVEL READ COMMITTED";
 
-/// Where a [`Postgres`](crate::Postgres) takes its connection: the [`Pool`], or the
-/// one connection of an open transaction, [`InTransaction`].
+/// Where a [`Postgres`](crate::Postgres) takes its connection, the [`Pool`] or the
+/// one connection of an open transaction ([`InTransaction`]).
 ///
 /// An app writes each repo once, over any source:
 ///
@@ -60,13 +60,13 @@ pub trait Source: fmt::Debug + Send + Sync + sealed::Sealed {
     /// Takes a connection.
     fn conn(&self) -> impl Future<Output = Result<Self::Conn<'_>, Failure>> + Send;
 
-    /// Begins a transaction of the repo's own on `conn`, a connection from this source:
-    /// the framework's `BEGIN` on the pool, a `SAVEPOINT` in a transaction, so the
-    /// repo's statements land all or none either way. A repo begins with this, not with
-    /// sqlx's `begin`, whose plain `BEGIN` takes the database's default isolation.
+    /// Begins a transaction of the repo's own on `conn`, a connection from this source.
+    /// On the pool it begins with `BEGIN ISOLATION LEVEL READ COMMITTED`, and in a
+    /// transaction it is a `SAVEPOINT`, so the repo's statements land all or none
+    /// either way. A repo begins with this, not with sqlx's `begin`, whose plain
+    /// `BEGIN` takes the database's default isolation.
     ///
-    /// Its locks last until the outermost transaction ends, and a setting changed in it
-    /// with `SET LOCAL` outlives a `SAVEPOINT`'s release, so a repo changes none.
+    /// Its locks last until the outermost transaction ends.
     fn begin(
         conn: &mut PgConnection,
     ) -> impl Future<Output = Result<sqlx::Transaction<'_, sqlx::Postgres>, Failure>> + Send;

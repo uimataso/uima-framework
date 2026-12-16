@@ -74,8 +74,7 @@ pub struct Sqlite<S = Pool> {
 }
 
 impl<S: Source> Sqlite<S> {
-    /// A connection from the source, given back when dropped: from the pool, or the
-    /// transaction's own, which fails while taken elsewhere rather than waiting.
+    /// A connection from the source, given back when dropped.
     pub async fn conn(&self) -> Result<S::Conn<'_>, uima_core::Failure> {
         self.source.conn().await
     }

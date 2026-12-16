@@ -54,7 +54,7 @@ mod tests {
     use sqlx::ConnectOptions as _;
     use uima_core::transaction::contract::{self, Probe, concurrency, concurrent_writes};
     use uima_core::{FailureKind, ScopedTransaction, Uuid};
-    use uima_testing::check;
+    use uima_testing::{assert, check};
 
     use super::*;
     use crate::testing::{TestPostgres, test_migrator};
@@ -341,7 +341,7 @@ mod tests {
                 .to_string()
                 .contains("the transaction's connection is in use")
         );
-        let error = tx.conn().await.err().unwrap();
+        assert!(let Err(error) = tx.conn().await);
         check!(error.kind() == FailureKind::Other);
 
         drop(held);

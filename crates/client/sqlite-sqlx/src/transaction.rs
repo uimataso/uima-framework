@@ -46,7 +46,7 @@ mod tests {
 
     use uima_core::transaction::contract::{self, Probe, concurrency};
     use uima_core::{FailureKind, Uuid};
-    use uima_testing::check;
+    use uima_testing::{assert, check};
 
     use super::*;
     use crate::testing::{TestSqlite, test_migrator};
@@ -280,7 +280,7 @@ mod tests {
                 .to_string()
                 .contains("the transaction's connection is in use")
         );
-        let error = tx.conn().await.err().unwrap();
+        assert!(let Err(error) = tx.conn().await);
         check!(error.kind() == FailureKind::Other);
 
         drop(held);
