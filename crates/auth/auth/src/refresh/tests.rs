@@ -273,26 +273,17 @@ async fn without_a_grace_a_token_traded_again_revokes_its_sign_in() {
 }
 
 #[tokio::test]
-async fn without_a_grace_of_refreshes_at_once_at_most_one_gets_a_token() {
+async fn without_a_grace_a_token_traded_again_at_an_earlier_time_revokes_its_sign_in() {
     let issuer = issuer().with_grace(RefreshGrace::ZERO);
     let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+    let first = issuer
+        .refresh::<UserUid>(&issued.token, at(60))
+        .await
+        .unwrap();
 
-    let (a, b, c) = tokio::join!(
-        issuer.refresh::<UserUid>(&issued.token, at(60)),
-        issuer.refresh::<UserUid>(&issued.token, at(60)),
-        issuer.refresh::<UserUid>(&issued.token, at(60)),
-    );
-
-    let mut tokens_got = 0;
-    for result in [a, b, c] {
-        match result {
-            Ok(_) => tokens_got += 1,
-            Err(RefreshError::Reused | RefreshError::Invalid) => {}
-            Err(RefreshError::Failed(failure)) if failure.kind() == FailureKind::Conflict => {}
-            Err(error) => panic!("a refresh failed otherwise: {error:?}"),
-        }
-    }
-    check!(tokens_got <= 1);
+    // As from a node whose clock is a second behind.
+    assert!(let Err(RefreshError::Reused) = issuer.refresh::<UserUid>(&issued.token, at(59)).await);
+    assert!(let Err(RefreshError::Invalid) = issuer.refresh::<UserUid>(&first.token, at(61)).await);
 }
 
 #[tokio::test]
@@ -1243,5 +1234,36 @@ async fn an_issuer_takes_a_store_that_borrows() {
             .await
             .unwrap()
             .is_some()
+    );
+}
+
+#[tokio::test]
+async fn without_a_grace_a_refresh_that_loses_its_rotation_fails_as_a_conflict() {
+    let store = Paused::default();
+    let issuer =
+        Arc::new(RefreshTokenManager::new(store.clone(), IDLE).with_grace(RefreshGrace::ZERO));
+    let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+    let token = RefreshToken::new(issued.token.expose()).unwrap();
+
+    // The token is the newest when this refresh finds it, but its rotate waits.
+    let (at_rotate, go) = store.pause("rotate");
+    let late = tokio::spawn({
+        let issuer = issuer.clone();
+        async move { issuer.refresh::<UserUid>(&token, at(1)).await }
+    });
+    soon(at_rotate).await.unwrap();
+    // Another refresh of the same token rotates first.
+    let first = soon(issuer.refresh::<UserUid>(&issued.token, at(1)))
+        .await
+        .unwrap();
+    go.send(()).unwrap();
+
+    let late = soon(late).await.unwrap();
+
+    assert!(let Err(RefreshError::Failed(failure)) = late);
+    check!(failure.kind() == FailureKind::Conflict);
+    check!(
+        issuer.refresh::<UserUid>(&first.token, at(2)).await.is_ok(),
+        "the sign-in goes on"
     );
 }

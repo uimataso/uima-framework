@@ -575,7 +575,11 @@ fn judge(found: &Found, now: Timestamp, grace: Duration) -> Judged {
     if found.generation == family.generation {
         return Judged::Rotate;
     }
-    if found.generation.checked_add(1) == Some(family.generation) && now < family.rotated_at + grace
+    // A zero grace takes nothing again, even at a `now` before the rotation, as from a node whose
+    // clock is behind.
+    if !grace.is_zero()
+        && found.generation.checked_add(1) == Some(family.generation)
+        && now < family.rotated_at + grace
     {
         return Judged::Again;
     }
