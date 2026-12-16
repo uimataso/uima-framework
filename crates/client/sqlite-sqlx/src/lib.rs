@@ -32,7 +32,6 @@
 //! - `testing`: adds the `testing` module, with `TestSqlite` for a database per test case.
 
 use std::fmt;
-use std::path::Path;
 
 use anyhow::Context as _;
 use sqlx::migrate::{Migration, Migrator};
@@ -48,6 +47,20 @@ mod sqlite_path;
 mod table_prefix;
 #[cfg(feature = "testing")]
 pub mod testing;
+/// Whether the file at `path` is there, failing when its directory isn't.
+async fn file_exists(path: &SqlitePath) -> anyhow::Result<bool> {
+    let is_dir = tokio::fs::metadata(path.dir())
+        .await
+        .is_ok_and(|metadata| metadata.is_dir());
+    anyhow::ensure!(
+        is_dir,
+        "the directory of {path} doesn't exist; create it beforehand"
+    );
+    tokio::fs::try_exists(path.as_path())
+        .await
+        .with_context(|| format!("failed to open {path}"))
+}
+
 #[cfg(all(test, feature = "testing"))]
 mod tests;
 mod transaction;
@@ -78,20 +91,7 @@ impl SqliteClient {
     pub async fn connect(path: &SqlitePath, config: &SqliteConfig) -> anyhow::Result<Self> {
         let failed = || format!("failed to open {path}");
 
-        let dir = match path.as_path().parent() {
-            Some(dir) if !dir.as_os_str().is_empty() => dir,
-            _ => Path::new("."),
-        };
-        let is_dir = tokio::fs::metadata(dir)
-            .await
-            .is_ok_and(|metadata| metadata.is_dir());
-        anyhow::ensure!(
-            is_dir,
-            "the directory of {path} doesn't exist; create it beforehand"
-        );
-        let existed = tokio::fs::try_exists(path.as_path())
-            .await
-            .with_context(failed)?;
+        let existed = file_exists(path).await?;
 
         let options = SqliteConnectOptions::new()
             .filename(path.as_path())

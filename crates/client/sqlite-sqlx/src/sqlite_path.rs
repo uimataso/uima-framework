@@ -39,6 +39,14 @@ impl SqlitePath {
     pub fn as_path(&self) -> &Path {
         Path::new(self.as_str())
     }
+
+    /// The directory the file is in, `.` for a bare file name such as `app.sqlite3`.
+    pub fn dir(&self) -> &Path {
+        match self.as_path().parent() {
+            Some(dir) if !dir.as_os_str().is_empty() => dir,
+            _ => Path::new("."),
+        }
+    }
 }
 
 /// The rule a [`SqlitePath`] breaks, besides its length and characters.
@@ -92,6 +100,20 @@ mod tests {
         }
         check!(SqlitePath::new("a".repeat(4097)).is_err());
         check!(SqlitePath::new("./file:app.db").is_ok());
+    }
+
+    #[test]
+    fn its_directory_is_the_working_one_for_a_bare_file_name() {
+        for (path, dir) in [
+            ("app.sqlite3", "."),
+            ("/data/app.sqlite3", "/data"),
+            ("./a b/app.db", "./a b"),
+        ] {
+            check!(
+                SqlitePath::new(path).unwrap().dir() == Path::new(dir),
+                "{path}"
+            );
+        }
     }
 
     #[test]
