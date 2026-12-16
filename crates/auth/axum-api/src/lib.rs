@@ -4,6 +4,7 @@
 //!   `Option<AccessToken>` when it also serves a request without one.
 //! - [`AccessTokenSecurity`] adds the token's security scheme to the OpenAPI
 //!   document.
+//! - [`bearer`] gives the token a request sends without checking it.
 //!
 //! # Examples
 //!
@@ -128,8 +129,11 @@ impl Modify for AccessTokenSecurity {
     }
 }
 
-/// The token in the `Authorization: Bearer` header of `headers`, if they have one.
-fn bearer(headers: &HeaderMap) -> Option<&str> {
+/// The token in the `Authorization: Bearer` header of `headers`, if they have one,
+/// read as [`AccessToken`] reads it.
+///
+/// For telling who sent a request without letting it in, such as in a rate limit.
+pub fn bearer(headers: &HeaderMap) -> Option<&str> {
     let value = headers.get(AUTHORIZATION)?.to_str().ok()?;
     let (scheme, token) = value.split_once(' ')?;
     let token = token.trim_start();

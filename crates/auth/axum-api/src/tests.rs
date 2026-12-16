@@ -109,6 +109,23 @@ async fn send(ctx: &Ctx, path: &str, authorization: Option<&str>) -> Answer {
     }
 }
 
+#[test]
+fn bearer_takes_the_scheme_in_any_case_and_needs_a_token() {
+    let headers = |value: &str| {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(AUTHORIZATION, value.parse().unwrap());
+        headers
+    };
+
+    for value in ["Bearer abc", "bearer abc", "BEARER  abc"] {
+        check!(bearer(&headers(value)) == Some("abc"), "{value}");
+    }
+    for value in ["Bearer", "Bearer ", "Basic abc", "abc"] {
+        check!(bearer(&headers(value)).is_none(), "{value}");
+    }
+    check!(bearer(&axum::http::HeaderMap::new()).is_none());
+}
+
 #[tokio::test]
 async fn gives_the_claims_of_a_bearer_token_whatever_the_schemes_case() {
     let ctx = ctx();
