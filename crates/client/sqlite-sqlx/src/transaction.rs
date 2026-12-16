@@ -50,7 +50,7 @@ mod tests {
 
     use super::*;
     use crate::testing::{TestSqlite, test_migrator};
-    use crate::{BusyTimeout, MaxConnections, Pool, Source, SqliteConfig};
+    use crate::{BusyTimeout, MaxConnections, SqliteConfig};
 
     const WRITE: &str = "INSERT INTO probes (key) VALUES ($1)";
     const EXISTS: &str = "SELECT EXISTS (SELECT 1 FROM probes WHERE key = $1)";
@@ -222,7 +222,7 @@ mod tests {
         let client = sqlite.isolated_with(&short_busy_timeout()).await;
 
         let mut conn = client.conn().await.unwrap();
-        let _own = Pool::begin(&mut conn).await.unwrap();
+        let _own = conn.begin().await.unwrap();
         let error = client.transaction("second").await.unwrap_err();
         check!(error.kind() == FailureKind::Timeout);
     }
@@ -237,7 +237,7 @@ mod tests {
         tx.write(before).await.unwrap();
         {
             let mut conn = tx.conn().await.unwrap();
-            let mut own = InTransaction::begin(&mut conn).await.unwrap();
+            let mut own = conn.begin().await.unwrap();
             sqlx::query(WRITE)
                 .bind(dropped.to_string())
                 .execute(&mut *own)
@@ -256,7 +256,7 @@ mod tests {
         let tx = client.begin().await.unwrap();
         {
             let mut conn = tx.conn().await.unwrap();
-            let mut own = InTransaction::begin(&mut conn).await.unwrap();
+            let mut own = conn.begin().await.unwrap();
             sqlx::query(WRITE)
                 .bind(released.to_string())
                 .execute(&mut *own)

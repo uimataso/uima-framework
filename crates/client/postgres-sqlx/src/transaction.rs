@@ -58,7 +58,7 @@ mod tests {
 
     use super::*;
     use crate::testing::{TestPostgres, test_migrator};
-    use crate::{AcquireTimeout, MaxConnections, Pool, PostgresConfig, Source};
+    use crate::{AcquireTimeout, MaxConnections, PostgresConfig};
 
     const WRITE: &str = "INSERT INTO probes (key) VALUES ($1::uuid)";
     const EXISTS: &str = "SELECT EXISTS (SELECT 1 FROM probes WHERE key = $1::uuid)";
@@ -284,7 +284,7 @@ mod tests {
         tx.rollback().await.unwrap();
 
         let mut conn = postgres.conn().await.unwrap();
-        let mut own = Pool::begin(&mut conn).await.unwrap();
+        let mut own = conn.begin().await.unwrap();
         check!(isolation(&mut own).await == "read committed");
     }
 
@@ -298,7 +298,7 @@ mod tests {
         tx.write(before).await.unwrap();
         {
             let mut conn = tx.conn().await.unwrap();
-            let mut own = InTransaction::begin(&mut conn).await.unwrap();
+            let mut own = conn.begin().await.unwrap();
             sqlx::query(WRITE)
                 .bind(dropped.to_string())
                 .execute(&mut *own)
@@ -317,7 +317,7 @@ mod tests {
         let tx = postgres.begin().await.unwrap();
         {
             let mut conn = tx.conn().await.unwrap();
-            let mut own = InTransaction::begin(&mut conn).await.unwrap();
+            let mut own = conn.begin().await.unwrap();
             sqlx::query(WRITE)
                 .bind(released.to_string())
                 .execute(&mut *own)

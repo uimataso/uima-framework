@@ -36,7 +36,7 @@
 //!     async fn save(&self, id: i64) -> Result<(), Failure> {
 //!         let mut conn = self.conn().await?;
 //!         // BEGIN IMMEDIATE on the pool, SAVEPOINT in a transaction
-//!         let mut tx = S::begin(&mut conn).await?;
+//!         let mut tx = conn.begin().await?;
 //!         sqlx::query("INSERT INTO pulls (id) VALUES ($1)")
 //!             .bind(id)
 //!             .execute(&mut *tx)
@@ -84,7 +84,7 @@ mod transaction;
 use config::whole_millis;
 pub use config::{AcquireTimeout, BusyTimeout, MaxConnections, SqliteConfig};
 pub use error::SqliteContext;
-pub use source::{InTransaction, Pool, Source};
+pub use source::{Conn, InTransaction, Pool, Source};
 pub use sqlite_path::{SqlitePath, SqlitePathErrorKind};
 pub use table_prefix::{TablePrefix, TablePrefixErrorKind};
 
@@ -104,11 +104,17 @@ pub struct Sqlite<S = Pool> {
 impl<S: Source> Sqlite<S> {
     /// A connection from the source, given back when dropped.
     ///
+    /// In a transaction it fails as [`Other`](uima_core::FailureKind::Other), rather
+    /// than waiting, while a connection taken before is still held, as one taken while
+    /// calling another port of the same transaction would wait for itself.
+    ///
     /// A repo changes no setting on it with `PRAGMA`, which stays on a pooled
     /// connection for whoever takes it next, even when set in a transaction that rolls
     /// back.
-    pub async fn conn(&self) -> Result<S::Conn<'_>, uima_core::Failure> {
-        self.source.conn().await
+    pub async fn conn(&self) -> Result<Conn<'_, S>, uima_core::Failure> {
+        Ok(Conn {
+            inner: self.source.conn().await?,
+        })
     }
 }
 

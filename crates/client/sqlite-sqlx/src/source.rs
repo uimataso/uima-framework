@@ -1,7 +1,8 @@
-//! [`Source`] and the two sources there are, [`Pool`] and [`InTransaction`].
+//! [`Source`] and the two sources there are, [`Pool`] and [`InTransaction`], with
+//! [`Conn`], a connection taken from either.
 
 use std::fmt;
-use std::ops::DerefMut;
+use std::ops::{Deref, DerefMut};
 
 use sqlx::pool::PoolConnection;
 use sqlx::{Acquire as _, SqliteConnection, SqlitePool};
@@ -22,23 +23,42 @@ pub(crate) const BEGIN: &str = "BEGIN IMMEDIATE";
 /// connection of an open transaction ([`InTransaction`]).
 ///
 /// It is sealed, so [`Pool`] and [`InTransaction`] are the only sources.
-pub trait Source: fmt::Debug + Send + Sync + sealed::Sealed {
-    /// A connection taken from the source, given back when dropped.
-    type Conn<'a>: DerefMut<Target = SqliteConnection> + Send
-    where
-        Self: 'a;
+pub trait Source: fmt::Debug + Send + Sync + sealed::Sealed {}
 
-    /// Takes a connection.
-    fn conn(&self) -> impl Future<Output = Result<Self::Conn<'_>, Failure>> + Send;
+/// A connection taken from a [`Source`], given back when dropped.
+pub struct Conn<'a, S: Source + 'a> {
+    pub(crate) inner: S::Conn<'a>,
+}
 
-    /// Begins the repo's own transaction on `conn`, a connection from this source.
+impl<S: Source> Conn<'_, S> {
+    /// Begins the repo's own transaction on the connection.
     ///
     /// On the pool it begins with `BEGIN IMMEDIATE`, and in a transaction it is a
     /// `SAVEPOINT`, so the repo's statements land all or none either way. A repo begins
     /// with this, not with sqlx's `begin`, whose plain `BEGIN` is deferred.
-    fn begin(
-        conn: &mut SqliteConnection,
-    ) -> impl Future<Output = Result<sqlx::Transaction<'_, sqlx::Sqlite>, Failure>> + Send;
+    pub async fn begin(&mut self) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>, Failure> {
+        S::begin(&mut self.inner).await
+    }
+}
+
+impl<S: Source> Deref for Conn<'_, S> {
+    type Target = SqliteConnection;
+
+    fn deref(&self) -> &SqliteConnection {
+        &self.inner
+    }
+}
+
+impl<S: Source> DerefMut for Conn<'_, S> {
+    fn deref_mut(&mut self) -> &mut SqliteConnection {
+        &mut self.inner
+    }
+}
+
+impl<S: Source> fmt::Debug for Conn<'_, S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Conn").finish_non_exhaustive()
+    }
 }
 
 /// The pool's connections, one per statement or per repo's own transaction.
@@ -48,7 +68,9 @@ pub struct Pool {
     pub(crate) path: SqlitePath,
 }
 
-impl Source for Pool {
+impl Source for Pool {}
+
+impl sealed::Sealed for Pool {
     type Conn<'a> = PoolConnection<sqlx::Sqlite>;
 
     async fn conn(&self) -> Result<Self::Conn<'_>, Failure> {
@@ -86,14 +108,11 @@ pub struct InTransaction {
     pub(crate) tx: Mutex<sqlx::Transaction<'static, sqlx::Sqlite>>,
 }
 
-impl Source for InTransaction {
+impl Source for InTransaction {}
+
+impl sealed::Sealed for InTransaction {
     type Conn<'a> = MappedMutexGuard<'a, SqliteConnection>;
 
-    /// Takes the transaction's connection.
-    ///
-    /// Fails as [`Other`](FailureKind::Other), rather than waiting, while a connection
-    /// taken before is still held, as one taken while calling another port of the same
-    /// transaction would wait for itself.
     async fn conn(&self) -> Result<Self::Conn<'_>, Failure> {
         let guard = self.tx.try_lock().map_err(|_| {
             Failure::new(
@@ -116,9 +135,23 @@ impl Source for InTransaction {
     }
 }
 
-mod sealed {
-    pub trait Sealed {}
+pub(crate) mod sealed {
+    use super::*;
 
-    impl Sealed for super::Pool {}
-    impl Sealed for super::InTransaction {}
+    /// How a source takes a connection and begins on it, kept in the crate so a repo
+    /// begins only through [`Conn::begin`].
+    pub trait Sealed {
+        /// A connection taken from the source, given back when dropped.
+        type Conn<'a>: DerefMut<Target = SqliteConnection> + Send
+        where
+            Self: 'a;
+
+        /// Takes a connection.
+        fn conn(&self) -> impl Future<Output = Result<Self::Conn<'_>, Failure>> + Send;
+
+        /// Begins a transaction on `conn`, a connection from this source.
+        fn begin(
+            conn: &mut SqliteConnection,
+        ) -> impl Future<Output = Result<sqlx::Transaction<'_, sqlx::Sqlite>, Failure>> + Send;
+    }
 }

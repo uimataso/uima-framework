@@ -36,7 +36,7 @@
 //!     async fn save(&self, id: i64) -> Result<(), Failure> {
 //!         let mut conn = self.conn().await?;
 //!         // BEGIN on the pool, SAVEPOINT in a transaction
-//!         let mut tx = S::begin(&mut conn).await?;
+//!         let mut tx = conn.begin().await?;
 //!         sqlx::query("INSERT INTO pulls (id) VALUES ($1)")
 //!             .bind(id)
 //!             .execute(&mut *tx)
@@ -83,7 +83,7 @@ pub use error::PgContext;
 pub use max_connections::{InvalidMaxConnections, MaxConnections};
 pub use postgres_url::{PostgresUrl, PostgresUrlErrorKind};
 pub use schema::{Schema, SchemaErrorKind};
-pub use source::{InTransaction, Pool, Source};
+pub use source::{Conn, InTransaction, Pool, Source};
 
 /// One database, reached through its pool or through an open transaction.
 ///
@@ -97,13 +97,19 @@ pub struct Postgres<S = Pool> {
 impl<S: Source> Postgres<S> {
     /// A connection from the source, given back when dropped.
     ///
+    /// In a transaction it fails as [`Other`](uima_core::FailureKind::Other), rather
+    /// than waiting, while a connection taken before is still held, as one taken while
+    /// calling another port of the same transaction would wait for itself.
+    ///
     /// A repo changes no setting on it. One changed for the session stays on a pooled
     /// connection for whoever takes it next, and one changed with `SET LOCAL` in a
     /// repo's own transaction outlives a `SAVEPOINT`'s release. A repo takes an
     /// advisory lock inside a transaction with `pg_advisory_xact_lock`, which ends with
     /// it.
-    pub async fn conn(&self) -> Result<S::Conn<'_>, uima_core::Failure> {
-        self.source.conn().await
+    pub async fn conn(&self) -> Result<Conn<'_, S>, uima_core::Failure> {
+        Ok(Conn {
+            inner: self.source.conn().await?,
+        })
     }
 }
 
