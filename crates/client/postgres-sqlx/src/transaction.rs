@@ -1,8 +1,8 @@
-//! [`PostgresTransaction`], a Postgres transaction as a [`UnitOfWork`].
+//! [`PostgresTransaction`], a Postgres transaction as a [`Transaction`].
 
 use sqlx::PgConnection;
 use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard};
-use uima_core::{Failure, HasUnitOfWork, UnitOfWork};
+use uima_core::{Failure, HasTransaction, Transaction};
 
 use crate::PostgresClient;
 use crate::error::failure;
@@ -32,8 +32,8 @@ impl PostgresTransaction {
     }
 }
 
-impl HasUnitOfWork for PostgresClient {
-    type Uow = PostgresTransaction;
+impl HasTransaction for PostgresClient {
+    type Tx = PostgresTransaction;
 
     async fn begin(&self) -> Result<PostgresTransaction, Failure> {
         let tx = self.pool.begin().await.map_err(failure)?;
@@ -41,7 +41,7 @@ impl HasUnitOfWork for PostgresClient {
     }
 }
 
-impl UnitOfWork for PostgresTransaction {
+impl Transaction for PostgresTransaction {
     /// Fails when a statement failed earlier, since Postgres then answers `COMMIT` by
     /// rolling back without an error. A deferred constraint fails here as a
     /// [`Failure`], so a port whose contract names it checks it first with
@@ -67,8 +67,8 @@ mod tests {
     use std::task::Poll;
 
     use sqlx::ConnectOptions as _;
-    use uima_core::unit_of_work::contract::{self, Probe, concurrency, concurrent_writes};
-    use uima_core::{FailureKind, ScopedUow, Uuid};
+    use uima_core::transaction::contract::{self, Probe, concurrency, concurrent_writes};
+    use uima_core::{FailureKind, ScopedTransaction, Uuid};
     use uima_testing::check;
 
     use super::*;
@@ -168,26 +168,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_unit_of_work_fails_with_the_kind_of_its_cause() {
+    async fn a_transaction_fails_with_the_kind_of_its_cause() {
         let server = TestPostgres::start(&test_migrator().await).await;
 
         a_deferred_constraint_fails_the_commit(&server).await;
         begin_gives_up_on_a_full_pool_as_a_timeout(&server).await;
-        ending_a_unit_of_work_on_a_lost_connection_is_unavailable(&server).await;
+        ending_a_transaction_on_a_lost_connection_is_unavailable(&server).await;
         a_commit_that_conflicts_is_a_conflict(&server).await;
     }
 
     async fn a_deferred_constraint_fails_the_commit(server: &TestPostgres) {
-        let uow = server.isolated().await.uow("create group").await.unwrap();
+        let tx = server
+            .isolated()
+            .await
+            .transaction("create group")
+            .await
+            .unwrap();
         sqlx::raw_sql(
             "CREATE TEMP TABLE deferred (key INT UNIQUE DEFERRABLE INITIALLY DEFERRED); \
              INSERT INTO deferred VALUES (1), (1)",
         )
-        .execute(&mut *uow.conn().await.unwrap())
+        .execute(&mut *tx.conn().await.unwrap())
         .await
         .unwrap();
 
-        let error = uow.commit().await.unwrap_err();
+        let error = tx.commit().await.unwrap_err();
         check!(error.to_string() == "failed to commit create group");
         check!(error.kind() == FailureKind::Other);
     }
@@ -203,16 +208,16 @@ mod tests {
         let postgres = server.isolated_with(&config).await;
 
         let _held = postgres.pool().acquire().await.unwrap();
-        let error = postgres.uow("create group").await.unwrap_err();
+        let error = postgres.transaction("create group").await.unwrap_err();
         check!(error.to_string() == "failed to begin create group");
         check!(error.kind() == FailureKind::Timeout);
     }
 
-    /// A unit of work whose connection the server has closed.
-    async fn cut_off(postgres: &PostgresClient) -> ScopedUow<PostgresTransaction> {
-        let uow = postgres.uow("create group").await.unwrap();
+    /// A transaction whose connection the server has closed.
+    async fn cut_off(postgres: &PostgresClient) -> ScopedTransaction<PostgresTransaction> {
+        let tx = postgres.transaction("create group").await.unwrap();
         let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-            .fetch_one(&mut *uow.conn().await.unwrap())
+            .fetch_one(&mut *tx.conn().await.unwrap())
             .await
             .unwrap();
         // Waits until the backend has exited.
@@ -221,10 +226,10 @@ mod tests {
             .execute(postgres.pool())
             .await
             .unwrap();
-        uow
+        tx
     }
 
-    async fn ending_a_unit_of_work_on_a_lost_connection_is_unavailable(server: &TestPostgres) {
+    async fn ending_a_transaction_on_a_lost_connection_is_unavailable(server: &TestPostgres) {
         let postgres = server.isolated().await;
 
         let error = cut_off(&postgres).await.commit().await.unwrap_err();
@@ -236,10 +241,10 @@ mod tests {
         check!(error.kind() == FailureKind::Unavailable);
     }
 
-    /// A serializable unit of work that has read the probes.
-    async fn serializable(postgres: &PostgresClient) -> ScopedUow<PostgresTransaction> {
-        let uow = postgres.uow("create group").await.unwrap();
-        let mut conn = uow.conn().await.unwrap();
+    /// A serializable transaction that has read the probes.
+    async fn serializable(postgres: &PostgresClient) -> ScopedTransaction<PostgresTransaction> {
+        let tx = postgres.transaction("create group").await.unwrap();
+        let mut conn = tx.conn().await.unwrap();
         sqlx::query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
             .execute(&mut *conn)
             .await
@@ -249,7 +254,7 @@ mod tests {
             .await
             .unwrap();
         drop(conn);
-        uow
+        tx
     }
 
     async fn a_commit_that_conflicts_is_a_conflict(server: &TestPostgres) {

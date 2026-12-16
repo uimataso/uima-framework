@@ -6,7 +6,7 @@ use uima_auth::refresh::{
     RefreshTokenManager, RefreshTokenRotator as _, contract,
 };
 use uima_client_sqlite_sqlx::testing::TestSqlite;
-use uima_core::{HasUnitOfWork as _, UnitOfWork as _};
+use uima_core::{HasTransaction as _, Transaction as _};
 use uima_migrations_lock::check_migrations_lock;
 use uima_testing::{assert, check};
 
