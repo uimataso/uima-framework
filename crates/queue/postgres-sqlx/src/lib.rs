@@ -2,30 +2,38 @@
 //!
 //! # Examples
 //!
-//! An app adds tasks in its transaction by implementing [`TaskQueue`] on it:
+//! The app keeps [`PostgresTasks`] beside its client, and lends a queue on the
+//! client's connection, so with `Db<InTransaction>` as its transaction a task added
+//! in it is kept only if it commits. A worker runs the tasks with a
+//! [`PostgresTaskStore`] of its own.
 //!
 //! ```no_run
-//! use uima_client_postgres_sqlx::{InTransaction, Postgres, Schema};
-//! use uima_core::PortResult;
-//! use uima_queue::{Task, TaskQueue};
-//! use uima_queue_postgres_sqlx::{PostgresTaskStore, migrator};
+//! use uima_client_postgres_sqlx::{Pool, Postgres, Schema, Source};
+//! use uima_queue::TaskQueueOn;
+//! use uima_queue_postgres_sqlx::{PostgresTaskQueue, PostgresTaskStore, PostgresTasks, migrator};
 //!
-//! struct Transaction {
-//!     postgres: Postgres<InTransaction>,
-//!     tasks: PostgresTaskStore,
+//! struct Db<S = Pool> {
+//!     postgres: Postgres<S>,
+//!     tasks: PostgresTasks,
 //! }
 //!
-//! impl TaskQueue for Transaction {
-//!     async fn enqueue<T: Task>(&self, task: &T) -> PortResult<()> {
-//!         let mut conn = self.postgres.conn().await?;
-//!         self.tasks.enqueue_on(&mut *conn, task).await
+//! impl<S: Source> TaskQueueOn for Db<S> {
+//!     type Queue<'a>
+//!         = PostgresTaskQueue<'a, S>
+//!     where
+//!         Self: 'a;
+//!
+//!     fn queue_on(&self) -> PostgresTaskQueue<'_, S> {
+//!         self.tasks.on(&self.postgres)
 //!     }
 //! }
 //!
-//! async fn tasks(postgres: Postgres) -> anyhow::Result<PostgresTaskStore> {
+//! async fn db(postgres: Postgres) -> anyhow::Result<(Db, PostgresTaskStore)> {
 //!     let schema = Schema::new("queue")?;
 //!     postgres.migrate_in(&schema, migrator()).await?;
-//!     Ok(PostgresTaskStore::new(postgres, &schema))
+//!     let tasks = PostgresTasks::new(&schema);
+//!     let store = tasks.store(postgres.clone());
+//!     Ok((Db { postgres, tasks }, store))
 //! }
 //! ```
 //!
@@ -54,11 +62,11 @@ use std::time::Duration;
 use anyhow::Context as _;
 use sqlx::PgExecutor;
 use sqlx::migrate::Migrator;
-use uima_client_postgres_sqlx::{PgContext as _, Postgres, Schema};
+use uima_client_postgres_sqlx::{PgContext as _, Pool, Postgres, Schema, Source};
 use uima_core::PortResult;
 use uima_queue::{
-    Claim, ClaimedTask, Payload, Task, TaskId, TaskKind, TaskQueue, TaskStats, TaskStore, Written,
-    error_text,
+    Claim, ClaimedTask, Payload, Task, TaskId, TaskKind, TaskQueue, TaskQueueOn, TaskStats,
+    TaskStore, Written, error_text,
 };
 
 /// The migrations that make the `uima_tasks` table, to run with
@@ -75,39 +83,74 @@ pub fn migrator() -> &'static Migrator {
     &MIGRATOR
 }
 
-/// A [`TaskStore`] on the `uima_tasks` table of a schema, which [`migrator`] makes.
+/// The `uima_tasks` table of a schema, which [`migrator`] makes, holding no
+/// connection.
 ///
-/// As a [`TaskQueue`] it adds a task on a connection of its own, outside any
-/// transaction. For one inside, use [`enqueue_on`](Self::enqueue_on).
+/// An app keeps it beside its client and lends a [`PostgresTaskQueue`] with
+/// [`on`](Self::on), so no field is a queue stuck on the pool.
 #[derive(Debug, Clone)]
-pub struct PostgresTaskStore {
-    postgres: Postgres,
+pub struct PostgresTasks {
     /// `uima_tasks` in its schema.
     table: Arc<str>,
 }
 
-impl PostgresTaskStore {
-    /// A store on `postgres`, in `schema`, where [`migrator`] must have run.
-    pub fn new(postgres: Postgres, schema: &Schema) -> Self {
+impl PostgresTasks {
+    /// The table in `schema`, where [`migrator`] must have run.
+    pub fn new(schema: &Schema) -> Self {
         Self {
-            postgres,
             table: schema.table("uima_tasks").into(),
         }
     }
 
-    /// Adds `task` on `e`, such as a transaction's connection.
-    pub async fn enqueue_on<'c, T: Task>(
-        &self,
-        e: impl PgExecutor<'c>,
-        task: &T,
-    ) -> PortResult<()> {
-        query::insert(e, &self.table, T::KIND, &Payload::of(task)?).await
+    /// A queue that adds tasks on `postgres`'s connection, in its transaction when it
+    /// is one.
+    pub fn on<'a, S: Source>(&'a self, postgres: &'a Postgres<S>) -> PostgresTaskQueue<'a, S> {
+        PostgresTaskQueue {
+            postgres,
+            table: &self.table,
+        }
+    }
+
+    /// The store a worker runs tasks with, on `postgres`'s pool.
+    ///
+    /// It is for a worker and tests. A use case's context lends a queue with
+    /// [`on`](Self::on) instead, so its transaction lends one on its own connection.
+    pub fn store(&self, postgres: Postgres) -> PostgresTaskStore {
+        PostgresTaskStore {
+            postgres,
+            tasks: self.clone(),
+        }
     }
 }
 
-impl TaskQueue for PostgresTaskStore {
+/// A [`TaskQueue`] on a [`Postgres`]'s connection, lent by [`PostgresTasks::on`].
+#[derive(Debug)]
+pub struct PostgresTaskQueue<'a, S: Source> {
+    postgres: &'a Postgres<S>,
+    table: &'a str,
+}
+
+impl<S: Source> TaskQueue for PostgresTaskQueue<'_, S> {
     async fn enqueue<T: Task>(&self, task: &T) -> PortResult<()> {
-        self.enqueue_on(self.postgres.pool(), task).await
+        let payload = Payload::of(task)?;
+        let mut conn = self.postgres.conn().await?;
+        query::insert(&mut *conn, self.table, T::KIND, &payload).await
+    }
+}
+
+/// A [`TaskStore`] on a [`PostgresTasks`] table, on the pool, from
+/// [`PostgresTasks::store`].
+#[derive(Debug, Clone)]
+pub struct PostgresTaskStore {
+    postgres: Postgres,
+    tasks: PostgresTasks,
+}
+
+impl TaskQueueOn for PostgresTaskStore {
+    type Queue<'a> = PostgresTaskQueue<'a, Pool>;
+
+    fn queue_on(&self) -> PostgresTaskQueue<'_, Pool> {
+        self.tasks.on(&self.postgres)
     }
 }
 
@@ -118,11 +161,11 @@ impl TaskStore for PostgresTaskStore {
         limit: u32,
         lease: Duration,
     ) -> PortResult<Vec<ClaimedTask>> {
-        query::claim(self.postgres.pool(), &self.table, kind, limit, lease).await
+        query::claim(self.postgres.pool(), &self.tasks.table, kind, limit, lease).await
     }
 
     async fn complete(&self, claim: &Claim) -> PortResult<Written> {
-        query::delete(self.postgres.pool(), &self.table, claim).await
+        query::delete(self.postgres.pool(), &self.tasks.table, claim).await
     }
 
     async fn retry(
@@ -132,7 +175,14 @@ impl TaskStore for PostgresTaskStore {
         error: &(dyn Error + Send + Sync),
     ) -> PortResult<Written> {
         let error = error_text(error);
-        query::set_due(self.postgres.pool(), &self.table, claim, delay, &error).await
+        query::set_due(
+            self.postgres.pool(),
+            &self.tasks.table,
+            claim,
+            delay,
+            &error,
+        )
+        .await
     }
 
     async fn give_up(
@@ -141,13 +191,78 @@ impl TaskStore for PostgresTaskStore {
         error: &(dyn Error + Send + Sync),
     ) -> PortResult<Written> {
         let error = error_text(error);
-        query::set_given_up(self.postgres.pool(), &self.table, claim, &error).await
+        query::set_given_up(self.postgres.pool(), &self.tasks.table, claim, &error).await
     }
 
     async fn stats(&self, kind: TaskKind) -> PortResult<TaskStats> {
-        query::stats(self.postgres.pool(), &self.table, kind).await
+        query::stats(self.postgres.pool(), &self.tasks.table, kind).await
     }
 }
+
+/// A queue can't be used once its transaction ends:
+///
+/// ```compile_fail
+/// # use uima_client_postgres_sqlx::Postgres;
+/// # use uima_core::{HasTransaction as _, Transaction as _};
+/// # use uima_queue::TaskQueue as _;
+/// # use uima_queue_postgres_sqlx::PostgresTasks;
+/// # #[derive(serde::Serialize, serde::Deserialize)]
+/// # struct Ping;
+/// # impl uima_queue::Task for Ping {
+/// #     const KIND: uima_queue::TaskKind = uima_queue::TaskKind::from_static("ping");
+/// # }
+/// async fn add(postgres: &Postgres, tasks: &PostgresTasks) -> anyhow::Result<()> {
+///     let tx = postgres.begin().await?;
+///     let queue = tasks.on(&tx);
+///     tx.commit().await?;
+///     queue.enqueue(&Ping).await?;
+///     Ok(())
+/// }
+/// ```
+///
+/// A transaction lends no queue on the pool:
+///
+/// ```compile_fail
+/// # use uima_client_postgres_sqlx::{InTransaction, Postgres};
+/// # use uima_queue::TaskQueueOn;
+/// # use uima_queue_postgres_sqlx::{PostgresTaskQueue, PostgresTasks};
+/// struct Tx {
+///     postgres: Postgres<InTransaction>,
+///     pool: Postgres,
+///     tasks: PostgresTasks,
+/// }
+///
+/// impl TaskQueueOn for Tx {
+///     type Queue<'a> = PostgresTaskQueue<'a, InTransaction>;
+///
+///     fn queue_on(&self) -> PostgresTaskQueue<'_, InTransaction> {
+///         self.tasks.on(&self.pool)
+///     }
+/// }
+/// ```
+///
+/// Nor a queue on a connection it doesn't hold:
+///
+/// ```compile_fail
+/// # use uima_client_postgres_sqlx::{Pool, Postgres};
+/// # use uima_queue::TaskQueueOn;
+/// # use uima_queue_postgres_sqlx::{PostgresTaskQueue, PostgresTasks};
+/// struct Ctx {
+///     postgres: Postgres,
+///     tasks: PostgresTasks,
+/// }
+///
+/// impl TaskQueueOn for Ctx {
+///     type Queue<'a> = PostgresTaskQueue<'a, Pool>;
+///
+///     fn queue_on(&self) -> PostgresTaskQueue<'_, Pool> {
+///         let postgres = self.postgres.clone();
+///         self.tasks.on(&postgres)
+///     }
+/// }
+/// ```
+#[cfg(doctest)]
+struct MisusesDontCompile;
 
 mod query {
     use indoc::formatdoc;
@@ -385,7 +500,7 @@ mod tests {
         // Beside another migrator's, as two crates share a schema.
         postgres.migrate_in(&schema, &app()).await.unwrap();
         postgres.migrate_in(&schema, migrator()).await.unwrap();
-        let store = PostgresTaskStore::new(postgres.clone(), &schema);
+        let store = PostgresTasks::new(&schema).store(postgres.clone());
         (postgres, store)
     }
 
@@ -394,9 +509,7 @@ mod tests {
 
         for (key, commit) in [("rolled back", false), ("committed", true)] {
             let tx = postgres.begin().await.unwrap();
-            let mut conn = tx.conn().await.unwrap();
-            store.enqueue_on(&mut *conn, &file(key)).await.unwrap();
-            drop(conn);
+            store.tasks.on(&tx).enqueue(&file(key)).await.unwrap();
             check!(claim(&store).await == [], "before the end");
             if commit {
                 tx.commit().await.unwrap();
@@ -449,7 +562,7 @@ mod tests {
         store.enqueue(&file("free")).await.unwrap();
 
         let mut tx = postgres.pool().begin().await.unwrap();
-        let taken = query::claim(&mut *tx, &store.table, DeleteFile::KIND, 1, LEASE).await;
+        let taken = query::claim(&mut *tx, &store.tasks.table, DeleteFile::KIND, 1, LEASE).await;
         check!(taken.unwrap().len() == 1);
 
         check!(claim(&store).await == [file("free")]);
@@ -498,7 +611,7 @@ mod tests {
         for name in ["media", "mail"] {
             let schema = Schema::new(name).unwrap();
             postgres.migrate_in(&schema, migrator()).await.unwrap();
-            let store = PostgresTaskStore::new(postgres.clone(), &schema);
+            let store = PostgresTasks::new(&schema).store(postgres.clone());
             store.enqueue(&file(name)).await.unwrap();
             // Its function adds to its own table too.
             sqlx::raw_sql(sqlx::AssertSqlSafe(format!(

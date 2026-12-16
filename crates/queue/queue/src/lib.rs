@@ -49,4 +49,4 @@ pub mod testing;
 #[cfg(feature = "testing")]
 pub use store::contract;
 pub use store::{Claim, ClaimedTask, ERROR_LEN, TaskId, TaskStats, TaskStore, Written, error_text};
-pub use task::{HasTaskQueue, Payload, Task, TaskKind, TaskQueue, UnreadablePayload};
+pub use task::{HasTaskQueue, Payload, Task, TaskKind, TaskQueue, TaskQueueOn, UnreadablePayload};
