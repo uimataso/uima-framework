@@ -149,7 +149,8 @@ impl TaskStore for SqliteTaskStore {
 const ERROR_LEN: usize = 2048;
 
 /// `error` and its causes, joined by `: `, without NULs, and cut to [`ERROR_LEN`]
-/// characters, the last of them a `…` when cut.
+/// characters, the last of them a `…` when cut. SQLite's `TEXT` holds a NUL, but a
+/// task's error is the same text whichever store keeps it.
 fn error_text(error: &dyn Error) -> String {
     let mut chain = error.to_string();
     let mut cause = error.source();
@@ -386,6 +387,7 @@ mod tests {
 
         // The store's own cases, on the directory the contract ran in.
 
+        claims_at_once_never_take_one_task_twice(&sqlite).await;
         a_task_is_added_only_if_its_transaction_commits(&sqlite).await;
         a_trigger_adds_a_task_in_its_transaction(&sqlite).await;
         a_trigger_s_task_is_kept_from_a_temporary_table(&sqlite).await;
@@ -430,6 +432,36 @@ mod tests {
         sqlite.migrate_in(&prefix, migrator()).await.unwrap();
         let store = SqliteTaskStore::new(sqlite.clone(), &prefix);
         (sqlite, store)
+    }
+
+    /// As writes take turns, a claim sees none of the tasks another took.
+    async fn claims_at_once_never_take_one_task_twice(sqlite: &TestSqlite) {
+        let (_, store) = isolated(sqlite).await;
+        for i in 0..50 {
+            store.enqueue(&file(&i.to_string())).await.unwrap();
+        }
+
+        let claims: Vec<_> = (0..10)
+            .map(|_| {
+                let store = store.clone();
+                tokio::spawn(async move { store.claim(DeleteFile::KIND, 10, LEASE).await })
+            })
+            .collect();
+        let mut ids = Vec::new();
+        for claim in claims {
+            ids.extend(
+                claim
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .iter()
+                    .map(|task| task.claim.id),
+            );
+        }
+
+        ids.sort();
+        ids.dedup();
+        check!(ids.len() == 50);
     }
 
     async fn a_task_is_added_only_if_its_transaction_commits(sqlite: &TestSqlite) {
