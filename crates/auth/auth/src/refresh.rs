@@ -209,7 +209,7 @@ impl<S: RefreshTokenStore> RefreshTokenManager<S> {
     /// The manager taking a token traded in again for `grace` after it was traded,
     /// instead of [`RefreshGrace::DEFAULT`].
     ///
-    /// With [`RefreshGrace::ZERO`], a token is never taken again: of refreshes of one
+    /// With [`RefreshGrace::ZERO`], a token is never taken again. Of refreshes of one
     /// token at once, at most one gets the next token, and the others fail as a
     /// conflict or, when one finds the token already traded, revoke the sign-in. A
     /// client must then send one refresh at a time.
@@ -518,7 +518,7 @@ uima_core::duration!(
 );
 
 impl RefreshGrace {
-    /// No grace: a token traded in is never taken again.
+    /// No grace, so a token traded in is never taken again.
     pub const ZERO: Self = Self::MIN;
     /// The grace of a manager not given one, 10 seconds.
     pub const DEFAULT: Self = Self::from_secs(10);

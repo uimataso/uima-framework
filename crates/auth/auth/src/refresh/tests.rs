@@ -261,29 +261,24 @@ async fn a_grace_given_ends_that_long_after_the_token_was_traded() {
 
 #[tokio::test]
 async fn without_a_grace_a_token_traded_again_revokes_its_sign_in() {
-    let issuer = issuer().with_grace(RefreshGrace::ZERO);
-    let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
-    let first = issuer
-        .refresh::<UserUid>(&issued.token, at(60))
-        .await
-        .unwrap();
+    // Right after its refresh, and a second before it, as from a node whose clock is behind.
+    for again_at in [at(60), at(59)] {
+        let issuer = issuer().with_grace(RefreshGrace::ZERO);
+        let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
+        let first = issuer
+            .refresh::<UserUid>(&issued.token, at(60))
+            .await
+            .unwrap();
 
-    assert!(let Err(RefreshError::Reused) = issuer.refresh::<UserUid>(&issued.token, at(60)).await);
-    assert!(let Err(RefreshError::Invalid) = issuer.refresh::<UserUid>(&first.token, at(61)).await);
-}
-
-#[tokio::test]
-async fn without_a_grace_a_token_traded_again_at_an_earlier_time_revokes_its_sign_in() {
-    let issuer = issuer().with_grace(RefreshGrace::ZERO);
-    let issued = issuer.issue(&UserUid::generate(), at(0)).await.unwrap();
-    let first = issuer
-        .refresh::<UserUid>(&issued.token, at(60))
-        .await
-        .unwrap();
-
-    // As from a node whose clock is a second behind.
-    assert!(let Err(RefreshError::Reused) = issuer.refresh::<UserUid>(&issued.token, at(59)).await);
-    assert!(let Err(RefreshError::Invalid) = issuer.refresh::<UserUid>(&first.token, at(61)).await);
+        assert!(
+            let Err(RefreshError::Reused) = issuer.refresh::<UserUid>(&issued.token, again_at).await,
+            "again at {again_at}"
+        );
+        assert!(
+            let Err(RefreshError::Invalid) = issuer.refresh::<UserUid>(&first.token, at(61)).await,
+            "again at {again_at}"
+        );
+    }
 }
 
 #[tokio::test]
