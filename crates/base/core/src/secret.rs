@@ -2,7 +2,8 @@
 
 use std::fmt;
 
-/// A value that must stay out of logs and error messages, such as a password or a URL holding one.
+/// A value that must stay out of logs and error messages, such as a password or a
+/// URL holding one.
 ///
 /// ```
 /// use uima_core::Secret;
@@ -12,9 +13,10 @@ use std::fmt;
 /// assert_eq!(format!("{token:?}"), "Secret(***)");
 /// ```
 ///
-/// Reading it takes `expose` or `into_inner`, so the code that reads it shows that it does. It
-/// has no `Display`, `Deref`, comparison or serde, and `Debug` prints `Secret(***)`. For a string
-/// with rules, such as an API key, define a type with [`secret!`](crate::secret) instead.
+/// Reading it takes `expose` or `into_inner`, so the code that reads it shows that
+/// it does. It has no `Display`, `Deref`, comparison or serde, and `Debug` prints
+/// `Secret(***)`. For a string with rules, such as an API key, define a type with
+/// [`secret!`](crate::secret) instead.
 #[derive(Clone)]
 pub struct Secret<T>(T);
 

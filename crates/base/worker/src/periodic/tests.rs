@@ -14,8 +14,9 @@ use uima_runtime::TimeoutExt as _;
 
 const EVERY: Period = Period::from_secs(10);
 
-/// Longer than any test's runner takes, so one that keeps waiting fails instead of hanging. One
-/// that never waits still hangs, since the paused clock only moves while the runtime is idle.
+/// Longer than any test's runner takes, so one that keeps waiting fails instead of
+/// hanging. One that never waits still hangs, since the paused clock only moves
+/// while the runtime is idle.
 const GIVE_UP: Duration = Duration::from_secs(3600);
 
 /// Spawns `subsystem`, which compiles only while any subsystem can be spawned.
@@ -34,8 +35,9 @@ enum Outcome {
     Panic,
 }
 
-/// A job that plays a script of runs, each taking its time and ending in its outcome, records when
-/// each started, and cancels its token when the last run starts.
+/// A job that plays a script of runs, each taking its time and ending in its
+/// outcome, records when each started, and cancels its token when the last run
+/// starts.
 struct Script {
     runs: Vec<(Duration, Outcome)>,
     done: usize,
@@ -92,8 +94,8 @@ fn secs(started: &Mutex<Vec<Duration>>) -> Vec<u64> {
         .collect()
 }
 
-/// When each run of `runs` started, in seconds since the job did, run with `behavior` and
-/// `first_run`, and what the job ended with.
+/// When each run of `runs` started, in seconds since the job did, run with
+/// `behavior` and `first_run`, and what the job ended with.
 async fn play(
     behavior: Behavior,
     first_run: FirstRun,
@@ -270,7 +272,8 @@ async fn a_failed_or_panicking_run_is_followed_on_schedule() {
     );
 }
 
-/// A job whose first run panics before it gives its future, and whose second cancels its token.
+/// A job whose first run panics before it gives its future, and whose second
+/// cancels its token.
 struct Eager(Arc<AtomicUsize>);
 
 impl Job for Eager {
@@ -377,8 +380,8 @@ async fn cancelling_ends_it_while_it_waits_for_the_next_run() {
     check!(Instant::now() - launched == Duration::from_secs(5));
 }
 
-/// A job that counts its runs, and fails a run that starts already cancelled, as a job checking
-/// `cancel` does.
+/// A job that counts its runs, and fails a run that starts already cancelled, as a
+/// job checking `cancel` does.
 struct Stopper(Arc<AtomicUsize>);
 
 impl Job for Stopper {
@@ -452,8 +455,8 @@ async fn any_period_from_a_nanosecond_to_the_longest_runs_until_cancelled() {
     }
 }
 
-/// A job whose runs end in `outcomes` in turn, each a second long on `clock`, and that records
-/// `clock`'s time at the end of each.
+/// A job whose runs end in `outcomes` in turn, each a second long on `clock`, and
+/// that records `clock`'s time at the end of each.
 struct Wall {
     outcomes: Vec<Outcome>,
     clock: SimulatedClock,
@@ -504,7 +507,8 @@ struct Seen {
     runs: BTreeMap<String, u64>,
 }
 
-/// What `metrics` recorded, checking each metric is labelled with the name of a [`Wall`].
+/// What `metrics` recorded, checking each metric is labelled with the name of a
+/// [`Wall`].
 fn seen_in(metrics: &MetricsCapture) -> Seen {
     let mut seen = Seen::default();
     for Series {
@@ -544,8 +548,8 @@ fn runs(counts: &[(&str, u64)]) -> BTreeMap<String, u64> {
         .collect()
 }
 
-/// The metrics after runs ending in `outcomes`, the clock's time when the job started, and at the
-/// end of each run.
+/// The metrics after runs ending in `outcomes`, the clock's time when the job
+/// started, and at the end of each run.
 async fn metrics_after(outcomes: &[Outcome]) -> (Seen, f64, Vec<f64>) {
     let metrics = MetricsCapture::new();
     let _recording = metrics.start();

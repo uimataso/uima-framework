@@ -5,11 +5,11 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 use uima_macro_util::attr::crate_path;
 
-/// Implements axum's `IntoResponse` for a type that implements `ApiError` and `Debug`, through
-/// `uima_http_axum_api::error_response`.
+/// Implements axum's `IntoResponse` for a type that implements `ApiError` and
+/// `Debug`, through `uima_http_axum_api::error_response`.
 ///
-/// `#[into_response(crate = path)]` on the type names `uima_http_axum_api`, for an app that renames
-/// it.
+/// `#[into_response(crate = path)]` on the type names `uima_http_axum_api`, for an
+/// app that renames it.
 #[proc_macro_derive(IntoResponse, attributes(into_response))]
 pub fn derive_into_response(input: TokenStream) -> TokenStream {
     expand(input.into())

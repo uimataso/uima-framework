@@ -1,4 +1,5 @@
-//! Tests of the extractor on a router whose state is generic over its context, as a service's is.
+//! Tests of the extractor on a router whose state is generic over its context, as a
+//! service's is.
 
 use std::sync::Arc;
 use std::time::Duration;

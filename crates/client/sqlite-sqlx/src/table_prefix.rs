@@ -1,14 +1,15 @@
-//! [`TablePrefix`], what a crate's tables and indexes are named with in a SQLite database.
+//! [`TablePrefix`], what a crate's tables and indexes are named with in a SQLite
+//! database.
 
 use std::fmt;
 
 uima_core::text!(
-    /// What a crate's tables and indexes are named with, so two stores of one crate in a database
-    /// each have tables of their own, as a Postgres schema keeps them.
+    /// What a crate's tables and indexes are named with, so two stores of one crate in
+    /// a database each have tables of their own, as a Postgres schema keeps them.
     ///
-    /// It has 1 to 63 lowercase ASCII letters, digits or `_`, as a Postgres `Schema` does, so an
-    /// app moving between the two keeps its names. It starts with a letter, and isn't `sqlite` or
-    /// starts with `sqlite_`, the names SQLite keeps for itself.
+    /// It has 1 to 63 lowercase ASCII letters, digits or `_`, as a Postgres `Schema`
+    /// does, so an app moving between the two keeps its names. It starts with a letter,
+    /// and isn't `sqlite` or starts with `sqlite_`, the names SQLite keeps for itself.
     pub TablePrefix,
     len = 1..=63,
     chars = |c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_',
@@ -33,9 +34,11 @@ impl TablePrefix {
 /// The rule a [`TablePrefix`] breaks, besides its length and characters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TablePrefixErrorKind {
-    /// Starts with a digit or `_`, where a name SQLite reads unquoted starts with a letter.
+    /// Starts with a digit or `_`, where a name SQLite reads unquoted starts with a
+    /// letter.
     Start,
-    /// Is `sqlite` or starts with `sqlite_`, which would name tables as SQLite names its own.
+    /// Is `sqlite` or starts with `sqlite_`, which would name tables as SQLite names
+    /// its own.
     Reserved,
 }
 

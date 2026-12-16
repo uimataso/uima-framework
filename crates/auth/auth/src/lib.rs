@@ -1,10 +1,11 @@
-//! Authenticates a service's users, with the access tokens it issues them, the refresh tokens they
-//! trade for new ones, and the passwords or OpenID Connect providers they sign in with.
+//! Authenticates a service's users, with the access tokens it issues them, the
+//! refresh tokens they trade for new ones, and the passwords or OpenID Connect
+//! providers they sign in with.
 //!
 //! # Examples
 //!
-//! A service signs a token with the user's id as its subject and its own payload, such as the
-//! user's role, and verifies the token the user sends back:
+//! A service signs a token with the user's id as its subject and its own payload,
+//! such as the user's role, and verifies the token the user sends back:
 //!
 //! ```
 //! use uima_auth::jwt::{
@@ -33,8 +34,9 @@
 //! # check(SystemClock.now()).unwrap();
 //! ```
 //!
-//! A service signs a user in with a password, giving an access token and a refresh token, and
-//! trades the refresh token for a new pair when the access token expires:
+//! A service signs a user in with a password, giving an access token and a refresh
+//! token, and trades the refresh token for a new pair when the access token
+//! expires:
 //!
 //! ```
 //! use serde::Serialize;
@@ -196,9 +198,9 @@
 //! # });
 //! ```
 //!
-//! With OpenID Connect, [`oidc::OidcVerifier::verify`] takes the password's place, and the service
-//! finds or adds the user it gives. The service also runs a [`refresh::PurgeJob`], or its ended
-//! sign-ins stay in the store.
+//! With OpenID Connect, [`oidc::OidcVerifier::verify`] takes the password's place,
+//! and the service finds or adds the user it gives. The service also runs a
+//! [`refresh::PurgeJob`], or its ended sign-ins stay in the store.
 //!
 //! # Features
 //!

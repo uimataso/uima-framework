@@ -1,4 +1,5 @@
-//! Tests of the verifier, against an issuer on a local port or, when ignored, Google.
+//! Tests of the verifier, against an issuer on a local port or, when ignored,
+//! Google.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -280,8 +281,8 @@ async fn failure(verifier: &FirebaseOidcVerifier, token: &str) -> FailureKind {
 
 /// Moves tokio's clock on by `seconds`.
 ///
-/// The clock is paused only here, since a paused one jumps to a request's timeout while the test
-/// waits for its answer.
+/// The clock is paused only here, since a paused one jumps to a request's timeout
+/// while the test waits for its answer.
 async fn advance(seconds: u64) {
     tokio::time::pause();
     tokio::time::advance(Duration::from_secs(seconds)).await;

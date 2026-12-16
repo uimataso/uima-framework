@@ -31,8 +31,9 @@
 //!
 //! # Triggers
 //!
-//! A trigger adds a task with the schema's function `uima_enqueue_task(kind, payload)`. The payload
-//! is `JSON`, not `JSONB`, and isn't checked against the [`Task`] of that kind.
+//! A trigger adds a task with the schema's function
+//! `uima_enqueue_task(kind, payload)`. The payload is `JSON`, not `JSONB`, and
+//! isn't checked against the [`Task`] of that kind.
 //!
 //! ```sql
 //! CREATE FUNCTION photo_deleted() RETURNS TRIGGER LANGUAGE plpgsql AS $$
@@ -59,10 +60,11 @@ use uima_queue::{
     Claim, ClaimedTask, Payload, Task, TaskId, TaskKind, TaskQueue, TaskStats, TaskStore, Written,
 };
 
-/// The migrations that make the `uima_tasks` table, to run with [`PostgresClient::migrate_in`].
+/// The migrations that make the `uima_tasks` table, to run with
+/// [`PostgresClient::migrate_in`].
 ///
-/// Running instances of the release before keep working after a later release's migrations, but
-/// can't start again.
+/// Running instances of the release before keep working after a later release's
+/// migrations, but can't start again.
 pub fn migrator() -> &'static Migrator {
     static MIGRATOR: LazyLock<Migrator> = LazyLock::new(|| {
         let mut migrator = sqlx::migrate!("./migrations");
@@ -74,8 +76,8 @@ pub fn migrator() -> &'static Migrator {
 
 /// A [`TaskStore`] on the `uima_tasks` table of a schema, which [`migrator`] makes.
 ///
-/// As a [`TaskQueue`] it adds a task on a connection of its own, outside any transaction. For one
-/// inside, use [`enqueue_on`](Self::enqueue_on).
+/// As a [`TaskQueue`] it adds a task on a connection of its own, outside any
+/// transaction. For one inside, use [`enqueue_on`](Self::enqueue_on).
 #[derive(Debug, Clone)]
 pub struct PostgresTaskStore {
     postgres: PostgresClient,
@@ -149,8 +151,8 @@ impl TaskStore for PostgresTaskStore {
 /// The most characters of an error a task keeps.
 const ERROR_LEN: usize = 2048;
 
-/// `error` and its causes, joined by `: `, without the NULs a `TEXT` can't hold, and cut to
-/// [`ERROR_LEN`] characters, the last of them a `…` when cut.
+/// `error` and its causes, joined by `: `, without the NULs a `TEXT` can't hold,
+/// and cut to [`ERROR_LEN`] characters, the last of them a `…` when cut.
 fn error_text(error: &dyn Error) -> String {
     let mut chain = error.to_string();
     let mut cause = error.source();
@@ -202,7 +204,8 @@ mod query {
         Ok(())
     }
 
-    /// Takes up to `limit` due tasks of `kind` in `table`, skipping those another claim is taking.
+    /// Takes up to `limit` due tasks of `kind` in `table`, skipping those another claim
+    /// is taking.
     pub async fn claim<'c>(
         e: impl PgExecutor<'c>,
         table: &str,
@@ -343,8 +346,8 @@ mod query {
         }
     }
 
-    /// `duration` in whole microseconds, the finest an `interval` keeps, at most a century, which a
-    /// `timestamptz` can be moved by.
+    /// `duration` in whole microseconds, the finest an `interval` keeps, at most a
+    /// century, which a `timestamptz` can be moved by.
     fn micros(duration: Duration) -> i64 {
         const CENTURY: Duration = Duration::from_secs(100 * 365 * 24 * 60 * 60);
         i64::try_from(duration.min(CENTURY).as_micros())
@@ -498,8 +501,8 @@ mod tests {
         check!(claim(&store).await == [file("free")]);
     }
 
-    /// Such a table's triggers would run as the owner of a `SECURITY DEFINER` function that adds
-    /// the task.
+    /// Such a table's triggers would run as the owner of a `SECURITY DEFINER` function
+    /// that adds the task.
     async fn a_trigger_s_task_is_kept_from_a_temporary_table(postgres: &TestPostgres) {
         let (postgres, store) = isolated(postgres).await;
         let mut conn = postgres.conn().await.unwrap();

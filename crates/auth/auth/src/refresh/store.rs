@@ -1,4 +1,5 @@
-//! [`RefreshTokenStore`], the store a service's sign-ins and their refresh tokens are kept in.
+//! [`RefreshTokenStore`], the store a service's sign-ins and their refresh tokens
+//! are kept in.
 
 use std::future::Future;
 
@@ -10,13 +11,13 @@ use super::{FamilyUid, Subject, TokenHash};
 #[cfg(feature = "testing")]
 pub mod contract;
 
-/// The store sign-ins are kept in, such as a database table, each as a family of the refresh
-/// tokens rotated from its first.
+/// The store sign-ins are kept in, such as a database table, each as a family of
+/// the refresh tokens rotated from its first.
 ///
-/// [`RefreshTokenManager`](super::RefreshTokenManager) calls it and decides whether a token
-/// refreshes; the store keeps the families and writes a rotation only from the generation it was
-/// found at, so of two refreshes at once only one rotates. It keeps every time to the
-/// microsecond, and a revoked family no longer.
+/// [`RefreshTokenManager`](super::RefreshTokenManager) calls it and decides whether
+/// a token refreshes; the store keeps the families and writes a rotation only from
+/// the generation it was found at, so of two refreshes at once only one rotates. It
+/// keeps every time to the microsecond, and a revoked family no longer.
 pub trait RefreshTokenStore: Send + Sync {
     /// Keeps a new family, with `token` as its generation 0.
     fn create(
@@ -25,21 +26,23 @@ pub trait RefreshTokenStore: Send + Sync {
         token: &TokenHash,
     ) -> impl Future<Output = PortResult<()>> + Send;
 
-    /// The family `token` belongs to, and the generation it was issued at, or `None` for a token
-    /// it doesn't know.
+    /// The family `token` belongs to, and the generation it was issued at, or `None`
+    /// for a token it doesn't know.
     fn find(&self, token: &TokenHash) -> impl Future<Output = PortResult<Option<Found>>> + Send;
 
-    /// Moves the family to the generation after `rotation.from`, as of `rotation.at`, with
-    /// `rotation.token` as a token of it. Its earlier tokens stay, each at its own generation.
+    /// Moves the family to the generation after `rotation.from`, as of `rotation.at`,
+    /// with `rotation.token` as a token of it. Its earlier tokens stay, each at its own
+    /// generation.
     ///
-    /// Writes nothing and gives [`Written::Stale`] when the family is at another generation or
-    /// is gone.
+    /// Writes nothing and gives [`Written::Stale`] when the family is at another
+    /// generation or is gone.
     fn rotate(&self, rotation: &Rotation) -> impl Future<Output = PortResult<Written>> + Send;
 
-    /// Adds `token` to the family's `generation`, beside the token issued at it already.
+    /// Adds `token` to the family's `generation`, beside the token issued at it
+    /// already.
     ///
-    /// Writes nothing and gives [`Written::Stale`] when the family is at another generation or
-    /// is gone.
+    /// Writes nothing and gives [`Written::Stale`] when the family is at another
+    /// generation or is gone.
     fn add(
         &self,
         family: FamilyUid,
@@ -55,8 +58,8 @@ pub trait RefreshTokenStore: Send + Sync {
     /// Gives how many it deleted.
     fn revoke_subject(&self, subject: &Subject) -> impl Future<Output = PortResult<u64>> + Send;
 
-    /// Deletes a batch of the families that expired at or before `now`, with their tokens, small
-    /// enough for a service that is stopping to wait for.
+    /// Deletes a batch of the families that expired at or before `now`, with their
+    /// tokens, small enough for a service that is stopping to wait for.
     ///
     /// Gives how many it deleted, 0 only once none is left.
     fn purge(&self, now: Timestamp) -> impl Future<Output = PortResult<u64>> + Send;
@@ -88,7 +91,8 @@ pub struct Family {
     pub expires_at: Option<Timestamp>,
 }
 
-/// What [`RefreshTokenStore::find`] found, the token's family and the generation it was issued at.
+/// What [`RefreshTokenStore::find`] found, the token's family and the generation it
+/// was issued at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     pub family: Family,

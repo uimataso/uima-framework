@@ -104,8 +104,8 @@ pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     })
 }
 
-/// Checks the metric at `at` against those before it, and its name against what `metrics`
-/// generates.
+/// Checks the metric at `at` against those before it, and its name against what
+/// `metrics` generates.
 fn check_among(metrics: &[Metric], at: usize, shared: &[Label]) -> syn::Result<()> {
     let metric = &metrics[at];
     if let Some(other) = metrics[..at].iter().find(|other| other.name == metric.name) {
@@ -140,7 +140,8 @@ fn check_among(metrics: &[Metric], at: usize, shared: &[Label]) -> syn::Result<(
     Ok(())
 }
 
-/// The lines of the `# Metrics` section the struct's doc ends with, a table of its metrics.
+/// The lines of the `# Metrics` section the struct's doc ends with, a table of its
+/// metrics.
 fn table(metrics: &[Metric], shared: &[Label]) -> Vec<String> {
     let mut lines: Vec<String> = [
         "",
@@ -192,8 +193,8 @@ impl Label {
         quote!(#ident: #ty)
     }
 
-    /// The label, from the parameter of its name. A type that isn't a `LabelValue` is an error at
-    /// that type.
+    /// The label, from the parameter of its name. A type that isn't a `LabelValue` is
+    /// an error at that type.
     fn value(&self, m: &TokenStream, krate: &syn::Path) -> TokenStream {
         let Self { ident, name, .. } = self;
         let value = quote_spanned!(self.ty.span()=> #krate::LabelValue::label_value(&#ident));
@@ -435,7 +436,8 @@ impl Metric {
         }
     }
 
-    /// The names of the series it gives, its own and, for a histogram, those of its buckets.
+    /// The names of the series it gives, its own and, for a histogram, those of its
+    /// buckets.
     fn series(&self) -> Vec<String> {
         let name = &self.name;
         match self.kind {
@@ -457,8 +459,8 @@ impl Metric {
         })
     }
 
-    /// A check, when compiled, that the buckets are some, finite and each above the one before,
-    /// also when given as a constant.
+    /// A check, when compiled, that the buckets are some, finite and each above the one
+    /// before, also when given as a constant.
     fn bucket_check(&self, krate: &syn::Path) -> Option<TokenStream> {
         let buckets = self.buckets()?;
         let span = self
@@ -576,7 +578,8 @@ fn unit(name: &str, kind: Kind) -> Option<&'static str> {
     }
 }
 
-/// Whether `text` is a-z, 0-9 and single `_`, starting with a letter and not ending in `_`.
+/// Whether `text` is a-z, 0-9 and single `_`, starting with a letter and not ending
+/// in `_`.
 fn is_snake_case(text: &str) -> bool {
     text.starts_with(|c: char| c.is_ascii_lowercase())
         && !text.ends_with('_')

@@ -2,8 +2,8 @@
 //!
 //! # Metrics
 //!
-//! A [`Runner`] keeps the [`RunnerMetrics`], and runs its job [`Measured`], which keeps the
-//! [`JobMetrics`](crate::JobMetrics) of each run.
+//! A [`Runner`] keeps the [`RunnerMetrics`], and runs its job [`Measured`], which
+//! keeps the [`JobMetrics`](crate::JobMetrics) of each run.
 
 use std::any::Any;
 use std::panic::AssertUnwindSafe;
@@ -24,8 +24,8 @@ use crate::{Job, Locked, Measured};
 #[cfg(test)]
 mod tests;
 
-/// The metrics of a [`Runner`], with the job's name as their `job_name` label, as in its logs.
-/// Times are in unix seconds.
+/// The metrics of a [`Runner`], with the job's name as their `job_name` label, as
+/// in its logs. Times are in unix seconds.
 #[metrics(labels(job_name: &str))]
 pub struct RunnerMetrics {
     /// When the runner started.
@@ -43,8 +43,8 @@ pub struct Config {
 uima_core::duration!(
     /// How often a job runs, within [`Period::MIN`]`..=`[`Period::MAX`].
     ///
-    /// The shortest is a nanosecond. The longest is 100 years, far beyond a process's life, so the
-    /// time of the next run can't overflow.
+    /// The shortest is a nanosecond. The longest is 100 years, far beyond a process's
+    /// life, so the time of the next run can't overflow.
     ///
     /// ```
     /// use std::time::Duration;
@@ -62,12 +62,13 @@ uima_core::duration!(
 /// How the next run is scheduled from the last one.
 #[derive(Clone, Copy, Debug)]
 pub enum Behavior {
-    /// `every` after the last run started; a run that takes longer is followed right away.
+    /// `every` after the last run started; a run that takes longer is followed right
+    /// away.
     AfterStart { every: Period },
     /// `every` after the last run ended.
     AfterEnd { every: Period },
-    /// On a grid of `every` from when the first run is due, without scheduling drift; a run that
-    /// takes longer skips the slots it overran.
+    /// On a grid of `every` from when the first run is due, without scheduling drift; a
+    /// run that takes longer skips the slots it overran.
     Aligned { every: Period },
 }
 
@@ -82,13 +83,14 @@ pub enum FirstRun {
 
 /// A [`Subsystem`] that runs a [`Job`] on its [`Config`] until cancelled.
 ///
-/// A failed run is logged and the job runs again on schedule; a run that panics is logged and
-/// counts as failed.
+/// A failed run is logged and the job runs again on schedule; a run that panics is
+/// logged and counts as failed.
 ///
-/// An alert on the age of the last success, or of the start until one succeeds, finds a job that
-/// stopped or keeps failing. Taking the latest across instances, over a window longer than a
-/// period plus the threshold, keeps it through restarts; counting only the jobs a runner runs now
-/// drops a job that was removed or renamed, as this alert does.
+/// An alert on the age of the last success, or of the start until one succeeds,
+/// finds a job that stopped or keeps failing. Taking the latest across instances,
+/// over a window longer than a period plus the threshold, keeps it through
+/// restarts; counting only the jobs a runner runs now drops a job that was removed
+/// or renamed, as this alert does.
 ///
 /// ```promql
 /// (
@@ -100,9 +102,10 @@ pub enum FirstRun {
 /// ) > 3600
 /// ```
 ///
-/// Once cancelled, it ends without waiting for the next run, and a run in progress finishes
-/// first, as long as [`Subsystem::run`] is awaited to the end; dropping it drops the run where it
-/// is. If that run fails, [`Subsystem::run`] gives its error.
+/// Once cancelled, it ends without waiting for the next run, and a run in progress
+/// finishes first, as long as [`Subsystem::run`] is awaited to the end; dropping it
+/// drops the run where it is. If that run fails, [`Subsystem::run`] gives its
+/// error.
 pub struct Runner<J> {
     job: J,
     config: Config,
@@ -114,7 +117,8 @@ impl<J: Job> Runner<Measured<J>> {
         Runner::of(Measured::new(job), config)
     }
 
-    /// The runner, running `job` [`Locked`], on the lock on `key` from `lock` for `ttl`.
+    /// The runner, running `job` [`Locked`], on the lock on `key` from `lock` for
+    /// `ttl`.
     ///
     /// A run another instance holds the lock for keeps no metrics of `job`'s.
     pub fn on_one_instance<L: Lock>(

@@ -2,8 +2,8 @@
 
 use std::fmt;
 
-/// Defines a newtype over an integer type for a number within a range, such as an event's
-/// capacity or a file's size.
+/// Defines a newtype over an integer type for a number within a range, such as an
+/// event's capacity or a file's size.
 ///
 /// ```
 /// uima_core::number!(
@@ -26,12 +26,13 @@ use std::fmt;
 /// - `try_add` and `try_sub`, which fail outside `MIN..=MAX`.
 /// - `TryFrom<i64>`, `From<Name> for i64`, and `Display`.
 ///
-/// Its errors are [`Invalid<Name>`](crate::Invalid), whose kind is a [`NumberErrorKind`].
+/// Its errors are [`Invalid<Name>`](crate::Invalid), whose kind is a
+/// [`NumberErrorKind`].
 ///
 /// # Limits
 ///
-/// The range must fit an `i64`, and the integer type must be at most 64 bits. An empty range
-/// doesn't compile either:
+/// The range must fit an `i64`, and the integer type must be at most 64 bits. An
+/// empty range doesn't compile either:
 ///
 /// ```compile_fail
 /// uima_core::number!(Size, u64, range = 0..=u64::MAX); // error: Size's range must fit an i64

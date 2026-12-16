@@ -29,7 +29,8 @@ pub(crate) struct Keys {
     http: HttpClient,
     url: String,
     fetched: Mutex<Option<Fetched>>,
-    /// Held while fetching, so one fetch runs at a time. Keeps when a fetch last failed.
+    /// Held while fetching, so one fetch runs at a time. Keeps when a fetch last
+    /// failed.
     fetching: tokio::sync::Mutex<Option<Instant>>,
 }
 
@@ -69,7 +70,8 @@ impl Keys {
         }
     }
 
-    /// Fetches the keys and gives the one named `kid`, unless another fetch found it meanwhile.
+    /// Fetches the keys and gives the one named `kid`, unless another fetch found it
+    /// meanwhile.
     async fn fetch_for(&self, kid: &str) -> Result<Option<DecodingKey>, Failure> {
         let mut failed_at = self.fetching.lock().await;
         if let Found::Kept(key) = self.find(kid) {
@@ -136,7 +138,8 @@ impl Fetched {
     }
 }
 
-/// How long an answer with `headers` may be kept, less how long a cache on the way kept it.
+/// How long an answer with `headers` may be kept, less how long a cache on the way
+/// kept it.
 fn max_age(headers: &HeaderMap) -> Duration {
     let max_age = cache_control_max_age(headers).unwrap_or(DEFAULT_MAX_AGE);
     let age = headers.get(AGE).and_then(|value| value.to_str().ok());
@@ -164,7 +167,8 @@ struct KeysBody {
     keys: Vec<Value>,
 }
 
-/// A key of `KeysBody` and its name, or `None` for one that doesn't sign with RS256.
+/// A key of `KeysBody` and its name, or `None` for one that doesn't sign with
+/// RS256.
 fn parse_key(key: Value) -> Option<(String, DecodingKey)> {
     #[derive(Deserialize)]
     struct Key {

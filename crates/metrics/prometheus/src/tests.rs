@@ -78,7 +78,8 @@ struct AppBuildInfo {
     build_info: Gauge,
 }
 
-/// `job_run_duration_seconds` with no buckets, which only a hand-built description has.
+/// `job_run_duration_seconds` with no buckets, which only a hand-built description
+/// has.
 static NO_BUCKETS: [Description; 1] = [Description {
     buckets: Some(&[]),
     ..JobMetrics::ALL[1]
@@ -304,8 +305,8 @@ async fn once_cancelled_the_server_answers_a_request_in_flight_and_stops_within_
     drop(stuck);
 }
 
-/// A server serving `build_info` with the sha `0123abc` on a port of its own, its address, the
-/// token that cancels it, and its task.
+/// A server serving `build_info` with the sha `0123abc` on a port of its own, its
+/// address, the token that cancels it, and its task.
 async fn started_server() -> (
     SocketAddr,
     CancelToken,

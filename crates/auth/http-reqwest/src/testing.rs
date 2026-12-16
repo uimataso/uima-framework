@@ -25,7 +25,8 @@ pub(crate) fn at(seconds: i64) -> Timestamp {
     Timestamp::from_second(NOW + seconds).unwrap()
 }
 
-/// The claims of a token issued to amy a minute before [`NOW`], expiring in an hour.
+/// The claims of a token issued to amy a minute before [`NOW`], expiring in an
+/// hour.
 pub(crate) fn claims() -> Value {
     json!({
         "iss": format!("https://securetoken.google.com/{PROJECT}"),

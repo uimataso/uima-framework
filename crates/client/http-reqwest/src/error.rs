@@ -14,8 +14,9 @@ use crate::body::{BodyError, BodyReason, ErrorAnswer, parse_json, read_capped};
 
 /// Why a request didn't give an answer to use.
 ///
-/// It becomes a [`Failure`], or a [`PortError`] failed with one, with `?`. An adapter matches it
-/// first for the answers its port's contract defines, such as a 404 for not found.
+/// It becomes a [`Failure`], or a [`PortError`] failed with one, with `?`. An
+/// adapter matches it first for the answers its port's contract defines, such as a
+/// 404 for not found.
 ///
 /// | Error                           | [`FailureKind`] |
 /// | ------------------------------- | --------------- |
@@ -26,14 +27,15 @@ use crate::body::{BodyError, BodyReason, ErrorAnswer, parse_json, read_capped};
 /// | answered 429                    | `RateLimited`   |
 /// | any other                       | `Other`         |
 ///
-/// The failure of an answer keeps its `Retry-After`, as does that of its body that couldn't be
-/// read, along with the answer's kind.
+/// The failure of an answer keeps its `Retry-After`, as does that of its body that
+/// couldn't be read, along with the answer's kind.
 ///
-/// Its message, source and `Debug` never hold the URL or a body, which can carry secrets.
+/// Its message, source and `Debug` never hold the URL or a body, which can carry
+/// secrets.
 #[derive(Debug, thiserror::Error)]
 pub enum HttpError {
-    /// No answer came, since the request was invalid, had no connection, timed out or lost its
-    /// connection.
+    /// No answer came, since the request was invalid, had no connection, timed out or
+    /// lost its connection.
     #[error("failed to send the request")]
     Send(#[source] reqwest::Error),
     /// The answer wasn't a 2xx.
@@ -45,10 +47,11 @@ pub enum HttpError {
 }
 
 impl HttpError {
-    /// Whether the request surely didn't reach the other side, being invalid or having no
-    /// connection, so sending it again can't do it twice.
+    /// Whether the request surely didn't reach the other side, being invalid or having
+    /// no connection, so sending it again can't do it twice.
     ///
-    /// Any other error, such as a timeout, may come after the other side did the request.
+    /// Any other error, such as a timeout, may come after the other side did the
+    /// request.
     pub fn is_not_sent(&self) -> bool {
         match self {
             Self::Send(error) => error.is_builder() || error.is_connect(),
@@ -141,9 +144,10 @@ impl<E> From<ErrorResponse> for PortError<E> {
 /// }
 /// ```
 ///
-/// One of its `read_` methods reads the body, and the answer stays, so an adapter reads why the
-/// other side refused and still makes the error a [`Failure`] of its kind. A second read fails,
-/// as does a body over [`MAX_BODY`](Self::MAX_BODY) bytes, since an error page can be of any size.
+/// One of its `read_` methods reads the body, and the answer stays, so an adapter
+/// reads why the other side refused and still makes the error a [`Failure`] of its
+/// kind. A second read fails, as does a body over [`MAX_BODY`](Self::MAX_BODY)
+/// bytes, since an error page can be of any size.
 #[derive(thiserror::Error)]
 #[error("the other side answered {}", self.status())]
 pub struct ErrorResponse {
@@ -156,7 +160,8 @@ pub struct ErrorResponse {
 impl ErrorResponse {
     /// The largest body the `read_` methods read.
     pub const MAX_BODY: usize = 64 * 1024;
-    /// The longest wait [`retry_after`](Self::retry_after) gives; a longer one counts as none.
+    /// The longest wait [`retry_after`](Self::retry_after) gives; a longer one counts
+    /// as none.
     pub const MAX_RETRY_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
     /// The answer's status.
@@ -171,8 +176,9 @@ impl ErrorResponse {
 
     /// How long the answer's `Retry-After` asks to wait.
     ///
-    /// `None` unless it is a number of seconds up to [`MAX_RETRY_AFTER`](Self::MAX_RETRY_AFTER),
-    /// since no peer means a longer wait, and a caller adding one to a time could overflow.
+    /// `None` unless it is a number of seconds up to
+    /// [`MAX_RETRY_AFTER`](Self::MAX_RETRY_AFTER), since no peer means a longer wait,
+    /// and a caller adding one to a time could overflow.
     pub fn retry_after(&self) -> Option<Duration> {
         let value = self.headers().get(RETRY_AFTER)?.to_str().ok()?;
         let wait = Duration::from_secs(value.trim().parse().ok()?);
@@ -236,7 +242,8 @@ impl fmt::Debug for ErrorResponse {
     }
 }
 
-/// Whether `error` lost its connection, closed or reset before the answer or its body ended.
+/// Whether `error` lost its connection, closed or reset before the answer or its
+/// body ended.
 fn is_lost(error: &reqwest::Error) -> bool {
     let mut source = error.source();
     while let Some(error) = source {

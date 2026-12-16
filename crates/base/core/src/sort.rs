@@ -17,8 +17,8 @@ impl SortOrder {
     }
 }
 
-/// What a list sorts by, and which way. A sort by several keys is a list of `Sort<K>`, first
-/// key first.
+/// What a list sorts by, and which way. A sort by several keys is a list of
+/// `Sort<K>`, first key first.
 ///
 /// ```
 /// use uima_core::Sort;

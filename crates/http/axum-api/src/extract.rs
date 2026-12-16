@@ -1,5 +1,5 @@
-//! [`ApiJson`], [`ApiQuery`] and [`ApiPath`], axum's extractors refusing a request with the
-//! framework's error codes.
+//! [`ApiJson`], [`ApiQuery`] and [`ApiPath`], axum's extractors refusing a request
+//! with the framework's error codes.
 
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{FromRequest, FromRequestParts, Request};
@@ -11,27 +11,28 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use uima_http_api::FrameworkError;
 
-/// [`axum::Json`], refusing a body with `unsupported-media-type` without a JSON content type,
-/// `invalid-json` when it doesn't parse, `invalid-body` when it isn't what `T` takes, and
-/// `body-too-large` over axum's limit. As a response it is `T` as JSON, or `internal-error` when
-/// `T` fails to serialize.
+/// [`axum::Json`], refusing a body with `unsupported-media-type` without a JSON
+/// content type, `invalid-json` when it doesn't parse, `invalid-body` when it isn't
+/// what `T` takes, and `body-too-large` over axum's limit. As a response it is `T`
+/// as JSON, or `internal-error` when `T` fails to serialize.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ApiJson<T>(pub T);
 
-/// [`axum::extract::Query`], refusing a query that isn't what `T` takes with `invalid-query`.
+/// [`axum::extract::Query`], refusing a query that isn't what `T` takes with
+/// `invalid-query`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ApiQuery<T>(pub T);
 
-/// [`axum::extract::Path`], refusing path parameters that aren't what `T` takes with
-/// `invalid-path`.
+/// [`axum::extract::Path`], refusing path parameters that aren't what `T` takes
+/// with `invalid-path`.
 #[derive(Debug)]
 pub struct ApiPath<T>(pub T);
 
-/// A request [`ApiJson`], [`ApiQuery`], [`ApiPath`] or [`with_fallbacks`](crate::with_fallbacks)
-/// refused, answering its error.
+/// A request [`ApiJson`], [`ApiQuery`], [`ApiPath`] or
+/// [`with_fallbacks`](crate::with_fallbacks) refused, answering its error.
 ///
-/// It converts from a [`FrameworkError`], for an extractor of another crate, and back, for an
-/// app's extractor that refuses with its own error.
+/// It converts from a [`FrameworkError`], for an extractor of another crate, and
+/// back, for an app's extractor that refuses with its own error.
 #[derive(Debug)]
 pub struct ApiRejection(pub(crate) FrameworkError);
 
@@ -69,8 +70,8 @@ where
 }
 
 impl<T: DeserializeOwned> ApiJson<T> {
-    /// [`axum::Json::from_bytes`], for a body read as bytes first, refusing it as the extractor
-    /// does.
+    /// [`axum::Json::from_bytes`], for a body read as bytes first, refusing it as the
+    /// extractor does.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, FrameworkError> {
         let axum::Json(value) = axum::Json::from_bytes(bytes).map_err(json_error)?;
         Ok(Self(value))
@@ -144,8 +145,8 @@ fn query_error(rejection: QueryRejection) -> FrameworkError {
     }
 }
 
-/// `invalid-path`, or an internal error when axum answers the rejection with a 5xx, such as for a
-/// route whose path has fewer parameters than its `ApiPath` takes.
+/// `invalid-path`, or an internal error when axum answers the rejection with a 5xx,
+/// such as for a route whose path has fewer parameters than its `ApiPath` takes.
 fn path_error(rejection: PathRejection) -> FrameworkError {
     let message = rejection.body_text();
     if rejection.status().is_server_error() {

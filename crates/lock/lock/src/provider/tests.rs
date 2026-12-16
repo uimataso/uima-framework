@@ -306,7 +306,8 @@ impl LockProvider for Broken {
     }
 }
 
-/// `lease` as the store knows it, under the key asked for and not the one `WrongKey` gave.
+/// `lease` as the store knows it, under the key asked for and not the one
+/// `WrongKey` gave.
 fn stored(lease: &Lease) -> Lease {
     let key = lease.key.as_str();
     Lease {

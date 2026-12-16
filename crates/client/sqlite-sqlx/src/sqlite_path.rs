@@ -7,11 +7,11 @@ use std::str::FromStr;
 use uima_config::{Env, EnvError};
 
 uima_core::text!(
-    /// The path of a SQLite database file, such as `/data/app.sqlite3`, relative to the working
-    /// directory unless it starts with `/`.
+    /// The path of a SQLite database file, such as `/data/app.sqlite3`, relative to the
+    /// working directory unless it starts with `/`.
     ///
-    /// It has 1 to 4096 characters and no control character, and isn't `:memory:` or a `file:`
-    /// URI, which SQLite would open as something other than the file.
+    /// It has 1 to 4096 characters and no control character, and isn't `:memory:` or a
+    /// `file:` URI, which SQLite would open as something other than the file.
     pub SqlitePath,
     len = 1..=4096,
     chars = |c| !c.is_control(),
@@ -54,7 +54,8 @@ impl SqlitePath {
 pub enum SqlitePathErrorKind {
     /// Is `:memory:`, which SQLite opens as a database in memory.
     Memory,
-    /// Starts with `file:`, which SQLite opens as a URI whose query can change how it opens.
+    /// Starts with `file:`, which SQLite opens as a URI whose query can change how it
+    /// opens.
     Uri,
 }
 

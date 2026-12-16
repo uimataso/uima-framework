@@ -11,11 +11,11 @@ use crate::{SqliteClient, SqliteConfig, SqlitePath};
 /// The migrated database every case's database is copied from.
 const TEMPLATE: &str = "template.sqlite3";
 
-/// A directory of SQLite databases for one test function, where each case takes a database of
-/// its own.
+/// A directory of SQLite databases for one test function, where each case takes a
+/// database of its own.
 ///
-/// The migrations run once into a template that every case's database is copied from. The
-/// directory is removed when the value drops.
+/// The migrations run once into a template that every case's database is copied
+/// from. The directory is removed when the value drops.
 ///
 /// ```no_run
 /// # async fn run() {
@@ -71,8 +71,8 @@ impl TestSqlite {
         self.isolated_with(&SqliteConfig::default()).await
     }
 
-    /// A new database copied from the template, opened with `config`, so a case runs with the
-    /// app's own settings.
+    /// A new database copied from the template, opened with `config`, so a case runs
+    /// with the app's own settings.
     ///
     /// # Panics
     ///

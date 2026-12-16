@@ -1,4 +1,5 @@
-//! Exports the metrics declared with [`uima_metrics`] to Prometheus, on a port of their own.
+//! Exports the metrics declared with [`uima_metrics`] to Prometheus, on a port of
+//! their own.
 //!
 //! # Examples
 //!
@@ -51,10 +52,11 @@ use uima_subsystem::Subsystem;
 #[cfg(test)]
 mod tests;
 
-/// How often the server drains the histograms' samples, which otherwise pile up until a scrape.
+/// How often the server drains the histograms' samples, which otherwise pile up
+/// until a scrape.
 const UPKEEP_EVERY: Duration = Duration::from_secs(5);
-/// How long the server waits, once cancelled, for its connections to finish. Within Prometheus'
-/// default scrape timeout of 10 s.
+/// How long the server waits, once cancelled, for its connections to finish. Within
+/// Prometheus' default scrape timeout of 10 s.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 /// The exporter's setup, installed once for the whole process.
@@ -70,10 +72,11 @@ impl Prometheus {
         Self::default()
     }
 
-    /// Adds the metrics of a struct's `ALL`, so each is exported with its help and a histogram
-    /// with its buckets.
+    /// Adds the metrics of a struct's `ALL`, so each is exported with its help and a
+    /// histogram with its buckets.
     ///
-    /// A histogram not added is exported as a summary, and a metric not added has no help.
+    /// A histogram not added is exported as a summary, and a metric not added has no
+    /// help.
     pub fn metrics(mut self, metrics: &'static [Description]) -> Self {
         self.metrics.extend(metrics);
         self
@@ -85,7 +88,8 @@ impl Prometheus {
         self
     }
 
-    /// Exports `build_info`, always 1, labelled with `sha`, the commit the binary was built from.
+    /// Exports `build_info`, always 1, labelled with `sha`, the commit the binary was
+    /// built from.
     pub fn build_info(mut self, sha: impl Into<String>) -> Self {
         self.sha = Some(sha.into());
         self
@@ -93,9 +97,10 @@ impl Prometheus {
 
     /// Installs the exporter as the recorder of the whole process.
     ///
-    /// Fails when a recorder is installed already, when a name is added again as another metric
-    /// or clashes with the series of a histogram, when the sha is empty or has whitespace or a
-    /// control character or `build_info` is added besides it, and when a global label is given twice or has an empty value.
+    /// Fails when a recorder is installed already, when a name is added again as
+    /// another metric or clashes with the series of a histogram, when the sha is empty
+    /// or has whitespace or a control character or `build_info` is added besides it,
+    /// and when a global label is given twice or has an empty value.
     pub fn install(self) -> anyhow::Result<Exporter> {
         let recorder = self.build()?;
         let handle = recorder.handle();
@@ -160,11 +165,13 @@ impl Prometheus {
 #[derive(Debug, Clone)]
 pub struct Exporter(PrometheusHandle);
 
-/// Serves `/metrics` on a listener of its own, which should stay off the public network, and
-/// meanwhile drains the histograms' samples so they don't pile up while nobody scrapes.
+/// Serves `/metrics` on a listener of its own, which should stay off the public
+/// network, and meanwhile drains the histograms' samples so they don't pile up
+/// while nobody scrapes.
 ///
-/// Once cancelled, it stops within 5 s. A connection still open then, such as a client that sent
-/// half a request, is left to the runtime, which drops it when it shuts down.
+/// Once cancelled, it stops within 5 s. A connection still open then, such as a
+/// client that sent half a request, is left to the runtime, which drops it when it
+/// shuts down.
 #[derive(Debug)]
 pub struct MetricsServer {
     listener: TcpListener,
@@ -231,7 +238,8 @@ fn router(handle: PrometheusHandle) -> Router {
     Router::new().route("/metrics", get(move || async move { handle.render() }))
 }
 
-/// Checks that each name means one metric, and that no name is one of a histogram's series.
+/// Checks that each name means one metric, and that no name is one of a histogram's
+/// series.
 fn check_declared_once(metrics: &[&Description]) -> anyhow::Result<()> {
     for (at, metric) in metrics.iter().enumerate() {
         for earlier in &metrics[..at] {
@@ -264,8 +272,8 @@ fn series(metric: &Description) -> impl Iterator<Item = String> {
         .map(|suffix| format!("{}{suffix}", metric.name))
 }
 
-/// Checks that each global label is given once and has a value, since Prometheus reads an empty
-/// one as no label at all.
+/// Checks that each global label is given once and has a value, since Prometheus
+/// reads an empty one as no label at all.
 fn check_global_labels(labels: &[(String, String)]) -> anyhow::Result<()> {
     for (at, (name, value)) in labels.iter().enumerate() {
         ensure!(

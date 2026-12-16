@@ -5,14 +5,14 @@ use std::fmt;
 
 use uima_core::{Invalid, Newtype};
 
-/// What a lock is taken on, 1 to [`LockKey::MAX_LEN`] lowercase ASCII letters, digits and `-`,
-/// starting and ending with a letter or digit.
+/// What a lock is taken on, 1 to [`LockKey::MAX_LEN`] lowercase ASCII letters,
+/// digits and `-`, starting and ending with a letter or digit.
 ///
-/// That is a DNS label, so a [`LockProvider`](crate::LockProvider) can name the lock in its store
-/// by the key as it is.
+/// That is a DNS label, so a [`LockProvider`](crate::LockProvider) can name the
+/// lock in its store by the key as it is.
 ///
-/// A constant one comes from [`from_static`](Self::from_static), and one made at run time, such
-/// as a key per device, from [`new`](Self::new).
+/// A constant one comes from [`from_static`](Self::from_static), and one made at
+/// run time, such as a key per device, from [`new`](Self::new).
 ///
 /// ```
 /// use uima_lock::LockKey;
@@ -111,7 +111,8 @@ pub enum LockKeyErrorKind {
     TooLong {
         received: usize,
     },
-    /// A character other than a lowercase ASCII letter, a digit or `-`, starting at byte `at`.
+    /// A character other than a lowercase ASCII letter, a digit or `-`, starting at
+    /// byte `at`.
     Char {
         at: usize,
     },

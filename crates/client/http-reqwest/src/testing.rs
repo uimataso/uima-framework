@@ -13,8 +13,8 @@ use uima_testing::assert;
 
 use crate::ErrorResponse;
 
-/// A value tests put where a secret would be, such as a query's signature or a body's token, to
-/// check it never shows up in an error or a log.
+/// A value tests put where a secret would be, such as a query's signature or a
+/// body's token, to check it never shows up in an error or a log.
 pub(crate) const SECRET: &str = "test-only-secret";
 
 /// A peer on a local port, with a route for each answer the tests need.
@@ -170,8 +170,9 @@ impl TestPeer {
     }
 }
 
-/// A peer on a local port that reads each request, writes `answer` as it is, and closes the
-/// connection, for answers an HTTP server wouldn't give, such as none at all or a cut body.
+/// A peer on a local port that reads each request, writes `answer` as it is, and
+/// closes the connection, for answers an HTTP server wouldn't give, such as none at
+/// all or a cut body.
 pub(crate) async fn raw_peer(answer: &'static [u8]) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -189,8 +190,8 @@ pub(crate) async fn raw_peer(answer: &'static [u8]) -> String {
     format!("http://{addr}/")
 }
 
-/// A peer on a local port that reads each request and resets the connection, as a peer that
-/// crashes or a load balancer that drops it.
+/// A peer on a local port that reads each request and resets the connection, as a
+/// peer that crashes or a load balancer that drops it.
 pub(crate) async fn reset_peer() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -207,8 +208,8 @@ pub(crate) async fn reset_peer() -> String {
     format!("http://{addr}/")
 }
 
-/// A peer on a local port that reads each request, writes `head`, and then holds the connection
-/// open, for a body that never ends.
+/// A peer on a local port that reads each request, writes `head`, and then holds
+/// the connection open, for a body that never ends.
 pub(crate) async fn stalled_peer(head: &'static [u8]) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -226,8 +227,8 @@ pub(crate) async fn stalled_peer(head: &'static [u8]) -> String {
     format!("http://{addr}/")
 }
 
-/// A local port whose listener never accepts and whose queue is full, so a connection to it waits
-/// until it times out.
+/// A local port whose listener never accepts and whose queue is full, so a
+/// connection to it waits until it times out.
 pub(crate) struct TestFullPeer {
     addr: SocketAddr,
     _listener: TcpListener,

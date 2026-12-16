@@ -22,8 +22,8 @@ use jiff::{RoundMode, Timestamp, TimestampRound, Unit};
 /// assert!(stamp(&Ctx { clock: SystemClock }) <= Timestamp::now());
 /// ```
 ///
-/// `now` is to the microsecond, the precision Postgres stores, so a time saved and read back is
-/// equal to the one the app has.
+/// `now` is to the microsecond, the precision Postgres stores, so a time saved and
+/// read back is equal to the one the app has.
 #[uima_port_macro::has_port]
 pub trait Clock: Send + Sync {
     /// The current time, to the microsecond.

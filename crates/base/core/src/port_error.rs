@@ -4,11 +4,13 @@ use std::error::Error;
 use std::fmt;
 use std::time::Duration;
 
-/// The result of a port call; `E` is the error the port's contract defines, none by default.
+/// The result of a port call; `E` is the error the port's contract defines, none by
+/// default.
 pub type PortResult<T, E = !> = Result<T, PortError<E>>;
 
-/// Why a port call didn't succeed: an outcome its contract defines, such as not found, which
-/// callers handle case by case, or a [`Failure`] of whatever carries it out.
+/// Why a port call didn't succeed: an outcome its contract defines, such as not
+/// found, which callers handle case by case, or a [`Failure`] of whatever carries
+/// it out.
 ///
 /// A port whose contract defines no error uses `!`, so callers match only `Failed`:
 ///
@@ -32,10 +34,11 @@ pub enum PortError<E> {
     Failed(Failure),
 }
 
-/// A failure of whatever carries a port call out, such as a database, an API or a queue.
+/// A failure of whatever carries a port call out, such as a database, an API or a
+/// queue.
 ///
-/// Its message is the outermost one of its source, the context the adapter added; the rest of
-/// the chain is its [`source`](Error::source).
+/// Its message is the outermost one of its source, the context the adapter added;
+/// the rest of the chain is its [`source`](Error::source).
 #[derive(Debug)]
 pub struct Failure {
     kind: FailureKind,
@@ -49,8 +52,8 @@ pub struct Failure {
 pub enum FailureKind {
     /// Lost to a concurrent operation on the same data, and undone.
     ///
-    /// Such as a serialization failure or deadlock, or a version or etag that no longer matches.
-    /// Not a problem with the data itself.
+    /// Such as a serialization failure or deadlock, or a version or etag that no longer
+    /// matches. Not a problem with the data itself.
     Conflict,
     /// Gave up waiting for a connection, a lock or an answer.
     Timeout,
@@ -72,8 +75,8 @@ impl Failure {
         }
     }
 
-    /// Sets how long the other side asked to wait, such as an HTTP `Retry-After`; `None` when it
-    /// didn't say.
+    /// Sets how long the other side asked to wait, such as an HTTP `Retry-After`;
+    /// `None` when it didn't say.
     pub fn with_retry_after(mut self, retry_after: Option<Duration>) -> Self {
         self.retry_after = retry_after;
         self
@@ -99,8 +102,9 @@ impl Failure {
     }
 }
 
-/// Wraps a [`Failure`]'s message in a context and keeps a port failure's kind, where anyhow's
-/// `.context` on a port call would turn the failure into an [`Other`](FailureKind::Other) one.
+/// Wraps a [`Failure`]'s message in a context and keeps a port failure's kind,
+/// where anyhow's `.context` on a port call would turn the failure into an
+/// [`Other`](FailureKind::Other) one.
 ///
 /// ```
 /// use uima_core::{Failure, FailureContext as _, PortResult};
@@ -110,15 +114,16 @@ impl Failure {
 /// }
 /// ```
 pub trait FailureContext<T> {
-    /// The failure wrapped in `context`, keeping its kind and wait; an outcome of a port's contract
-    /// the caller doesn't handle becomes an [`Other`](FailureKind::Other) failure.
+    /// The failure wrapped in `context`, keeping its kind and wait; an outcome of a
+    /// port's contract the caller doesn't handle becomes an
+    /// [`Other`](FailureKind::Other) failure.
     fn failure_context<C>(self, context: C) -> Result<T, Failure>
     where
         C: fmt::Display + Send + Sync + 'static;
 }
 
-/// A port's failure keeps its kind; an outcome of its contract, which the caller doesn't handle,
-/// becomes an [`Other`](FailureKind::Other) failure.
+/// A port's failure keeps its kind; an outcome of its contract, which the caller
+/// doesn't handle, becomes an [`Other`](FailureKind::Other) failure.
 impl<T, E> FailureContext<T> for PortResult<T, E>
 where
     E: Error + Send + Sync + 'static,

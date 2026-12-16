@@ -78,8 +78,8 @@ impl<P: LockProvider> Driving<P> {
         }
     }
 
-    /// Gives up on the leases not extended in time, and forgets those given up on that may have
-    /// expired.
+    /// Gives up on the leases not extended in time, and forgets those given up on that
+    /// may have expired.
     pub(super) fn give_up_late(&mut self, now: Instant) {
         self.leases.retain(|_, leased| match leased {
             Leased::Kept(kept) => {
@@ -95,8 +95,8 @@ impl<P: LockProvider> Driving<P> {
         });
     }
 
-    /// Sends one extend of the leases due and not being extended already, along with those due
-    /// soon, so locks taken apart share one.
+    /// Sends one extend of the leases due and not being extended already, along with
+    /// those due soon, so locks taken apart share one.
     pub(super) fn extend_due(&mut self, now: Instant) {
         let mut due: Vec<&mut Kept> = self
             .leases
@@ -133,10 +133,11 @@ impl<P: LockProvider> Driving<P> {
         });
     }
 
-    /// Updates the leases still kept from what an extend got, forgetting those the store lost.
+    /// Updates the leases still kept from what an extend got, forgetting those the
+    /// store lost.
     ///
-    /// An answer for another number of leases than were sent fails, as it can't tell which is
-    /// which.
+    /// An answer for another number of leases than were sent fails, as it can't tell
+    /// which is which.
     pub(super) fn on_extend_reply(&mut self, reply: ExtendReply) {
         for lease in &reply.leases {
             if let Some(kept) = self.kept(lease) {
@@ -184,7 +185,8 @@ impl<P: LockProvider> Driving<P> {
         }
     }
 
-    /// Stops keeping every lock, cancelling their `lost`, and drops the extends still out.
+    /// Stops keeping every lock, cancelling their `lost`, and drops the extends still
+    /// out.
     pub(super) fn stop(&mut self) {
         self.stopping = true;
         self.extends.abort_all();
@@ -210,8 +212,8 @@ impl<P: LockProvider> Driving<P> {
         }
     }
 
-    /// Forgets `lease`, giving how long to wait on letting it go, which is until it may have
-    /// expired. None when there is nothing to let go.
+    /// Forgets `lease`, giving how long to wait on letting it go, which is until it may
+    /// have expired. None when there is nothing to let go.
     fn forget(&mut self, lease: &Lease) -> Option<Duration> {
         let expires = match self.leases.remove(&lease.token)? {
             Leased::Kept(kept) => kept.expires(),
@@ -238,8 +240,8 @@ impl<P: LockProvider> Driving<P> {
 enum Leased {
     /// Extended until its guard lets it go.
     Kept(Kept),
-    /// Given up on, so no longer extended, but let go once its guard is, until it may have
-    /// expired, so another can't take it while its holder stops.
+    /// Given up on, so no longer extended, but let go once its guard is, until it may
+    /// have expired, so another can't take it while its holder stops.
     Unkept { expires: Instant },
 }
 
@@ -250,14 +252,16 @@ pub(super) struct ExtendReply {
     result: PortResult<Vec<Extended>>,
 }
 
-/// What an unlock got, for the [`release`](crate::LockGuard::release) waiting on it, if any.
+/// What an unlock got, for the [`release`](crate::LockGuard::release) waiting on
+/// it, if any.
 pub(super) struct UnlockReply {
     result: PortResult<()>,
     done: Option<oneshot::Sender<PortResult<()>>>,
 }
 
 impl UnlockReply {
-    /// Gives the result to the [`release`](crate::LockGuard::release) waiting on it, if any.
+    /// Gives the result to the [`release`](crate::LockGuard::release) waiting on it, if
+    /// any.
     pub(super) fn answer(self) {
         if let Some(done) = self.done {
             done.send(self.result).ok();
@@ -265,7 +269,8 @@ impl UnlockReply {
     }
 }
 
-/// Lets `lease` go, giving up after `wait`, once the store may have expired it anyway.
+/// Lets `lease` go, giving up after `wait`, once the store may have expired it
+/// anyway.
 pub(crate) async fn let_go(
     provider: &impl LockProvider,
     lease: &Lease,

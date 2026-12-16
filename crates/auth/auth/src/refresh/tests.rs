@@ -171,8 +171,8 @@ async fn a_sign_out_with_a_token_spent_many_rotations_ago_signs_the_thief_out() 
     assert!(let Err(RefreshError::Invalid) = issuer.refresh::<UserUid>(&thief, at(200)).await);
 }
 
-/// A thief who traded a stolen token first and refreshed `rotations` times more, giving the
-/// victim's token, now spent, and the thief's newest.
+/// A thief who traded a stolen token first and refreshed `rotations` times more,
+/// giving the victim's token, now spent, and the thief's newest.
 async fn stolen(
     issuer: &RefreshTokenManager<MemoryRefreshTokenStore>,
     rotations: u64,
@@ -620,8 +620,8 @@ async fn issue_refuses_a_subject_empty_over_255_characters_or_with_a_nul() {
     check!(issuer.issue(&"é".repeat(255), at(0)).await.is_ok());
 }
 
-/// A store where another refresh rotates the family first, between a find and each of the first
-/// `stale` writes.
+/// A store where another refresh rotates the family first, between a find and each
+/// of the first `stale` writes.
 struct Racing {
     store: MemoryRefreshTokenStore,
     stale: usize,
@@ -642,8 +642,8 @@ impl Racing {
         self.writes.fetch_add(1, Ordering::SeqCst) < self.stale
     }
 
-    /// Rotates `family` from `generation` as another refresh at [`at`]`(1)` does, so the write
-    /// that lost is stale.
+    /// Rotates `family` from `generation` as another refresh at [`at`]`(1)` does, so
+    /// the write that lost is stale.
     async fn rotated_first(&self, family: FamilyUid, generation: u32) -> PortResult<Written> {
         let rival = Rotation {
             family,
@@ -733,20 +733,21 @@ async fn a_refresh_that_loses_both_writes_fails_as_a_conflict() {
     check!(metrics.counter("auth_refresh_token_reuses_total", &[]) == None);
 }
 
-/// A store that pauses the next write named in `paused`, telling when it is reached and waiting
-/// to be let go.
+/// A store that pauses the next write named in `paused`, telling when it is reached
+/// and waiting to be let go.
 #[derive(Clone, Default)]
 struct Paused {
     store: MemoryRefreshTokenStore,
     paused: Arc<Mutex<Vec<Pause>>>,
 }
 
-/// A paused write, with its name, the sender telling it is reached and the receiver letting it go.
+/// A paused write, with its name, the sender telling it is reached and the receiver
+/// letting it go.
 type Pause = (&'static str, oneshot::Sender<()>, oneshot::Receiver<()>);
 
 impl Paused {
-    /// Pauses the next `write`, giving a receiver told when it is reached and a sender that lets
-    /// it go.
+    /// Pauses the next `write`, giving a receiver told when it is reached and a sender
+    /// that lets it go.
     fn pause(&self, write: &'static str) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
         let (reached, told) = oneshot::channel();
         let (go, wait) = oneshot::channel();
@@ -805,7 +806,8 @@ impl RefreshTokenStore for Paused {
     }
 }
 
-/// The output of `future`, failing the test instead of hanging when it doesn't come in 5 s.
+/// The output of `future`, failing the test instead of hanging when it doesn't come
+/// in 5 s.
 async fn soon<F: Future>(future: F) -> F::Output {
     tokio::time::timeout(Duration::from_secs(5), future)
         .await
@@ -964,8 +966,9 @@ async fn the_purge_job_stops_after_the_batch_it_is_cancelled_in() {
     );
 }
 
-/// A use case generic over the context serving the ports and over the store, spawning each call
-/// as a request handler does, so each future is `Send` for any of them.
+/// A use case generic over the context serving the ports and over the store,
+/// spawning each call as a request handler does, so each future is `Send` for any
+/// of them.
 #[expect(dead_code, reason = "it only has to compile")]
 fn spawns_each_call<C, S>(ctx: Arc<C>, store: S, token: RefreshToken, user: UserUid)
 where

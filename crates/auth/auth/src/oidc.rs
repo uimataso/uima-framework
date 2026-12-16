@@ -1,7 +1,8 @@
-//! [`OidcVerifier`], which checks who signed in with an OpenID Connect provider, such as Firebase.
+//! [`OidcVerifier`], which checks who signed in with an OpenID Connect provider,
+//! such as Firebase.
 //!
-//! The app signs the user in with the provider and sends the ID token it gets to the service, which
-//! verifies it once and issues the user tokens of its own.
+//! The app signs the user in with the provider and sends the ID token it gets to
+//! the service, which verifies it once and issues the user tokens of its own.
 //!
 //! # Examples
 //!
@@ -41,8 +42,8 @@ pub mod testing;
 /// Checks the ID tokens a provider issues to the service's users.
 #[uima_port_macro::has_port]
 pub trait OidcVerifier: Send + Sync {
-    /// The user that `token` says signed in, checked to be from the provider, for this service, and
-    /// valid at `now`.
+    /// The user that `token` says signed in, checked to be from the provider, for this
+    /// service, and valid at `now`.
     ///
     /// A token stays valid until it expires, even after the provider disables the user.
     fn verify(
@@ -60,13 +61,13 @@ pub struct InvalidIdToken;
 /// A user as a provider knows them, whom `issuer` and `subject` together identify.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedUser {
-    /// Who issued the token, in the same form for every token of one user where the provider uses
-    /// several.
+    /// Who issued the token, in the same form for every token of one user where the
+    /// provider uses several.
     pub issuer: OidcIssuer,
     /// Whom the provider issued the token to.
     pub subject: OidcSubject,
-    /// `None` unless the provider says that the user has verified it. It can change, so it doesn't
-    /// identify the user.
+    /// `None` unless the provider says that the user has verified it. It can change, so
+    /// it doesn't identify the user.
     pub email: Option<String>,
     /// The name the user goes by.
     pub name: Option<String>,
@@ -75,8 +76,8 @@ pub struct VerifiedUser {
 }
 
 uima_core::text!(
-    /// Who issued a token, such as its `iss`, of 1 to 255 printable ASCII characters other than a
-    /// space, kept as given.
+    /// Who issued a token, such as its `iss`, of 1 to 255 printable ASCII characters
+    /// other than a space, kept as given.
     pub OidcIssuer,
     len = 1..=255,
     chars = |c| c.is_ascii_graphic(),
@@ -84,8 +85,8 @@ uima_core::text!(
 );
 
 uima_core::text!(
-    /// Whom a provider issued a token to, its `sub` as the token has it, whitespace included, of 1
-    /// to 255 characters without a NUL.
+    /// Whom a provider issued a token to, its `sub` as the token has it, whitespace
+    /// included, of 1 to 255 characters without a NUL.
     pub OidcSubject,
     len = 1..=255,
     chars = |c| c != '\0',
@@ -97,8 +98,8 @@ uima_core::text!(
 pub enum SignInProvider {
     Google,
     Apple,
-    /// Another, by the name the token has for it, such as `password`, and never one that has a
-    /// variant of its own.
+    /// Another, by the name the token has for it, such as `password`, and never one
+    /// that has a variant of its own.
     Other(String),
 }
 

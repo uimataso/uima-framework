@@ -7,17 +7,20 @@ use uima_time::jiff::Timestamp;
 
 use crate::id_token::IdTokenVerifier;
 
-/// Verifies the ID tokens Firebase issues to a project's users, refusing anonymous users.
+/// Verifies the ID tokens Firebase issues to a project's users, refusing anonymous
+/// users.
 ///
-/// Fails with a [`Failure`](uima_core::Failure) while Google's keys can't be fetched.
+/// Fails with a [`Failure`](uima_core::Failure) while Google's keys can't be
+/// fetched.
 #[derive(Clone, Debug)]
 pub struct FirebaseOidcVerifier {
     id_tokens: IdTokenVerifier,
 }
 
 impl FirebaseOidcVerifier {
-    /// Where Google publishes the keys that sign Firebase's ID tokens, as JWKs. Firebase's docs
-    /// give the same keys as x509 certificates, which would need parsing.
+    /// Where Google publishes the keys that sign Firebase's ID tokens, as JWKs.
+    /// Firebase's docs give the same keys as x509 certificates, which would need
+    /// parsing.
     pub(crate) const KEYS_URL: &str =
         "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 

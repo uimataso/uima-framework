@@ -2,7 +2,8 @@
 //!
 //! # Examples
 //!
-//! Whoever holds a clone can cancel it, and every task watching it stops at its next check.
+//! Whoever holds a clone can cancel it, and every task watching it stops at its
+//! next check.
 //!
 //! ```
 //! # async fn serve() {}
@@ -28,8 +29,8 @@ impl CancelToken {
         Self::default()
     }
 
-    /// A token that is cancelled when this one is, but can also be cancelled on its own without
-    /// touching this one.
+    /// A token that is cancelled when this one is, but can also be cancelled on its own
+    /// without touching this one.
     pub fn child(&self) -> Self {
         Self(self.0.child_token())
     }
@@ -43,13 +44,14 @@ impl CancelToken {
         self.0.is_cancelled()
     }
 
-    /// Completes once the token is cancelled. The future is `'static`, so it can be handed on, e.g.
-    /// to axum's `with_graceful_shutdown`.
+    /// Completes once the token is cancelled. The future is `'static`, so it can be
+    /// handed on, e.g. to axum's `with_graceful_shutdown`.
     pub fn cancelled(&self) -> impl Future<Output = ()> + Send + 'static {
         self.0.clone().cancelled_owned()
     }
 
-    /// A guard that cancels the token when dropped, unless [`DropGuard::disarm`]ed first.
+    /// A guard that cancels the token when dropped, unless [`DropGuard::disarm`]ed
+    /// first.
     pub fn drop_guard(self) -> DropGuard {
         DropGuard(self.0.drop_guard())
     }
@@ -57,8 +59,8 @@ impl CancelToken {
 
 /// Ties a future to a [`CancelToken`].
 pub trait CancelExt: Future + Sized {
-    /// Runs the future until it completes, giving `Some` of its output, or until `token` is
-    /// cancelled, giving `None` and dropping the future.
+    /// Runs the future until it completes, giving `Some` of its output, or until
+    /// `token` is cancelled, giving `None` and dropping the future.
     fn until_cancelled(
         self,
         token: &CancelToken,
@@ -67,8 +69,8 @@ pub trait CancelExt: Future + Sized {
         async move { token.0.run_until_cancelled(self).await }
     }
 
-    /// Runs the future and cancels `token` once it completes, or once it is dropped unfinished,
-    /// so the rest of the work stops with it.
+    /// Runs the future and cancels `token` once it completes, or once it is dropped
+    /// unfinished, so the rest of the work stops with it.
     fn cancel_on_exit(self, token: &CancelToken) -> impl Future<Output = Self::Output> + use<Self> {
         let guard = token.clone().drop_guard();
         async move {

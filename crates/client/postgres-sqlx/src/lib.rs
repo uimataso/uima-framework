@@ -24,7 +24,8 @@
 //!
 //! # Features
 //!
-//! - `testing`: adds the `testing` module, with `TestPostgres` for a database per test case.
+//! - `testing`: adds the `testing` module, with `TestPostgres` for a database per
+//!   test case.
 
 use std::fmt;
 use std::time::Duration;
@@ -68,8 +69,8 @@ impl PostgresClient {
     /// Fails when the database doesn't exist, as the app doesn't create it. Fails with
     /// `PGHOSTADDR` set, as sqlx would take it over the URL's host.
     ///
-    /// Connect directly or through a pooler in session mode, since one in transaction mode doesn't
-    /// keep session state such as `lock_timeout`.
+    /// Connect directly or through a pooler in session mode, since one in transaction
+    /// mode doesn't keep session state such as `lock_timeout`.
     pub async fn connect(url: &PostgresUrl, config: &PostgresConfig) -> anyhow::Result<Self> {
         /// SQLSTATE `invalid_catalog_name`, for a database that doesn't exist.
         const MISSING_DATABASE: &str = "3D000";
@@ -106,10 +107,11 @@ impl PostgresClient {
         Ok(Self { pool })
     }
 
-    /// Runs `migrator` on its own connection, without `lock_timeout`, so instances starting
-    /// together can wait on the migration lock for as long as a migration takes. A migration
-    /// waiting on a lock blocks every later statement on that table, so running instances' queries
-    /// on it fail on their `lock_timeout` until the lock is released.
+    /// Runs `migrator` on its own connection, without `lock_timeout`, so instances
+    /// starting together can wait on the migration lock for as long as a migration
+    /// takes. A migration waiting on a lock blocks every later statement on that table,
+    /// so running instances' queries on it fail on their `lock_timeout` until the lock
+    /// is released.
     pub async fn migrate(&self, migrator: &Migrator) -> anyhow::Result<()> {
         let pool = self.migrating(None).await?;
         let migrated = migrator.run(&pool).await;
@@ -121,10 +123,11 @@ impl PostgresClient {
         Ok(())
     }
 
-    /// Runs `migrator` as [`migrate`](Self::migrate) does, with `schema` alone on `search_path`.
+    /// Runs `migrator` as [`migrate`](Self::migrate) does, with `schema` alone on
+    /// `search_path`.
     ///
-    /// Creates `schema` when it doesn't exist. Fails when it is named for the connecting role, since
-    /// the app's own tables would go there too.
+    /// Creates `schema` when it doesn't exist. Fails when it is named for the
+    /// connecting role, since the app's own tables would go there too.
     pub async fn migrate_in(&self, schema: &Schema, migrator: &Migrator) -> anyhow::Result<()> {
         let pool = self.migrating(Some(schema)).await?;
         let migrated = async {
@@ -141,15 +144,17 @@ impl PostgresClient {
         Ok(())
     }
 
-    /// The pool, whose connections carry `lock_timeout` for their whole session. Session state
-    /// stays on a connection for whoever takes it next, so inside a transaction change a setting
-    /// with `SET LOCAL` and take an advisory lock with `pg_advisory_xact_lock`.
+    /// The pool, whose connections carry `lock_timeout` for their whole session.
+    /// Session state stays on a connection for whoever takes it next, so inside a
+    /// transaction change a setting with `SET LOCAL` and take an advisory lock with
+    /// `pg_advisory_xact_lock`.
     pub fn pool(&self) -> &PgPool {
         &self.pool
     }
 
-    /// A connection from the pool, back in it when dropped, so a repo runs a statement the same
-    /// way here and on a [`PostgresTransaction`]. Session state on it follows the rule on
+    /// A connection from the pool, back in it when dropped, so a repo runs a statement
+    /// the same way here and on a [`PostgresTransaction`]. Session state on it follows
+    /// the rule on
     /// [`pool`](Self::pool).
     pub async fn conn(&self) -> Result<PoolConnection<sqlx::Postgres>, Failure> {
         self.pool
@@ -158,8 +163,8 @@ impl PostgresClient {
             .pg_context("failed to take a pooled connection")
     }
 
-    /// A pool of one connection for migrating, without `lock_timeout`, whose `search_path` is
-    /// `schema` alone when given.
+    /// A pool of one connection for migrating, without `lock_timeout`, whose
+    /// `search_path` is `schema` alone when given.
     async fn migrating(&self, schema: Option<&Schema>) -> anyhow::Result<PgPool> {
         let search_path = schema.map(|schema| format!(r#""{schema}""#));
         PgPoolOptions::new()
@@ -189,9 +194,9 @@ impl fmt::Debug for PostgresClient {
     }
 }
 
-/// Sets `lock_timeout` on a new pool connection, before any query runs on it. Not on the
-/// connection's startup options, which PgBouncer refuses, and through `set_config`, which binds
-/// the value instead of writing it into the SQL.
+/// Sets `lock_timeout` on a new pool connection, before any query runs on it. Not
+/// on the connection's startup options, which PgBouncer refuses, and through
+/// `set_config`, which binds the value instead of writing it into the SQL.
 async fn set_lock_timeout(
     connection: &mut PgConnection,
     lock_timeout: Duration,
@@ -203,7 +208,8 @@ async fn set_lock_timeout(
     Ok(())
 }
 
-/// Sets `search_path` on a new connection, through `set_config` as [`set_lock_timeout`] does.
+/// Sets `search_path` on a new connection, through `set_config` as
+/// [`set_lock_timeout`] does.
 async fn set_search_path(connection: &mut PgConnection, search_path: &str) -> sqlx::Result<()> {
     sqlx::query("SELECT set_config('search_path', $1, false)")
         .bind(search_path)
@@ -225,7 +231,8 @@ async fn refuse_the_role_s_name(pool: &PgPool, schema: &Schema) -> anyhow::Resul
     Ok(())
 }
 
-/// Creates `schema` when it doesn't exist, taking one another instance created first as created.
+/// Creates `schema` when it doesn't exist, taking one another instance created
+/// first as created.
 async fn create_schema(pool: &PgPool, schema: &Schema) -> anyhow::Result<()> {
     /// SQLSTATEs for a schema another instance created first, `duplicate_schema`, or
     /// `unique_violation` when both instances got past Postgres' own check.

@@ -6,8 +6,8 @@ use std::str::FromStr;
 use uima_core::Invalid;
 
 uima_core::number!(
-    /// How many connections a pool opens at most, from 1 to 1000. Every pool on a server shares
-    /// its connection limit, which is 100 by default.
+    /// How many connections a pool opens at most, from 1 to 1000. Every pool on a
+    /// server shares its connection limit, which is 100 by default.
     pub MaxConnections, u32, range = 1..=1000
 );
 

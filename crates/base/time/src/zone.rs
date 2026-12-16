@@ -5,8 +5,8 @@ use jiff::tz::TimeZone;
 
 /// A time zone from the tz database, with its name there, such as `Asia/Taipei`.
 ///
-/// The lookup ignores case, and the name keeps the database's spelling, so `asia/taipei` gives
-/// `Asia/Taipei`. Two are equal when their names are.
+/// The lookup ignores case, and the name keeps the database's spelling, so
+/// `asia/taipei` gives `Asia/Taipei`. Two are equal when their names are.
 ///
 /// ```
 /// use uima_time::NamedTimeZone;
@@ -83,8 +83,8 @@ impl<'de> ::serde::Deserialize<'de> for NamedTimeZone {
     }
 }
 
-/// [`NamedTimeZone::new`] got a name that isn't in the tz database. The message leaves the name
-/// out.
+/// [`NamedTimeZone::new`] got a name that isn't in the tz database. The message
+/// leaves the name out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidTimeZone;
 

@@ -2,8 +2,8 @@
 
 use std::fmt;
 
-/// Defines a newtype over `u64` for a count that can't go negative, such as a post's comments or
-/// a user's failed logins.
+/// Defines a newtype over `u64` for a count that can't go negative, such as a
+/// post's comments or a user's failed logins.
 ///
 /// ```
 /// uima_core::count!(
@@ -22,12 +22,14 @@ use std::fmt;
 /// - `new`, which rejects a value above `MAX`.
 /// - `get` and `is_zero`.
 /// - `remaining`, how many more fit before `MAX`.
-/// - `saturating_increment`, `saturating_decrement`, `saturating_add` and `saturating_sub`, which
-///   stop at `MAX` and at zero.
-/// - `try_increment`, `try_decrement`, `try_add` and `try_sub`, which fail there instead.
+/// - `saturating_increment`, `saturating_decrement`, `saturating_add` and
+///   `saturating_sub`, which stop at `MAX` and at zero.
+/// - `try_increment`, `try_decrement`, `try_add` and `try_sub`, which fail there
+///   instead.
 /// - `TryFrom<i64>`, `From<Name> for i64`, and `Display`.
 ///
-/// Its errors are [`Invalid<Name>`](crate::Invalid), whose kind is a [`CountErrorKind`].
+/// Its errors are [`Invalid<Name>`](crate::Invalid), whose kind is a
+/// [`CountErrorKind`].
 ///
 /// # Max
 ///
@@ -218,7 +220,8 @@ macro_rules! count {
 /// What is wrong with a count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CountErrorKind {
-    /// Below zero, read back from a negative number or with more taken away than there is.
+    /// Below zero, read back from a negative number or with more taken away than there
+    /// is.
     Negative { received: i128 },
     /// Above the max, given a larger number or with more added than fits.
     AboveMax { received: u128, max: u64 },

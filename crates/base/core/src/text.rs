@@ -1,9 +1,10 @@
-//! [`text!`](crate::text) and [`secret!`](crate::secret), newtypes for checked strings.
+//! [`text!`](crate::text) and [`secret!`](crate::secret), newtypes for checked
+//! strings.
 
 use std::fmt;
 
-/// Defines a newtype over `String` for text with a length and the characters it allows, such as
-/// a display name or a title.
+/// Defines a newtype over `String` for text with a length and the characters it
+/// allows, such as a display name or a title.
 ///
 /// ```
 /// uima_core::text!(
@@ -19,23 +20,24 @@ use std::fmt;
 /// );
 /// ```
 ///
-/// `new` trims the text, then checks its length in characters, then each character, then the
-/// rule, if there is one. The type is ordered and hashable. It has:
+/// `new` trims the text, then checks its length in characters, then each character,
+/// then the rule, if there is one. The type is ordered and hashable. It has:
 ///
 /// - `MIN_LENGTH`, `MAX_LENGTH`, and `new`.
 /// - `as_str`, `into_string`, `AsRef<str>`, and `From<Name> for String`.
 /// - `TryFrom<String>`, `TryFrom<&str>`, and `FromStr`.
 /// - `Display`, and `Debug` as `Name("text")`.
 ///
-/// Its errors are [`Invalid<Name>`](crate::Invalid), whose kind is a [`TextErrorKind`].
+/// Its errors are [`Invalid<Name>`](crate::Invalid), whose kind is a
+/// [`TextErrorKind`].
 ///
 /// # Options
 ///
-/// `len` and `chars` are required, and the options come in any order. `trim = false` keeps the
-/// whitespace around the text. `rule: R = f` adds a check of the whole text, where `f` is a
-/// `fn(&str) -> Result<(), R>` or a closure that captures nothing. `R` is the
-/// [`TextErrorKind::Rule`] it returns; it implements `Debug` and `Display`, and its message
-/// follows the type's name:
+/// `len` and `chars` are required, and the options come in any order.
+/// `trim = false` keeps the whitespace around the text. `rule: R = f` adds a check
+/// of the whole text, where `f` is a `fn(&str) -> Result<(), R>` or a closure that
+/// captures nothing. `R` is the [`TextErrorKind::Rule`] it returns; it implements
+/// `Debug` and `Display`, and its message follows the type's name:
 ///
 /// ```
 /// use std::fmt;
@@ -311,8 +313,8 @@ macro_rules! text {
     };
 }
 
-/// Like [`text!`](crate::text), for a value that must stay out of logs and error messages, such
-/// as a password or an API key.
+/// Like [`text!`](crate::text), for a value that must stay out of logs and error
+/// messages, such as a password or an API key.
 ///
 /// ```
 /// use std::str::FromStr;
@@ -330,13 +332,14 @@ macro_rules! text {
 ///
 /// It takes the same options and runs the same checks as [`text!`].
 ///
-/// - Reading it takes `expose` or `into_string`. It has no `Display`, `AsRef<str>`, `as_str`,
-///   ordering, or conversion into a `String`, and `Debug` prints `Name(***)`.
-/// - Its errors' kind is a [`SecretErrorKind`], which leaves out the value and its length. A
-///   `rule`'s error type mustn't hold the value either.
+/// - Reading it takes `expose` or `into_string`. It has no `Display`, `AsRef<str>`,
+///   `as_str`, ordering, or conversion into a `String`, and `Debug` prints
+///   `Name(***)`.
+/// - Its errors' kind is a [`SecretErrorKind`], which leaves out the value and its
+///   length. A `rule`'s error type mustn't hold the value either.
 /// - Comparing two with `==` isn't constant-time.
-/// - With serde, derive only `Deserialize`, with `#[serde(try_from = "String")]`. Serializing would
-///   write the secret out.
+/// - With serde, derive only `Deserialize`, with `#[serde(try_from = "String")]`.
+///   Serializing would write the secret out.
 #[macro_export]
 macro_rules! secret {
     ($(#[$meta:meta])* $vis:vis $name:ident, $($options:tt)*) => {

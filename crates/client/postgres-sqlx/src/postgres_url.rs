@@ -10,15 +10,17 @@ use sqlx::postgres::PgConnectOptions;
 use uima_config::{Env, EnvError};
 use uima_core::{Invalid, Newtype};
 
-/// The URL of a database on a Postgres server, `postgres://user:password@host:port/database`.
+/// The URL of a database on a Postgres server,
+/// `postgres://user:password@host:port/database`.
 ///
 /// `Debug` and `Display` show it with the password masked, so it can be logged.
 ///
-/// A server across a network takes `?sslmode=verify-full`, since the default, `prefer`, doesn't
-/// check the server's certificate and falls back to no TLS.
+/// A server across a network takes `?sslmode=verify-full`, since the default,
+/// `prefer`, doesn't check the server's certificate and falls back to no TLS.
 ///
-/// sqlx fills what the URL leaves out from the `PG*` variables, such as `PGSSLMODE`, `PGPASSWORD`
-/// or `PGOPTIONS`, and from `~/.pgpass`, so set them only when the URL should take them.
+/// sqlx fills what the URL leaves out from the `PG*` variables, such as
+/// `PGSSLMODE`, `PGPASSWORD` or `PGOPTIONS`, and from `~/.pgpass`, so set them only
+/// when the URL should take them.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PostgresUrl(url::Url);
 
@@ -32,9 +34,9 @@ impl PostgresUrl {
         "application_name",
     ];
 
-    /// Parses a database's URL, which has the `postgres` or `postgresql` scheme, a host, a
-    /// database as the one segment of its path and only [`QUERY_KEYS`](Self::QUERY_KEYS) in its
-    /// query.
+    /// Parses a database's URL, which has the `postgres` or `postgresql` scheme, a
+    /// host, a database as the one segment of its path and only
+    /// [`QUERY_KEYS`](Self::QUERY_KEYS) in its query.
     ///
     /// The server judges the database's name when connecting.
     pub fn new(url: &str) -> Result<Self, Invalid<Self>> {
@@ -185,23 +187,24 @@ pub enum PostgresUrlErrorKind {
     NoHost,
     /// No database as its path, as in `postgres://host` or `postgres://host/`.
     NoDatabase,
-    /// A path of more than one segment, such as `/a/b` or `/a%2Fb`, where one names the database.
-    /// It leaves the path out.
+    /// A path of more than one segment, such as `/a/b` or `/a%2Fb`, where one names the
+    /// database. It leaves the path out.
     PathSegments,
-    /// An unencoded `@` after the host, which is where a password with an unencoded `/`, `?` or
-    /// `#` ends up, out of the mask's reach. Write one in a database or query as `%40`.
+    /// An unencoded `@` after the host, which is where a password with an unencoded
+    /// `/`, `?` or `#` ends up, out of the mask's reach. Write one in a database or
+    /// query as `%40`.
     UnencodedAt,
-    /// A query key other than [`QUERY_KEYS`](PostgresUrl::QUERY_KEYS), such as `password` or
-    /// `dbname`, which would override the URL or hide a password from the mask. It leaves the key
-    /// out.
+    /// A query key other than [`QUERY_KEYS`](PostgresUrl::QUERY_KEYS), such as
+    /// `password` or `dbname`, which would override the URL or hide a password from the
+    /// mask. It leaves the key out.
     QueryKey,
     /// A fragment, which a Postgres URL has no use for.
     Fragment,
-    /// A query key set twice, where sqlx would take the last value, though a reader of the URL
-    /// may take the first.
+    /// A query key set twice, where sqlx would take the last value, though a reader of
+    /// the URL may take the first.
     RepeatedQueryKey,
-    /// A URL sqlx can't read, such as one with an `sslmode` it doesn't know, or a user, password
-    /// or database that isn't UTF-8 once decoded.
+    /// A URL sqlx can't read, such as one with an `sslmode` it doesn't know, or a user,
+    /// password or database that isn't UTF-8 once decoded.
     Unreadable,
 }
 
@@ -546,7 +549,8 @@ mod props {
 
     use super::*;
 
-    /// Up to 3 characters, often ones a URL reads as a delimiter, as an unencoded password has.
+    /// Up to 3 characters, often ones a URL reads as a delimiter, as an unencoded
+    /// password has.
     fn delimiters() -> impl Strategy<Value = String> {
         prop::collection::vec(
             prop_oneof![

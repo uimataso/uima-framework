@@ -9,11 +9,13 @@ use serde::de::DeserializeOwned;
 use crate::HttpError;
 use crate::body::{BodyError, parse_json};
 
-/// A 2xx answer, from [`HttpClient::send`](crate::HttpClient::send), with its body left to read.
+/// A 2xx answer, from [`HttpClient::send`](crate::HttpClient::send), with its body
+/// left to read.
 ///
-/// Its read methods read the whole body, bounded only by the request's timeout or its client's,
-/// and fail with an [`HttpError::Body`], which doesn't hold the URL or the body, unlike reqwest's
-/// `Response`. [`into_inner`](Self::into_inner) gives that `Response`, to read the body in chunks.
+/// Its read methods read the whole body, bounded only by the request's timeout or
+/// its client's, and fail with an [`HttpError::Body`], which doesn't hold the URL
+/// or the body, unlike reqwest's `Response`. [`into_inner`](Self::into_inner) gives
+/// that `Response`, to read the body in chunks.
 pub struct HttpResponse {
     response: Response,
 }
@@ -56,7 +58,8 @@ impl HttpResponse {
         Ok(Vec::from(bytes))
     }
 
-    /// reqwest's `Response`, for what this doesn't do, such as reading the body in chunks.
+    /// reqwest's `Response`, for what this doesn't do, such as reading the body in
+    /// chunks.
     ///
     /// Its errors hold the URL; `without_url` takes it out.
     pub fn into_inner(self) -> Response {

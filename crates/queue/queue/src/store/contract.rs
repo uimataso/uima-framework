@@ -1,7 +1,7 @@
 //! The cases a [`TaskStore`] passes, run by each adapter.
 //!
-//! Cases that wait for a lease or a delay to end do so with tokio's clock, so on a store with its
-//! own clock they take a few seconds each.
+//! Cases that wait for a lease or a delay to end do so with tokio's clock, so on a
+//! store with its own clock they take a few seconds each.
 
 use std::collections::HashSet;
 

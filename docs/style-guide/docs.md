@@ -54,4 +54,4 @@ something, such as a name, a math symbol or a diagram, but not as decoration:
 - No em or en dashes, and no `--` in a sentence. A comma, semicolon or parentheses reads better.
 - Join a sentence's parts with a comma or start a new sentence, rather than a colon.
 - Straight quotes and `...`, not curly quotes or the ellipsis character.
-- Wrap at 100 columns, like the code.
+- Wrap at 100 columns, like the code. rumdl reflows doc comments to 80 columns after the `///`.

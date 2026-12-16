@@ -13,10 +13,11 @@ mod tests;
 
 /// The store locks are kept in, such as a database table.
 ///
-/// Apps take locks through a [`LockClient`](crate::LockClient), which calls it. A lease expires by
-/// the store's clock, not the instance's.
+/// Apps take locks through a [`LockClient`](crate::LockClient), which calls it. A
+/// lease expires by the store's clock, not the instance's.
 pub trait LockProvider: Send + Sync + 'static {
-    /// Takes the lock for `ttl` without waiting, if it is free or its last lease has expired.
+    /// Takes the lock for `ttl` without waiting, if it is free or its last lease has
+    /// expired.
     fn try_acquire(
         &self,
         key: &LockKey,
@@ -46,7 +47,8 @@ pub enum TryAcquire {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lease {
     pub key: LockKey,
-    /// Made anew at each acquisition, so a holder extends or lets go only its own lease.
+    /// Made anew at each acquisition, so a holder extends or lets go only its own
+    /// lease.
     pub token: Uuid,
     pub ttl: Ttl,
 }

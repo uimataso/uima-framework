@@ -10,12 +10,12 @@ use metrics::{Counter, Gauge, Histogram, Key, KeyName, LocalRecorderGuard, Metad
 use metrics::{SharedString, Unit};
 use metrics_util::registry::{AtomicStorage, Registry};
 
-/// Keeps every metric recorded on this thread while [`start`](Self::start)'s [`Recording`] lives,
-/// to read back by name and labels.
+/// Keeps every metric recorded on this thread while [`start`](Self::start)'s
+/// [`Recording`] lives, to read back by name and labels.
 ///
-/// Only metrics recorded on this thread are kept. A `#[tokio::test]` runs its tasks here, but
-/// `spawn_blocking` and a multi-thread runtime may run them elsewhere, so a check that something
-/// isn't recorded covers only this thread.
+/// Only metrics recorded on this thread are kept. A `#[tokio::test]` runs its tasks
+/// here, but `spawn_blocking` and a multi-thread runtime may run them elsewhere, so
+/// a check that something isn't recorded covers only this thread.
 ///
 /// ```
 /// use uima_metrics::testing::MetricsCapture;
@@ -33,12 +33,13 @@ pub struct MetricsCapture {
 
 /// Keeps what this thread records in its [`MetricsCapture`] until it drops.
 ///
-/// Recordings on a thread stop in the reverse order they started, so one started inside another
-/// drops first; dropping one of another capture out of that order panics. While two are started,
-/// what is recorded goes to the one started last, so two captures awaited together, as in
-/// `tokio::join!`, keep the wrong metrics, and a test keeps one at a time. A recorder of its own
-/// that a test sets with `metrics::set_default_local_recorder` or `with_local_recorder` stays out
-/// of a recording, neither set while one lives nor kept past it.
+/// Recordings on a thread stop in the reverse order they started, so one started
+/// inside another drops first; dropping one of another capture out of that order
+/// panics. While two are started, what is recorded goes to the one started last, so
+/// two captures awaited together, as in `tokio::join!`, keep the wrong metrics, and
+/// a test keeps one at a time. A recorder of its own that a test sets with
+/// `metrics::set_default_local_recorder` or `with_local_recorder` stays out of a
+/// recording, neither set while one lives nor kept past it.
 ///
 /// It stops on the thread it started on:
 ///
@@ -77,8 +78,8 @@ impl MetricsCapture {
         }
     }
 
-    /// The counter named `name` with exactly `labels`, in any order, once its handle was taken
-    /// while started, even with nothing recorded on it.
+    /// The counter named `name` with exactly `labels`, in any order, once its handle
+    /// was taken while started, even with nothing recorded on it.
     pub fn counter(&self, name: &str, labels: &[(&str, &str)]) -> Option<u64> {
         let mut found = None;
         self.registry.visit_counters(|key, counter| {
@@ -89,8 +90,8 @@ impl MetricsCapture {
         found
     }
 
-    /// The gauge named `name` with exactly `labels`, in any order, once its handle was taken
-    /// while started, even with nothing recorded on it.
+    /// The gauge named `name` with exactly `labels`, in any order, once its handle was
+    /// taken while started, even with nothing recorded on it.
     pub fn gauge(&self, name: &str, labels: &[(&str, &str)]) -> Option<f64> {
         let mut found = None;
         self.registry.visit_gauges(|key, gauge| {
@@ -101,8 +102,8 @@ impl MetricsCapture {
         found
     }
 
-    /// The values of the histogram named `name` with exactly `labels`, in any order, once its
-    /// handle was taken while started, even with nothing recorded on it.
+    /// The values of the histogram named `name` with exactly `labels`, in any order,
+    /// once its handle was taken while started, even with nothing recorded on it.
     pub fn histogram(&self, name: &str, labels: &[(&str, &str)]) -> Option<Vec<f64>> {
         let mut found = None;
         self.registry.visit_histograms(|key, histogram| {
@@ -113,7 +114,8 @@ impl MetricsCapture {
         found
     }
 
-    /// Every metric whose handle was taken while started, of every kind, by name and then labels.
+    /// Every metric whose handle was taken while started, of every kind, by name and
+    /// then labels.
     pub fn series(&self) -> Vec<Series> {
         let mut series = Vec::new();
         let mut add = |key: &Key, value| {
@@ -203,8 +205,8 @@ thread_local! {
     };
 }
 
-/// The registries of the recordings started on this thread, the last started at the end, and
-/// [`ToLastStarted`] set as its recorder while there are some.
+/// The registries of the recordings started on this thread, the last started at the
+/// end, and [`ToLastStarted`] set as its recorder while there are some.
 struct Started {
     registries: Vec<Arc<Registry<Key, AtomicStorage>>>,
     guard: Option<LocalRecorderGuard<'static>>,
@@ -212,14 +214,14 @@ struct Started {
 
 /// Records into the capture last started on this thread.
 ///
-/// The recorder `metrics` keeps for the thread is this, which lives as long as the program and
-/// holds no capture, so dropping a capture, or its recording out of order, leaves `metrics` no
-/// pointer to it.
+/// The recorder `metrics` keeps for the thread is this, which lives as long as the
+/// program and holds no capture, so dropping a capture, or its recording out of
+/// order, leaves `metrics` no pointer to it.
 struct ToLastStarted;
 
 impl ToLastStarted {
-    /// The handle from the capture last started, or `noop` once none is: a recorder a test set
-    /// while one was started can set this back after the last one stopped.
+    /// The handle from the capture last started, or `noop` once none is: a recorder a
+    /// test set while one was started can set this back after the last one stopped.
     fn register<T>(&self, noop: T, get: impl FnOnce(&Registry<Key, AtomicStorage>) -> T) -> T {
         STARTED.with_borrow(|started| started.registries.last().map_or(noop, |last| get(last)))
     }

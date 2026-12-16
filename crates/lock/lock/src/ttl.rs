@@ -5,10 +5,12 @@ use std::time::Duration;
 uima_core::duration!(
     /// How long a lock is held unless extended, within [`Ttl::MIN`]`..=`[`Ttl::MAX`].
     ///
-    /// The shortest is a second, long enough to extend a lease, through a slow store, before most
-    /// of it passes. The longest is a year, so a lease's expiry can't overflow.
+    /// The shortest is a second, long enough to extend a lease, through a slow store,
+    /// before most of it passes. The longest is a year, so a lease's expiry can't
+    /// overflow.
     ///
-    /// A constant one comes from [`from_secs`](Self::from_secs), and one read from config from
+    /// A constant one comes from [`from_secs`](Self::from_secs), and one read from
+    /// config from
     /// [`new`](Self::new).
     ///
     /// ```

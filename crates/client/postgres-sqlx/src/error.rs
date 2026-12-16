@@ -5,8 +5,9 @@ use std::{fmt, io};
 use sqlx::error::DatabaseError;
 use uima_core::{Failure, FailureKind, PortError, PortResult};
 
-/// Turns a sqlx error into a [`Failure`] of the kind its cause shows, or into an outcome of the
-/// port's contract, so a port returns what happened without its callers depending on sqlx.
+/// Turns a sqlx error into a [`Failure`] of the kind its cause shows, or into an
+/// outcome of the port's contract, so a port returns what happened without its
+/// callers depending on sqlx.
 ///
 /// ```no_run
 /// # #[derive(Debug)]
@@ -36,7 +37,8 @@ pub trait PgContext<T> {
         C: fmt::Display + Send + Sync + 'static;
 
     /// The outcome `contract` gives for the server's error, or else the error as
-    /// [`pg_context`](Self::pg_context) gives it. `contract` sees only an error the server sent.
+    /// [`pg_context`](Self::pg_context) gives it. `contract` sees only an error the
+    /// server sent.
     fn pg_contract<C, E>(
         self,
         context: C,

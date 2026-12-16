@@ -13,16 +13,16 @@ pub mod contract;
 
 /// The store tasks are kept in, such as a database table.
 ///
-/// A worker calls it to run the tasks a [`TaskQueue`](crate::TaskQueue) added. Times are by the
-/// store's clock, not the instance's.
+/// A worker calls it to run the tasks a [`TaskQueue`](crate::TaskQueue) added.
+/// Times are by the store's clock, not the instance's.
 pub trait TaskStore: Send + Sync + 'static {
     /// Takes up to `limit` due tasks of `kind`, counting an attempt on each.
     ///
-    /// Takes those due longest first, and gives them in no set order. No other claim takes them
-    /// until `lease` ends, when they are due again.
+    /// Takes those due longest first, and gives them in no set order. No other claim
+    /// takes them until `lease` ends, when they are due again.
     ///
-    /// If this call fails or its future is dropped, the store may still have taken them, which
-    /// then wait for the lease to end.
+    /// If this call fails or its future is dropped, the store may still have taken
+    /// them, which then wait for the lease to end.
     fn claim(
         &self,
         kind: TaskKind,
@@ -33,8 +33,8 @@ pub trait TaskStore: Send + Sync + 'static {
     /// Deletes a task that is done.
     fn complete(&self, claim: &Claim) -> impl Future<Output = PortResult<Written>> + Send;
 
-    /// Makes a task due again after `delay`, keeping `error`, what it failed with, in place of the
-    /// one before.
+    /// Makes a task due again after `delay`, keeping `error`, what it failed with, in
+    /// place of the one before.
     fn retry(
         &self,
         claim: &Claim,
@@ -42,8 +42,8 @@ pub trait TaskStore: Send + Sync + 'static {
         error: &(dyn Error + Send + Sync),
     ) -> impl Future<Output = PortResult<Written>> + Send;
 
-    /// Keeps a task that no claim takes any more, for someone to look into, with `error`, what it
-    /// failed with last.
+    /// Keeps a task that no claim takes any more, for someone to look into, with
+    /// `error`, what it failed with last.
     fn give_up(
         &self,
         claim: &Claim,
@@ -66,7 +66,8 @@ pub struct ClaimedTask {
     pub payload: Payload,
 }
 
-/// A worker's hold on a task, until another claim takes the task, also past the end of the lease.
+/// A worker's hold on a task, until another claim takes the task, also past the end
+/// of the lease.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Claim {
     pub id: TaskId,
@@ -78,7 +79,8 @@ pub struct Claim {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Written {
     Done,
-    /// Nothing was written, since another claim took the task, or it is done or given up.
+    /// Nothing was written, since another claim took the task, or it is done or given
+    /// up.
     LostClaim,
 }
 

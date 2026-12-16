@@ -9,24 +9,26 @@ use axum::response::{IntoResponse, Response};
 use tower::Layer;
 use tower_http::validate_request::{ValidateRequest, ValidateRequestHeader};
 
-/// The methods a request from anywhere may use, `http`'s `Method::is_safe` being a list that grows.
+/// The methods a request from anywhere may use, `http`'s `Method::is_safe` being a
+/// list that grows.
 const SAFE_METHODS: [Method; 4] = [Method::GET, Method::HEAD, Method::OPTIONS, Method::TRACE];
 
-/// Refuses a request with an unsafe method, any but `GET`, `HEAD`, `OPTIONS` and `TRACE`, that a
-/// browser says another site's page sent, against cross-site request forgery (CSRF).
+/// Refuses a request with an unsafe method, any but `GET`, `HEAD`, `OPTIONS` and
+/// `TRACE`, that a browser says another site's page sent, against cross-site
+/// request forgery (CSRF).
 ///
-/// A service needs it when a browser's requests are trusted by what they carry on their own, such
-/// as a cookie or the network they come from. A bearer token in `authorization` isn't one, since
-/// the browser never adds it on its own. It checks where a request comes from, not that the host
-/// is the service's own, so a page that points its own domain at the service (DNS rebinding)
-/// passes.
+/// A service needs it when a browser's requests are trusted by what they carry on
+/// their own, such as a cookie or the network they come from. A bearer token in
+/// `authorization` isn't one, since the browser never adds it on its own. It checks
+/// where a request comes from, not that the host is the service's own, so a page
+/// that points its own domain at the service (DNS rebinding) passes.
 ///
-/// A request passes when its `sec-fetch-site` is `same-origin` or `none`, or, from a browser that
-/// doesn't send `sec-fetch-site`, when its `origin` names its own host exactly, the scheme left
-/// out. A request with neither header, such as one from `curl`, passes too, and one whose
-/// `sec-fetch-site`, `origin` or the `host` compared with it holds what isn't visible ASCII is
-/// refused. A refused request gets a `403` with no body, or what
-/// [`refuse_with`](Self::refuse_with) returns.
+/// A request passes when its `sec-fetch-site` is `same-origin` or `none`, or, from
+/// a browser that doesn't send `sec-fetch-site`, when its `origin` names its own
+/// host exactly, the scheme left out. A request with neither header, such as one
+/// from `curl`, passes too, and one whose `sec-fetch-site`, `origin` or the `host`
+/// compared with it holds what isn't visible ASCII is refused. A refused request
+/// gets a `403` with no body, or what [`refuse_with`](Self::refuse_with) returns.
 #[derive(Clone)]
 pub struct SameOrigin {
     refusal: Arc<dyn Fn() -> Response + Send + Sync>,
@@ -37,7 +39,8 @@ impl SameOrigin {
         Self::default()
     }
 
-    /// Answers a refused request with what `refusal` returns, such as the service's error page.
+    /// Answers a refused request with what `refusal` returns, such as the service's
+    /// error page.
     pub fn refuse_with(self, refusal: impl Fn() -> Response + Send + Sync + 'static) -> Self {
         Self {
             refusal: Arc::new(refusal),

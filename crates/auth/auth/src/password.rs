@@ -1,10 +1,10 @@
-//! [`PasswordHasher`], which hashes users' passwords with Argon2id and checks a password against
-//! its hash.
+//! [`PasswordHasher`], which hashes users' passwords with Argon2id and checks a
+//! password against its hash.
 //!
 //! # Examples
 //!
-//! A service hashes a password when a user sets it, stores the hash, and checks the password the
-//! user signs in with against it:
+//! A service hashes a password when a user sets it, stores the hash, and checks the
+//! password the user signs in with against it:
 //!
 //! ```
 //! use uima_auth::password::{HashedPassword, Password, PasswordHasher, Verified};
@@ -46,8 +46,9 @@ use argon2::{Algorithm, Argon2, Params, PasswordHasher as _, PasswordVerifier as
 use tokio::sync::Semaphore;
 use unicode_normalization::UnicodeNormalization as _;
 
-/// The most memory, in KiB, passes and lanes a [`HashedPassword`] may ask for, so a foreign or
-/// tampered one can't make [`PasswordHasher::verify`] take gigabytes or hours.
+/// The most memory, in KiB, passes and lanes a [`HashedPassword`] may ask for, so a
+/// foreign or tampered one can't make [`PasswordHasher::verify`] take gigabytes or
+/// hours.
 const MAX_M_COST: u32 = 64 * 1024;
 const MAX_T_COST: u32 = 16;
 const MAX_P_COST: u32 = 16;
@@ -57,17 +58,20 @@ const ALGORITHM: Algorithm = Algorithm::Argon2id;
 /// The Argon2 version a hasher hashes at.
 const VERSION: Version = Version::V0x13;
 
-/// Hashes passwords with Argon2id and checks a password against its hash, on tokio's blocking
-/// threads, so a hash's tens of milliseconds don't hold up other tasks.
+/// Hashes passwords with Argon2id and checks a password against its hash, on
+/// tokio's blocking threads, so a hash's tens of milliseconds don't hold up other
+/// tasks.
 ///
-/// It hashes as many passwords at once as the machine has CPUs, and the rest wait their turn, so
-/// a burst of sign-ins takes neither Argon2's memory beyond that nor every blocking thread. The
-/// limit is a hasher's and its clones', so a service makes one and shares it.
+/// It hashes as many passwords at once as the machine has CPUs, and the rest wait
+/// their turn, so a burst of sign-ins takes neither Argon2's memory beyond that nor
+/// every blocking thread. The limit is a hasher's and its clones', so a service
+/// makes one and shares it.
 ///
-/// It hashes and checks a password in its Unicode NFKC form, as NIST SP 800-63B asks, so one
-/// password typed in different forms, such as full-width `ＡＢＣ１２３` and `ABC123`, or a composed
-/// and a decomposed `é`, is one password. A hash made elsewhere from a password as typed stops
-/// verifying when NFKC changes the password, while an ASCII password is its own NFKC form, so its
+/// It hashes and checks a password in its Unicode NFKC form, as NIST SP 800-63B
+/// asks, so one password typed in different forms, such as full-width
+/// `ＡＢＣ１２３` and `ABC123`, or a composed and a decomposed `é`, is one
+/// password. A hash made elsewhere from a password as typed stops verifying when
+/// NFKC changes the password, while an ASCII password is its own NFKC form, so its
 /// hash verifies as before.
 #[derive(Clone)]
 pub struct PasswordHasher {
@@ -75,8 +79,8 @@ pub struct PasswordHasher {
 }
 
 impl PasswordHasher {
-    /// A hasher at OWASP's first recommended Argon2id parameters, 19 MiB of memory, 2 passes and
-    /// 1 lane.
+    /// A hasher at OWASP's first recommended Argon2id parameters, 19 MiB of memory, 2
+    /// passes and 1 lane.
     pub fn new() -> Self {
         let params = Params::new(19 * 1024, 2, 1, None).expect("OWASP's parameters are valid");
         let cpus = std::thread::available_parallelism().map_or(1, NonZero::get);
@@ -91,15 +95,16 @@ impl PasswordHasher {
             .await
     }
 
-    /// Whether `password` is the one `hash` was made from, at the algorithm and parameters `hash`
-    /// holds, so a hash from earlier parameters still verifies.
+    /// Whether `password` is the one `hash` was made from, at the algorithm and
+    /// parameters `hash` holds, so a hash from earlier parameters still verifies.
     ///
-    /// On a match with a hash at other parameters than the hasher's, it also hashes `password`
-    /// anew at the hasher's and gives that hash in [`Verified::Rehashed`].
+    /// On a match with a hash at other parameters than the hasher's, it also hashes
+    /// `password` anew at the hasher's and gives that hash in [`Verified::Rehashed`].
     ///
-    /// With no hash, such as for an email no user has, it checks `password` against a hash of its
-    /// own and returns [`Verified::Mismatch`], taking as long as a wrong password against a hash at
-    /// the hasher's parameters, so the time doesn't tell a caller whether the user exists.
+    /// With no hash, such as for an email no user has, it checks `password` against a
+    /// hash of its own and returns [`Verified::Mismatch`], taking as long as a wrong
+    /// password against a hash at the hasher's parameters, so the time doesn't tell a
+    /// caller whether the user exists.
     pub async fn verify(&self, password: &Password, hash: Option<&HashedPassword>) -> Verified {
         let password = password.clone();
         let found = hash.is_some();
@@ -142,8 +147,8 @@ impl PasswordHasher {
         }
     }
 
-    /// `f`'s result, run on tokio's blocking threads once a turn is free, with its panic resumed
-    /// here.
+    /// `f`'s result, run on tokio's blocking threads once a turn is free, with its
+    /// panic resumed here.
     async fn blocking<T: Send + 'static>(
         &self,
         f: impl FnOnce(&Argon2<'static>) -> T + Send + 'static,
@@ -185,19 +190,21 @@ impl fmt::Debug for PasswordHasher {
 #[must_use = "a sign-in must check the password matched, and store a rehash over the hash checked"]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verified {
-    /// The password is the one the hash was made from, and the hash isn't at other parameters
-    /// than the hasher's.
+    /// The password is the one the hash was made from, and the hash isn't at other
+    /// parameters than the hasher's.
     Match,
-    /// It matched a hash at other parameters than the hasher's; store this new one in its place,
-    /// only where the user's hash is still the one checked, so a password changed since isn't
-    /// undone. Dropping it only leaves the user's hash at the old parameters.
+    /// It matched a hash at other parameters than the hasher's; store this new one in
+    /// its place, only where the user's hash is still the one checked, so a password
+    /// changed since isn't undone. Dropping it only leaves the user's hash at the old
+    /// parameters.
     Rehashed(HashedPassword),
     /// It isn't, or there was no hash.
     Mismatch,
 }
 
 uima_core::secret!(
-    /// A password as the user typed it, 1 to 1024 characters of any kind, whitespace included.
+    /// A password as the user typed it, 1 to 1024 characters of any kind, whitespace
+    /// included.
     ///
     /// How short a new password may be is the service's rule.
     pub Password,
@@ -215,12 +222,12 @@ impl Password {
 
 uima_core::secret!(
     /// An Argon2 hash of a password, as the PHC string the database keeps, such as
-    /// `$argon2id$v=19$m=19456,t=2,p=1$<salt>$<hash>`, kept out of logs, since a leaked hash can be
-    /// cracked offline.
+    /// `$argon2id$v=19$m=19456,t=2,p=1$<salt>$<hash>`, kept out of logs, since a leaked
+    /// hash can be cracked offline.
     ///
-    /// It is one [`PasswordHasher::verify`] can check, of at most 512 visible ASCII characters,
-    /// with its version, a salt of at least 8 bytes, no key id, and at most 64 MiB of memory, 16
-    /// passes and 16 lanes.
+    /// It is one [`PasswordHasher::verify`] can check, of at most 512 visible ASCII
+    /// characters, with its version, a salt of at least 8 bytes, no key id, and at most
+    /// 64 MiB of memory, 16 passes and 16 lanes.
     pub HashedPassword,
     len = 1..=512,
     chars = |c| c.is_ascii_graphic(),
@@ -231,9 +238,9 @@ uima_core::secret!(
 /// What can be wrong with a [`HashedPassword`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HashedPasswordErrorKind {
-    /// Not an Argon2 PHC string, such as bcrypt's, or one missing its version, salt or hash, with
-    /// a salt or parameters Argon2 doesn't take, or with a key id, which needs a secret the hasher
-    /// doesn't have.
+    /// Not an Argon2 PHC string, such as bcrypt's, or one missing its version, salt or
+    /// hash, with a salt or parameters Argon2 doesn't take, or with a key id, which
+    /// needs a secret the hasher doesn't have.
     Malformed,
     /// It asks for more memory, passes or lanes than a hash may.
     TooCostly,
@@ -257,9 +264,9 @@ impl fmt::Display for HashedPasswordErrorKind {
 pub mod testing {
     use super::*;
 
-    /// A hasher at Argon2's cheapest parameters, which hashes in a few milliseconds even in a
-    /// debug build, with 64 turns, so tests running side by side seldom wait. Never use it
-    /// outside tests.
+    /// A hasher at Argon2's cheapest parameters, which hashes in a few milliseconds
+    /// even in a debug build, with 64 turns, so tests running side by side seldom wait.
+    /// Never use it outside tests.
     ///
     /// ```
     /// use uima_auth::password::{Password, Verified};
@@ -281,7 +288,8 @@ pub mod testing {
 
 struct Inner {
     argon: Argon2<'static>,
-    /// A hash at `argon`'s parameters, for `verify` to check against when there is no hash.
+    /// A hash at `argon`'s parameters, for `verify` to check against when there is no
+    /// hash.
     missing: HashedPassword,
     /// A permit for each hash that may run at once.
     at_once: Arc<Semaphore>,
@@ -296,7 +304,8 @@ fn hash_with(argon: &Argon2<'static>, password: &str) -> HashedPassword {
     HashedPassword(hash.to_string())
 }
 
-/// Whether `hash` is at other parameters than `argon`'s, its algorithm and version included.
+/// Whether `hash` is at other parameters than `argon`'s, its algorithm and version
+/// included.
 fn is_at_other_parameters(argon: &Argon2<'static>, hash: &HashedPassword) -> bool {
     let parsed = phc::PasswordHash::new(hash.expose()).expect("a HashedPassword parses");
     let params = Params::try_from(&parsed).expect("a HashedPassword has valid parameters");
@@ -312,7 +321,8 @@ fn is_at_other_parameters(argon: &Argon2<'static>, hash: &HashedPassword) -> boo
         || params.data() != own.data()
 }
 
-/// Whether `phc` is an Argon2 PHC string `verify` can check, within the most a hash may cost.
+/// Whether `phc` is an Argon2 PHC string `verify` can check, within the most a hash
+/// may cost.
 fn check_phc(phc: &str) -> Result<(), HashedPasswordErrorKind> {
     use HashedPasswordErrorKind::{Malformed, TooCostly};
 
@@ -420,8 +430,8 @@ mod tests {
         check!(hasher.inner.at_once.available_permits() == cpus);
     }
 
-    /// A hash checks at its own parameters, so one from an earlier hasher still verifies, and a
-    /// match gives the password hashed anew at the hasher's.
+    /// A hash checks at its own parameters, so one from an earlier hasher still
+    /// verifies, and a match gives the password hashed anew at the hasher's.
     #[tokio::test]
     async fn a_hash_verifies_at_its_own_parameters() {
         // "correct horse" hashed by libargon2's `argon2` command, the reference implementation,
@@ -449,8 +459,8 @@ mod tests {
         }
     }
 
-    /// A password is hashed and checked in its NFKC form, so the forms of one password that
-    /// keyboards and IMEs type all verify against each other.
+    /// A password is hashed and checked in its NFKC form, so the forms of one password
+    /// that keyboards and IMEs type all verify against each other.
     #[tokio::test]
     async fn nfkc_equivalent_forms_verify_against_each_other() {
         let hasher = fast_hasher();
@@ -473,8 +483,8 @@ mod tests {
         }
     }
 
-    /// The form hashed is NFKC itself, not just a form `hash` and `verify` agree on, so a hash of
-    /// the NFKC bytes of a composed password verifies the decomposed one.
+    /// The form hashed is NFKC itself, not just a form `hash` and `verify` agree on, so
+    /// a hash of the NFKC bytes of a composed password verifies the decomposed one.
     #[tokio::test]
     async fn a_hash_of_the_nfkc_bytes_verifies() {
         let hasher = fast_hasher();
@@ -490,8 +500,8 @@ mod tests {
         check!(verified == Verified::Match);
     }
 
-    /// A rehash hashes the NFKC form too, so after a sign-in typed in full-width moves a user to
-    /// the hasher's parameters, the half-width form still verifies.
+    /// A rehash hashes the NFKC form too, so after a sign-in typed in full-width moves
+    /// a user to the hasher's parameters, the half-width form still verifies.
     #[tokio::test]
     async fn a_rehash_hashes_the_nfkc_form() {
         // Other parameters than `fast_hasher`'s, m=8, so its hashes need a rehash.
@@ -504,8 +514,8 @@ mod tests {
         check!(hasher.verify(&password("ABC123"), Some(&new)).await == Verified::Match);
     }
 
-    /// A hash made from a password's bytes as typed, not its NFKC form, doesn't verify when the
-    /// two differ, as there is no fallback to the form typed.
+    /// A hash made from a password's bytes as typed, not its NFKC form, doesn't verify
+    /// when the two differ, as there is no fallback to the form typed.
     #[tokio::test]
     async fn a_hash_of_the_un_normalized_password_does_not_verify() {
         let hasher = fast_hasher();
@@ -523,8 +533,8 @@ mod tests {
         }
     }
 
-    /// A password's 1024 characters are counted as typed, and its NFKC form can be many times
-    /// longer, which still hashes.
+    /// A password's 1024 characters are counted as typed, and its NFKC form can be many
+    /// times longer, which still hashes.
     #[tokio::test]
     async fn a_password_that_nfkc_lengthens_still_hashes() {
         let hasher = fast_hasher();
@@ -537,8 +547,9 @@ mod tests {
         check!(hasher.verify(&shorter, Some(&hash)).await == Verified::Mismatch);
     }
 
-    /// A match is rehashed when the hash differs from the hasher's own in any of algorithm,
-    /// version, memory, passes, lanes, output length or associated data, and only then.
+    /// A match is rehashed when the hash differs from the hasher's own in any of
+    /// algorithm, version, memory, passes, lanes, output length or associated data, and
+    /// only then.
     #[tokio::test]
     async fn a_match_is_rehashed_when_the_hash_is_not_at_the_hasher_s_parameters() {
         let at = |algorithm, version, params: Params| {
@@ -661,8 +672,9 @@ mod tests {
         check!(params(&hasher.inner.missing) == params(&hash));
     }
 
-    /// With no hash, `verify` runs Argon2 as with a wrong password, so the time doesn't tell
-    /// whether the user exists. The bound is loose, since parallel tests skew the times.
+    /// With no hash, `verify` runs Argon2 as with a wrong password, so the time doesn't
+    /// tell whether the user exists. The bound is loose, since parallel tests skew the
+    /// times.
     #[tokio::test]
     async fn no_hash_takes_as_long_as_a_wrong_password() {
         let hasher = PasswordHasher::new();
@@ -686,7 +698,8 @@ mod tests {
         );
     }
 
-    /// A hash runs on a blocking thread, so other tasks on the runtime's thread go on meanwhile.
+    /// A hash runs on a blocking thread, so other tasks on the runtime's thread go on
+    /// meanwhile.
     #[tokio::test(flavor = "current_thread")]
     async fn hashing_leaves_the_runtime_s_thread_to_other_tasks() {
         let hasher = PasswordHasher::new();
@@ -730,8 +743,9 @@ mod tests {
         check!(hasher.verify(&typed, Some(&hash)).await == Verified::Match);
     }
 
-    /// A hash keeps its turn until Argon2 finishes, even when its caller gives up on it, since the
-    /// CPU is still busy. The windows suit a debug build, where the hash takes most of a second.
+    /// A hash keeps its turn until Argon2 finishes, even when its caller gives up on
+    /// it, since the CPU is still busy. The windows suit a debug build, where the hash
+    /// takes most of a second.
     #[tokio::test]
     async fn a_running_hash_keeps_its_turn_until_it_finishes() {
         let params = Params::new(19 * 1024, 4, 1, None).unwrap();
