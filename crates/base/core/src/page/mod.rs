@@ -18,7 +18,8 @@ pub use offset::{CountedPage, OffsetPage, OffsetQuery};
 ///
 /// let query = EVENT_PAGE.offset_query(None, Some(40)).unwrap();
 /// assert_eq!((query.limit(), query.offset()), (20, 40));
-/// assert!(EVENT_PAGE.offset_query(Some(101), None).is_err());
+/// assert_eq!(EVENT_PAGE.offset_query(Some(500), None).unwrap().limit(), 100);
+/// assert!(EVENT_PAGE.offset_query(Some(0), None).is_err());
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageRule {
@@ -54,7 +55,11 @@ impl PageRule {
     /// The offset query a request asks for, with the default limit when it gives none
     /// and offset 0.
     ///
-    /// Fails when `limit` is 0 or above the max.
+    /// A limit above the max is taken as the max, so lowering the max later doesn't
+    /// turn a client's request into an error; the page's `has_more` tells the client
+    /// there is more.
+    ///
+    /// Fails when `limit` is 0.
     pub fn offset_query(
         &self,
         limit: Option<u32>,
@@ -65,14 +70,7 @@ impl PageRule {
             return Err(InvalidPage::ZeroLimit);
         }
 
-        if limit > self.max {
-            return Err(InvalidPage::AboveMax {
-                received: limit,
-                max: self.max,
-            });
-        }
-
-        Ok(OffsetQuery::new(limit, offset.unwrap_or(0)))
+        Ok(OffsetQuery::new(limit.min(self.max), offset.unwrap_or(0)))
     }
 }
 
@@ -81,17 +79,12 @@ impl PageRule {
 pub enum InvalidPage {
     /// A limit of 0.
     ZeroLimit,
-    /// A limit above the rule's max.
-    AboveMax { received: u32, max: u32 },
 }
 
 impl fmt::Display for InvalidPage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ZeroLimit => write!(f, "Page limit can't be 0"),
-            Self::AboveMax { received, max } => {
-                write!(f, "Page limit can't exceed {max}, received: {received}")
-            }
         }
     }
 }
@@ -135,17 +128,11 @@ mod tests {
     }
 
     #[test]
-    fn a_limit_above_max_is_rejected() {
-        assert!(let Err(error) = RULE.offset_query(Some(101), Some(3)));
-
-        check!(
-            error
-                == InvalidPage::AboveMax {
-                    received: 101,
-                    max: 100
-                }
-        );
-        check!(error.to_string() == "Page limit can't exceed 100, received: 101");
+    fn a_limit_above_max_is_taken_as_the_max() {
+        for limit in [101, u32::MAX] {
+            let query = RULE.offset_query(Some(limit), Some(3)).unwrap();
+            check!((query.limit(), query.offset()) == (100, 3), "{limit}");
+        }
     }
 
     #[test]
@@ -234,12 +221,7 @@ mod props {
         if limit == 0 {
             return Err(InvalidPage::ZeroLimit);
         }
-        if limit > rule.max {
-            return Err(InvalidPage::AboveMax {
-                received: limit,
-                max: rule.max,
-            });
-        }
+        let limit = if limit > rule.max { rule.max } else { limit };
         Ok(OffsetQuery::new(limit, offset.unwrap_or(0)))
     }
 
