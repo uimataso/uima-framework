@@ -47,20 +47,6 @@ mod sqlite_path;
 mod table_prefix;
 #[cfg(feature = "testing")]
 pub mod testing;
-/// Whether the file at `path` is there, failing when its directory isn't.
-async fn file_exists(path: &SqlitePath) -> anyhow::Result<bool> {
-    let is_dir = tokio::fs::metadata(path.dir())
-        .await
-        .is_ok_and(|metadata| metadata.is_dir());
-    anyhow::ensure!(
-        is_dir,
-        "the directory of {path} doesn't exist; create it beforehand"
-    );
-    tokio::fs::try_exists(path.as_path())
-        .await
-        .with_context(|| format!("failed to open {path}"))
-}
-
 #[cfg(all(test, feature = "testing"))]
 mod tests;
 mod transaction;
@@ -188,6 +174,20 @@ impl fmt::Debug for SqliteClient {
             .field("path", &self.path.as_str())
             .finish_non_exhaustive()
     }
+}
+
+/// Whether the file at `path` is there, failing when its directory isn't.
+async fn file_exists(path: &SqlitePath) -> anyhow::Result<bool> {
+    let is_dir = tokio::fs::metadata(path.dir())
+        .await
+        .is_ok_and(|metadata| metadata.is_dir());
+    anyhow::ensure!(
+        is_dir,
+        "the directory of {path} doesn't exist; create it beforehand"
+    );
+    tokio::fs::try_exists(path.as_path())
+        .await
+        .with_context(|| format!("failed to open {path}"))
 }
 
 /// `migrator` with `prefix` in place of each placeholder and in front of its table name.
