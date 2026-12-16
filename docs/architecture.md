@@ -1,8 +1,8 @@
-# Crates
+# Architecture
 
 How the crates in this repo are laid out and named. For how to write each crate's `Cargo.toml`
-and code, see the [style guide](style-guide/README.md). Rules here are written as the style guide's
-[Rules](style-guide/README.md#rules) says.
+and code, and how an app depends on them, see the [rules](rules/README.md). Rules here are written
+as [Rules](rules/README.md#rules) says.
 
 ## Roles
 
@@ -105,7 +105,7 @@ gives the crate a `Schema` when it builds its store, and runs its migrator there
 
 The migrator records what it ran in `_uima_<port>_migrations`, such as `_uima_lock_migrations`, so
 two crates can share a schema. Migrations use only Postgres' built-in types, and are locked as
-[a service's are](project-setup.md#tests).
+[a service's are](rules/project.md#tests).
 
 In SQLite, which has no schemas, the app gives a `TablePrefix` instead, and runs its
 migrator with `Sqlite::migrate_in`. Its migrations write `{prefix}` in front of every table
@@ -132,25 +132,3 @@ twice with two incompatible copies of its types. Helpers tied to one crate go be
 `testing` feature instead. A helper tied to no crate but with a heavy dependency gets a crate of
 its own, as `uima-migrations-lock` does for sqlx, so that a crate using `uima-testing` doesn't
 build that dependency too.
-
-## Depending on the framework
-
-There is no facade crate re-exporting the others. An app lists the `uima-*` crates it uses once,
-all at the same `rev`, in its root `[workspace.dependencies]` with its crates using
-`{ workspace = true }`, or in `[dependencies]` for a single-crate app.
-
-```toml
-[workspace.dependencies]
-uima-core = { git = "https://github.com/uimataso/uima-framework", rev = "<rev>" }
-uima-log-tracing-subscriber = { git = "https://github.com/uimataso/uima-framework", rev = "<rev>" }
-```
-
-- **Toolchain:** the app's toolchain must be at least the framework's `rust-version`.
-- **Local checkout:** put the `[patch]` in the app's `.cargo/config.toml` and don't commit it, so
-  `nix build`, which only sees committed files, still uses the git `rev`. The patch also rewrites
-  `Cargo.lock`; don't commit that either:
-
-  ```toml
-  [patch."https://github.com/uimataso/uima-framework"]
-  uima-log-tracing-subscriber = { path = "../uima-framework/crates/log/tracing-subscriber" }
-  ```

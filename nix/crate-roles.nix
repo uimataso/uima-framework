@@ -1,4 +1,4 @@
-# The ways crates break the roles docs/crates.md gives them, one message each.
+# The ways crates break the roles docs/architecture.md gives them, one message each.
 # `crates` is the crates' parsed Cargo.tomls.
 { lib }:
 crates:

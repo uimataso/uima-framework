@@ -1,6 +1,7 @@
-# Style Guide
+# Rules
 
-How Rust is written in uima-framework and every service built on it.
+How code is written in uima-framework and every service built on it, and what each one's repo has
+around its code.
 
 How strictly a rule holds depends on its level; see [Rules](#rules). A rule not yet written in that
 format counts as should.
@@ -9,8 +10,10 @@ format counts as should.
 - [Conventions](conventions.md): how code is organized and written.
 - [Docs](docs.md): how rustdoc, Markdown docs and other prose are written.
 - [Testing](testing.md): how tests are organized and written.
+- [Project](project.md): what a project's repo has around its code, and how an app depends on the
+  framework.
 
-How this repo's own crates are laid out and named is in [docs/crates.md](../crates.md).
+How this repo's own crates are laid out and named is in [docs/architecture.md](../architecture.md).
 
 ## Rules
 
@@ -60,8 +63,7 @@ hand, such as `just mutants`) and `Audit` (a pass over the whole codebase, not o
 lint or check that enforces a rule names its ID in its message, e.g.
 `reason = "U-CHECK: use uima_testing::check"` in `clippy.toml`.
 
-IDs are `U-` and a name, unique across this guide, [docs/crates.md](../crates.md) and
-[docs/project-setup.md](../project-setup.md). Refer to a rule by its ID, not by a link to its
+IDs are `U-` and a name, unique across these rules and [docs/architecture.md](../architecture.md). Refer to a rule by its ID, not by a link to its
 heading, since the anchor changes with the title. An ID is never reused; a removed rule goes in
 [Retired rules](#retired-rules).
 

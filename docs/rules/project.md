@@ -1,8 +1,7 @@
-# Project setup
+# Project
 
 What a project's repo has around its code, and how to set it up. This repo follows the parts that
-apply to a library, so its own files are the example for those. Rules here are written as the style
-guide's [Rules](style-guide/README.md#rules) says.
+apply to a library, so its own files are the example for those.
 
 ## Recipes
 
@@ -23,22 +22,44 @@ Before a commit, run `just check test`.
 
 ## Flake
 
-A project's `flake.nix` calls the framework's flake functions, in [`nix/lib.nix`](../nix/lib.nix),
+A project's `flake.nix` calls the framework's flake functions, in [`nix/lib.nix`](../../nix/lib.nix),
 which list their parameters. `mkRustService` is for a service and `mkRustProject` for a library.
 They return one system's parts, such as `checks` and `devShell`; the project places them with
 `eachSystem`, so its own `flake.nix` shows what it outputs, and an extra check or app goes beside
-them with `//`. This repo's [`flake.nix`](../flake.nix) is the library example.
+them with `//`. This repo's [`flake.nix`](../../flake.nix) is the library example.
+
+## Depending on the framework
+
+There is no facade crate re-exporting the others. An app lists the `uima-*` crates it uses once,
+all at the same `rev`, in its root `[workspace.dependencies]` with its crates using
+`{ workspace = true }`, or in `[dependencies]` for a single-crate app.
+
+```toml
+[workspace.dependencies]
+uima-core = { git = "https://github.com/uimataso/uima-framework", rev = "<rev>" }
+uima-log-tracing-subscriber = { git = "https://github.com/uimataso/uima-framework", rev = "<rev>" }
+```
+
+- **Toolchain:** the app's toolchain must be at least the framework's `rust-version`.
+- **Local checkout:** put the `[patch]` in the app's `.cargo/config.toml` and don't commit it, so
+  `nix build`, which only sees committed files, still uses the git `rev`. The patch also rewrites
+  `Cargo.lock`; don't commit that either:
+
+  ```toml
+  [patch."https://github.com/uimataso/uima-framework"]
+  uima-log-tracing-subscriber = { path = "../uima-framework/crates/log/tracing-subscriber" }
+  ```
 
 ## Toolchain
 
 - **`rust-toolchain.toml`** at the repo root is the only place the toolchain release is written.
-  Copy this repo's [`rust-toolchain.toml`](../rust-toolchain.toml), components included. It names
+  Copy this repo's [`rust-toolchain.toml`](../../rust-toolchain.toml), components included. It names
   an exact release, not `stable`, so a new release's lints can't break a build that passed.
 - **The flake functions** read it with [rust-overlay] for the build, the checks and the dev shell,
   so CI gets the same release. A release newer than the framework's locked rust-overlay needs
   `nix flake update rust-overlay` in this repo first.
 - **Bumping**: each project bumps on its own schedule, within what
-  [depending on the framework](crates.md#depending-on-the-framework) allows.
+  [depending on the framework](#depending-on-the-framework) allows.
 - **`rust-version`**: a library sets it to the oldest Rust it builds with. A service leaves it out;
   its `rust-toolchain.toml` already says which Rust it uses.
 
@@ -110,7 +131,7 @@ Each project's workflow runs on its own CI host, in three stages:
   | `wait-for-build [--timeout <s>] <branch> <url>` | Waits until `<url>` serves the build sha while it is the branch's tip, and fails after the timeout. |
 
 - **Forgejo jobs** run in a `nixos/nix` container, which has no node for actions/checkout; this
-  repo's [`actions/`](../actions) check out and log in to the registry with shell steps instead.
+  repo's [`actions/`](../../actions) check out and log in to the registry with shell steps instead.
 - **Framework actions** are pinned to the rev `flake.lock` locks the framework at; the `actions`
   check fails on any other. After `nix flake update uima`, `nix run .#sync-actions` pins them
   again.
@@ -153,7 +174,7 @@ recipes and tests need through `devPackages`.
 Every file in the repo is formatted, not only Rust, with [treefmt] through [treefmt-nix].
 
 - **`treefmt.nix`** at the repo root lists the formatters. Start from this repo's
-  [`treefmt.nix`](../treefmt.nix) and add a formatter for each other kind of file the project has.
+  [`treefmt.nix`](../../treefmt.nix) and add a formatter for each other kind of file the project has.
 - **rustfmt** comes from the toolchain `rust-toolchain.toml` pins, so the formatting doesn't change
   with whichever rustfmt is on `PATH`. It runs with its defaults, with no `rustfmt.toml`.
 - **rumdl** reflows the Markdown of doc comments, which rustfmt leaves alone, to 80 columns after
@@ -178,7 +199,7 @@ in `.git-blame-ignore-revs`. GitHub and Forgejo read the file on their own; loca
 rustc's and Clippy's default lints, plus a few more that the project's `Cargo.toml` and
 `clippy.toml` turn on.
 
-- **The lint table**: copy this repo's `[workspace.lints]` from [`Cargo.toml`](../Cargo.toml).
+- **The lint table**: copy this repo's `[workspace.lints]` from [`Cargo.toml`](../../Cargo.toml).
   Cargo can't share lints across repos, so each project keeps its own copy. Keep the lints at
   `warn`, not `deny`, so code in progress still builds.
 - **Workspaces**: the table goes in `[workspace.lints]`, and every crate opts in with
@@ -223,11 +244,11 @@ rustc's and Clippy's default lints, plus a few more that the project's `Cargo.to
   can reach Docker and the project's other tools.
 - **Nix tests**: a flake check named `test-*` is a test nix runs, and `just test` builds it
   with the rest.
-- **Nextest config**: copy this repo's [`.config/nextest.toml`](../.config/nextest.toml). Every
+- **Nextest config**: copy this repo's [`.config/nextest.toml`](../../.config/nextest.toml). Every
   run kills a hung test, and CI runs nextest with the `ci` profile, which also reports every
   failure.
 - **External services**: a test that needs a service, such as Postgres, starts it with
-  [testcontainers]; see the [style guide](style-guide/testing.md#test-harness).
+  [testcontainers]; see [Testing](testing.md#test-harness).
 - **Migrations**: a project with migrations commits `migrations/migrations.lock`, and a test checks
   it with `uima-migrations-lock`'s `check_migrations_lock`, so a merged migration
   can't change unnoticed and two branches can't merge migrations with the same number.

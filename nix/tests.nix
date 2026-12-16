@@ -189,7 +189,7 @@ let
         false
       ];
     };
-    # The roles each role is refused, as docs/crates.md lists them.
+    # The roles each role is refused, as docs/architecture.md lists them.
     testCrateRoles = {
       expr = lib.mapAttrs (
         role: crate:

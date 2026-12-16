@@ -76,7 +76,7 @@
         checks =
           project.checks
           // {
-            # Each crate keeps to its role in docs/crates.md.
+            # Each crate keeps to its role in docs/architecture.md.
             test-crate-roles =
               if roleViolations == [ ] then
                 pkgs.runCommand "test-crate-roles" { } "touch $out"

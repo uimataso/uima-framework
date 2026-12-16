@@ -3,13 +3,13 @@
 Guidelines for agents (and humans) working in this repo.
 
 uima-framework is the framework my services are built on, so a service writes only its business
-code and its vendor integrations. It holds the Rust crates, style guide, CI and nix setup for
+code and its vendor integrations. It holds the Rust crates, rules, CI and nix setup for
 sowah, nova-el, techo and genkan.
 
-- How to write the code: `docs/style-guide/`.
-- How crates are laid out, named and split into light and heavy: `docs/crates.md`.
-- What a project's repo has around its code and how to set it up:
-  `docs/project-setup.md`.
+- How to write the code, and what a project's repo has around it and how to set it up:
+  `docs/rules/`.
+- How this repo's crates are laid out, named and split into light and heavy:
+  `docs/architecture.md`.
 - The plan and its decisions: `docs/plan.md`, a local file that isn't committed; read it, when
   present, before adding a crate.
 
@@ -26,5 +26,5 @@ sowah, nova-el, techo and genkan.
 
 ## Checks
 
-Before a commit, run the checks [Recipes](docs/project-setup.md#recipes) names; it also says what
+Before a commit, run the checks [Recipes](docs/rules/project.md#recipes) names; it also says what
 each recipe and CI run.
