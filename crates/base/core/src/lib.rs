@@ -44,7 +44,7 @@
 //!
 //! # Features
 //!
-//! - `testing`: adds `unit_of_work::contract`, the cases a unit of work passes.
+//! - `testing`: adds `transaction::contract`, the cases a transaction passes.
 
 mod count;
 mod duration;
@@ -55,8 +55,8 @@ mod port_error;
 mod secret;
 mod sort;
 mod text;
+pub mod transaction;
 mod uid;
-pub mod unit_of_work;
 mod update;
 
 pub use count::CountErrorKind;
@@ -68,8 +68,8 @@ pub use port_error::{Failure, FailureContext, FailureKind, PortError, PortResult
 pub use secret::Secret;
 pub use sort::{Sort, SortOrder};
 pub use text::{SecretErrorKind, TextErrorKind};
+pub use transaction::{HasTransaction, ScopedTransaction, Transaction};
 pub use uid::UidErrorKind;
-pub use unit_of_work::{HasUnitOfWork, ScopedUow, UnitOfWork};
 pub use update::{Changed, Update, UpdateOption};
 pub use uuid::Uuid;
 

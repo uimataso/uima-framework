@@ -10,8 +10,8 @@ use uima_core::{Failure, FailureKind, PortResult};
 
 /// The port use cases add tasks through.
 ///
-/// An app implements it on its unit of work, so a task is added only if the rest of
-/// the unit is kept.
+/// An app implements it on its transaction, so a task is added only if the rest of
+/// the transaction is kept.
 #[uima_port_macro::has_port]
 pub trait TaskQueue: Send + Sync {
     /// Adds `task`, due at once.

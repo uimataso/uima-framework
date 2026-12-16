@@ -1,8 +1,8 @@
-//! [`SqliteTransaction`], a SQLite transaction as a [`UnitOfWork`].
+//! [`SqliteTransaction`], a SQLite transaction as a [`Transaction`].
 
 use sqlx::SqliteConnection;
 use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard};
-use uima_core::{Failure, HasUnitOfWork, UnitOfWork};
+use uima_core::{Failure, HasTransaction, Transaction};
 
 use crate::SqliteClient;
 use crate::error::failure;
@@ -11,7 +11,7 @@ use crate::error::failure;
 /// `commit`.
 ///
 /// It begins with `BEGIN IMMEDIATE`, taking the database's write lock until it
-/// ends, so units of work take turns, and a write through the client itself waits
+/// ends, so transactions take turns, and a write through the client itself waits
 /// for the one open, up to `busy_timeout`. Keep them short.
 ///
 /// An app implements its repos on it as on its context, reaching the connection
@@ -34,10 +34,10 @@ impl SqliteTransaction {
     }
 }
 
-impl HasUnitOfWork for SqliteClient {
-    type Uow = SqliteTransaction;
+impl HasTransaction for SqliteClient {
+    type Tx = SqliteTransaction;
 
-    /// Waits up to `busy_timeout` for another unit of work to end, failing as a
+    /// Waits up to `busy_timeout` for another transaction to end, failing as a
     /// [`Timeout`](uima_core::FailureKind::Timeout) after.
     async fn begin(&self) -> Result<SqliteTransaction, Failure> {
         // A deferred transaction that has read fails at once on its first write when another
@@ -51,7 +51,7 @@ impl HasUnitOfWork for SqliteClient {
     }
 }
 
-impl UnitOfWork for SqliteTransaction {
+impl Transaction for SqliteTransaction {
     async fn commit(self) -> Result<(), Failure> {
         self.tx.into_inner().commit().await.map_err(failure)
     }
@@ -68,7 +68,7 @@ mod tests {
     use std::task::Poll;
     use std::time::Duration;
 
-    use uima_core::unit_of_work::contract::{self, Probe, concurrency};
+    use uima_core::transaction::contract::{self, Probe, concurrency};
     use uima_core::{FailureKind, Uuid};
     use uima_testing::check;
 
@@ -120,8 +120,8 @@ mod tests {
 
         contract::run_all(isolated).await;
         concurrency::run_all(isolated).await;
-        // Not `concurrent_writes`, since a write outside waits for the open unit of work, as
-        // `a_write_outside_waits_for_the_open_unit_of_work` shows.
+        // Not `concurrent_writes`, since a write outside waits for the open transaction, as
+        // `a_write_outside_waits_for_the_open_transaction` shows.
     }
 
     #[tokio::test]
@@ -170,25 +170,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn units_of_work_take_turns() {
+    async fn transactions_take_turns() {
         let sqlite = TestSqlite::new(&test_migrator().await).await;
 
-        a_unit_of_work_waits_for_the_open_one_to_end(&sqlite).await;
-        a_unit_of_work_that_waits_past_the_busy_timeout_is_a_timeout(&sqlite).await;
-        a_write_outside_waits_for_the_open_unit_of_work(&sqlite).await;
-        reads_outside_go_on_while_a_unit_of_work_is_open(&sqlite).await;
+        a_transaction_waits_for_the_open_one_to_end(&sqlite).await;
+        a_transaction_that_waits_past_the_busy_timeout_is_a_timeout(&sqlite).await;
+        a_write_outside_waits_for_the_open_transaction(&sqlite).await;
+        reads_outside_go_on_while_a_transaction_is_open(&sqlite).await;
     }
 
-    async fn a_unit_of_work_waits_for_the_open_one_to_end(sqlite: &TestSqlite) {
+    async fn a_transaction_waits_for_the_open_one_to_end(sqlite: &TestSqlite) {
         let client = sqlite.isolated().await;
         let (first_key, second_key) = (Uuid::now_v7(), Uuid::now_v7());
 
-        let first = client.uow("first").await.unwrap();
+        let first = client.transaction("first").await.unwrap();
         first.write(first_key).await.unwrap();
         let second = tokio::spawn({
             let client = client.clone();
             async move {
-                let second = client.uow("second").await.unwrap();
+                let second = client.transaction("second").await.unwrap();
                 // It began after the first ended, so it sees the first's write.
                 let saw_first = second.exists(first_key).await.unwrap();
                 second.write(second_key).await.unwrap();
@@ -204,30 +204,30 @@ mod tests {
         check!(client.exists(second_key).await.unwrap());
     }
 
-    async fn a_unit_of_work_that_waits_past_the_busy_timeout_is_a_timeout(sqlite: &TestSqlite) {
+    async fn a_transaction_that_waits_past_the_busy_timeout_is_a_timeout(sqlite: &TestSqlite) {
         let client = sqlite.isolated_with(&short_busy_timeout()).await;
 
-        let _open = client.uow("first").await.unwrap();
-        let error = client.uow("second").await.unwrap_err();
+        let _open = client.transaction("first").await.unwrap();
+        let error = client.transaction("second").await.unwrap_err();
         check!(error.to_string() == "failed to begin second");
         check!(error.kind() == FailureKind::Timeout);
     }
 
-    async fn a_write_outside_waits_for_the_open_unit_of_work(sqlite: &TestSqlite) {
+    async fn a_write_outside_waits_for_the_open_transaction(sqlite: &TestSqlite) {
         let client = sqlite.isolated_with(&short_busy_timeout()).await;
 
-        let open = client.uow("open").await.unwrap();
+        let open = client.transaction("open").await.unwrap();
         check!(client.write(Uuid::now_v7()).await.is_err());
         open.rollback().await.unwrap();
         client.write(Uuid::now_v7()).await.unwrap();
     }
 
-    async fn reads_outside_go_on_while_a_unit_of_work_is_open(sqlite: &TestSqlite) {
+    async fn reads_outside_go_on_while_a_transaction_is_open(sqlite: &TestSqlite) {
         let client = sqlite.isolated_with(&short_busy_timeout()).await;
         let key = Uuid::now_v7();
         client.write(key).await.unwrap();
 
-        let open = client.uow("open").await.unwrap();
+        let open = client.transaction("open").await.unwrap();
         open.write(Uuid::now_v7()).await.unwrap();
         check!(client.exists(key).await.unwrap());
         open.commit().await.unwrap();

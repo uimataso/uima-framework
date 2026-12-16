@@ -43,8 +43,8 @@ pub struct SqliteConfig {
     pub max_connections: MaxConnections,
     /// How long a query waits for a free connection.
     pub acquire_timeout: AcquireTimeout,
-    /// How long a write, or a unit of work's begin, waits for another connection's
-    /// write to end.
+    /// How long a write, or a transaction's begin, waits for another connection's write
+    /// to end.
     pub busy_timeout: BusyTimeout,
 }
 

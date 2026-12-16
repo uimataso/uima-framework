@@ -1,18 +1,20 @@
-//! [`UnitOfWork`], several writes that commit or roll back together.
+//! [`Transaction`], several writes to one resource that commit or roll back
+//! together.
 
 use std::ops::Deref;
 
 use crate::Failure;
 
-/// Several writes through one context's ports that commit or roll back together,
-/// such as a database transaction.
+/// Several writes to one resource, through one context's ports, that commit or roll
+/// back together, such as a database transaction. Writes to other systems can't
+/// join one; record them as tasks in it instead.
 ///
 /// Implementations roll back when dropped without [`commit`](Self::commit), so a
 /// usecase that returns early with `?` leaves nothing behind.
 ///
-/// A write cancelled after it was sent may still run, so roll back a unit of work
+/// A write cancelled after it was sent may still run, so roll back a transaction
 /// whose write was cancelled instead of committing it.
-pub trait UnitOfWork: Send + Sync {
+pub trait Transaction: Send + Sync {
     /// Keeps every write made through it. When it fails or is cancelled, the writes may
     /// have been kept, so a caller that retries makes its writes safe to apply twice.
     fn commit(self) -> impl Future<Output = Result<(), Failure>> + Send;
@@ -21,61 +23,62 @@ pub trait UnitOfWork: Send + Sync {
     fn rollback(self) -> impl Future<Output = Result<(), Failure>> + Send;
 }
 
-/// A context that starts units of work.
+/// A context that starts transactions.
 ///
-/// Writes through the context itself run outside its units of work, so one made
-/// while a unit of work is open can wait on that unit, such as on a row it locked
-/// or the connection it holds. End the unit of work first.
+/// Writes through the context itself run outside its transactions, so one made
+/// while a transaction is open can wait on that transaction, such as on a row it
+/// locked or the connection it holds. End the transaction first.
 ///
-/// A usecase names the ports it writes through on the unit of work as bounds on
-/// `Uow`:
+/// A usecase names the ports it writes through on the transaction as bounds on
+/// `Tx`:
 ///
 /// ```
-/// use uima_core::HasUnitOfWork;
+/// use uima_core::HasTransaction;
 /// # trait HasGroupRepo {}
 /// # trait HasMemberRepo {}
 ///
 /// async fn create_group<C>(ctx: &C) -> Result<(), uima_core::Failure>
 /// where
-///     C: HasUnitOfWork<Uow: HasGroupRepo + HasMemberRepo>,
+///     C: HasTransaction<Tx: HasGroupRepo + HasMemberRepo>,
 /// {
-///     let uow = ctx.uow("create group").await?;
-///     // uow.group_repo().create(..), uow.member_repo().add(..)
-///     uow.commit().await
+///     let tx = ctx.transaction("create group").await?;
+///     // tx.group_repo().create(..), tx.member_repo().add(..)
+///     tx.commit().await
 /// }
 /// ```
-pub trait HasUnitOfWork: Send + Sync {
-    type Uow: UnitOfWork;
+pub trait HasTransaction: Send + Sync {
+    type Tx: Transaction;
 
-    /// Starts a unit of work. Adapters implement it; usecases call [`uow`](Self::uow).
-    fn begin(&self) -> impl Future<Output = Result<Self::Uow, Failure>> + Send;
+    /// Starts a transaction. Adapters implement it; usecases call
+    /// [`transaction`](Self::transaction).
+    fn begin(&self) -> impl Future<Output = Result<Self::Tx, Failure>> + Send;
 
-    /// Starts a unit of work whose begin, commit and rollback errors name `operation`,
+    /// Starts a transaction whose begin, commit and rollback errors name `operation`,
     /// such as `"create group"`.
-    fn uow(
+    fn transaction(
         &self,
         operation: &'static str,
-    ) -> impl Future<Output = Result<ScopedUow<Self::Uow>, Failure>> + Send {
+    ) -> impl Future<Output = Result<ScopedTransaction<Self::Tx>, Failure>> + Send {
         async move {
             let inner = self
                 .begin()
                 .await
                 .map_err(|error| error.context(format!("failed to begin {operation}")))?;
-            Ok(ScopedUow { inner, operation })
+            Ok(ScopedTransaction { inner, operation })
         }
     }
 }
 
-/// A unit of work whose begin, commit and rollback errors name the operation it was
-/// started for. It reaches the unit of work's ports through `Deref`.
+/// A transaction whose begin, commit and rollback errors name the operation it was
+/// started for. It reaches the transaction's ports through `Deref`.
 #[derive(Debug)]
-pub struct ScopedUow<U> {
+pub struct ScopedTransaction<U> {
     inner: U,
     operation: &'static str,
 }
 
-impl<U: UnitOfWork> ScopedUow<U> {
-    /// [`UnitOfWork::commit`], with an error naming the operation.
+impl<U: Transaction> ScopedTransaction<U> {
+    /// [`Transaction::commit`], with an error naming the operation.
     pub async fn commit(self) -> Result<(), Failure> {
         let operation = self.operation;
         self.inner
@@ -84,7 +87,7 @@ impl<U: UnitOfWork> ScopedUow<U> {
             .map_err(|error| error.context(format!("failed to commit {operation}")))
     }
 
-    /// [`UnitOfWork::rollback`], with an error naming the operation.
+    /// [`Transaction::rollback`], with an error naming the operation.
     pub async fn rollback(self) -> Result<(), Failure> {
         let operation = self.operation;
         self.inner
@@ -94,7 +97,7 @@ impl<U: UnitOfWork> ScopedUow<U> {
     }
 }
 
-impl<U> Deref for ScopedUow<U> {
+impl<U> Deref for ScopedTransaction<U> {
     type Target = U;
 
     fn deref(&self) -> &U {
@@ -102,8 +105,8 @@ impl<U> Deref for ScopedUow<U> {
     }
 }
 
-/// The cases a [`HasUnitOfWork`] passes, run by each adapter on a context that also
-/// implements [`Probe`](contract::Probe). An adapter also runs
+/// The cases a [`HasTransaction`] passes, run by each adapter on a context that
+/// also implements [`Probe`](contract::Probe). An adapter also runs
 /// [`concurrency`](contract::concurrency) and
 /// [`concurrent_writes`](contract::concurrent_writes) when it passes what each
 /// asks.
@@ -114,9 +117,9 @@ pub mod contract {
     use super::*;
     use crate::Uuid;
 
-    /// Writes and finds a row by key, so a case can tell which writes a unit of work
-    /// kept. An adapter implements it for its context and its unit of work, such as
-    /// over a test table.
+    /// Writes and finds a row by key, so a case can tell which writes a transaction
+    /// kept. An adapter implements it for its context and its transaction, such as over
+    /// a test table.
     pub trait Probe {
         /// Writes a row with `key`, failing when one is already there.
         fn write(&self, key: Uuid) -> impl Future<Output = anyhow::Result<()>> + Send;
@@ -128,12 +131,12 @@ pub mod contract {
     /// Runs every case, each on its own context from `isolated`.
     pub async fn run_all<C>(isolated: impl AsyncFn() -> C)
     where
-        C: HasUnitOfWork<Uow: Probe> + Probe,
+        C: HasTransaction<Tx: Probe> + Probe,
     {
         run_case(&isolated, commit_keeps_writes).await;
         run_case(&isolated, drop_without_commit_discards_writes).await;
         run_case(&isolated, rollback_discards_writes).await;
-        run_case(&isolated, a_dropped_units_keys_are_writable_again).await;
+        run_case(&isolated, a_dropped_transactions_keys_are_writable_again).await;
         run_case(
             &isolated,
             commit_after_a_failed_write_fails_or_keeps_the_writes,
@@ -143,12 +146,12 @@ pub mod contract {
 
     pub async fn commit_keeps_writes<C>(ctx: &C) -> anyhow::Result<()>
     where
-        C: HasUnitOfWork<Uow: Probe> + Probe,
+        C: HasTransaction<Tx: Probe> + Probe,
     {
         let key = Uuid::now_v7();
-        let uow = ctx.uow("contract").await?;
-        uow.write(key).await?;
-        uow.commit().await?;
+        let tx = ctx.transaction("contract").await?;
+        tx.write(key).await?;
+        tx.commit().await?;
 
         check!(ctx.exists(key).await?);
         Ok(())
@@ -156,12 +159,12 @@ pub mod contract {
 
     pub async fn drop_without_commit_discards_writes<C>(ctx: &C) -> anyhow::Result<()>
     where
-        C: HasUnitOfWork<Uow: Probe> + Probe,
+        C: HasTransaction<Tx: Probe> + Probe,
     {
         let key = Uuid::now_v7();
-        let uow = ctx.uow("contract").await?;
-        uow.write(key).await?;
-        drop(uow);
+        let tx = ctx.transaction("contract").await?;
+        tx.write(key).await?;
+        drop(tx);
 
         check!(!ctx.exists(key).await?);
         Ok(())
@@ -169,26 +172,26 @@ pub mod contract {
 
     pub async fn rollback_discards_writes<C>(ctx: &C) -> anyhow::Result<()>
     where
-        C: HasUnitOfWork<Uow: Probe> + Probe,
+        C: HasTransaction<Tx: Probe> + Probe,
     {
         let key = Uuid::now_v7();
-        let uow = ctx.uow("contract").await?;
-        uow.write(key).await?;
-        uow.rollback().await?;
+        let tx = ctx.transaction("contract").await?;
+        tx.write(key).await?;
+        tx.rollback().await?;
 
         check!(!ctx.exists(key).await?);
         ctx.write(key).await?;
         Ok(())
     }
 
-    pub async fn a_dropped_units_keys_are_writable_again<C>(ctx: &C) -> anyhow::Result<()>
+    pub async fn a_dropped_transactions_keys_are_writable_again<C>(ctx: &C) -> anyhow::Result<()>
     where
-        C: HasUnitOfWork<Uow: Probe> + Probe,
+        C: HasTransaction<Tx: Probe> + Probe,
     {
         let key = Uuid::now_v7();
-        let uow = ctx.uow("contract").await?;
-        uow.write(key).await?;
-        drop(uow);
+        let tx = ctx.transaction("contract").await?;
+        tx.write(key).await?;
+        drop(tx);
         ctx.write(key).await?;
 
         check!(ctx.exists(key).await?);
@@ -199,98 +202,98 @@ pub mod contract {
         ctx: &C,
     ) -> anyhow::Result<()>
     where
-        C: HasUnitOfWork<Uow: Probe> + Probe,
+        C: HasTransaction<Tx: Probe> + Probe,
     {
         let key = Uuid::now_v7();
-        let uow = ctx.uow("contract").await?;
-        uow.write(key).await?;
-        check!(uow.write(key).await.is_err());
+        let tx = ctx.transaction("contract").await?;
+        tx.write(key).await?;
+        check!(tx.write(key).await.is_err());
 
-        if uow.commit().await.is_ok() {
+        if tx.commit().await.is_ok() {
             check!(ctx.exists(key).await?);
         }
         Ok(())
     }
 
-    /// Cases that look from outside at a unit of work's writes before it commits, which
+    /// Cases that look from outside at a transaction's writes before it commits, which
     /// only an adapter isolating them, such as a database, passes.
     pub mod concurrency {
         use uima_testing::{check, run_case};
 
         use super::Probe;
         use crate::Uuid;
-        use crate::unit_of_work::HasUnitOfWork;
+        use crate::transaction::HasTransaction;
 
         /// Runs every case, each on its own context from `isolated`.
         pub async fn run_all<C>(isolated: impl AsyncFn() -> C)
         where
-            C: HasUnitOfWork<Uow: Probe> + Probe,
+            C: HasTransaction<Tx: Probe> + Probe,
         {
             run_case(&isolated, uncommitted_writes_are_unseen_outside).await;
         }
 
         pub async fn uncommitted_writes_are_unseen_outside<C>(ctx: &C) -> anyhow::Result<()>
         where
-            C: HasUnitOfWork<Uow: Probe> + Probe,
+            C: HasTransaction<Tx: Probe> + Probe,
         {
             let key = Uuid::now_v7();
-            let uow = ctx.uow("contract").await?;
-            check!(!uow.exists(key).await?);
-            uow.write(key).await?;
+            let tx = ctx.transaction("contract").await?;
+            check!(!tx.exists(key).await?);
+            tx.write(key).await?;
 
-            check!(uow.exists(key).await?);
+            check!(tx.exists(key).await?);
             check!(!ctx.exists(key).await?);
-            uow.commit().await?;
+            tx.commit().await?;
             check!(ctx.exists(key).await?);
             Ok(())
         }
     }
 
-    /// Cases that write outside a unit of work, or in a second one, while one is open,
-    /// which only an adapter whose units of work lock no more than the data they write
+    /// Cases that write outside a transaction, or in a second one, while one is open,
+    /// which only an adapter whose transactions lock no more than the data they write
     /// passes, such as Postgres with its row locks.
     pub mod concurrent_writes {
         use uima_testing::{check, run_case};
 
         use super::Probe;
         use crate::Uuid;
-        use crate::unit_of_work::HasUnitOfWork;
+        use crate::transaction::HasTransaction;
 
         /// Runs every case, each on its own context from `isolated`.
         pub async fn run_all<C>(isolated: impl AsyncFn() -> C)
         where
-            C: HasUnitOfWork<Uow: Probe> + Probe,
+            C: HasTransaction<Tx: Probe> + Probe,
         {
             run_case(&isolated, rollback_keeps_writes_made_outside).await;
-            run_case(&isolated, rollback_keeps_another_units_commit).await;
+            run_case(&isolated, rollback_keeps_another_transactions_commit).await;
         }
 
         pub async fn rollback_keeps_writes_made_outside<C>(ctx: &C) -> anyhow::Result<()>
         where
-            C: HasUnitOfWork<Uow: Probe> + Probe,
+            C: HasTransaction<Tx: Probe> + Probe,
         {
             let (inside, outside) = (Uuid::now_v7(), Uuid::now_v7());
-            let uow = ctx.uow("contract").await?;
-            uow.write(inside).await?;
+            let tx = ctx.transaction("contract").await?;
+            tx.write(inside).await?;
             ctx.write(outside).await?;
-            uow.rollback().await?;
+            tx.rollback().await?;
 
             check!(!ctx.exists(inside).await?);
             check!(ctx.exists(outside).await?);
             Ok(())
         }
 
-        pub async fn rollback_keeps_another_units_commit<C>(ctx: &C) -> anyhow::Result<()>
+        pub async fn rollback_keeps_another_transactions_commit<C>(ctx: &C) -> anyhow::Result<()>
         where
-            C: HasUnitOfWork<Uow: Probe> + Probe,
+            C: HasTransaction<Tx: Probe> + Probe,
         {
             let (ours, theirs) = (Uuid::now_v7(), Uuid::now_v7());
-            let uow = ctx.uow("contract").await?;
-            uow.write(ours).await?;
-            let other = ctx.uow("contract").await?;
+            let tx = ctx.transaction("contract").await?;
+            tx.write(ours).await?;
+            let other = ctx.transaction("contract").await?;
             other.write(theirs).await?;
             other.commit().await?;
-            uow.rollback().await?;
+            tx.rollback().await?;
 
             check!(!ctx.exists(ours).await?);
             check!(ctx.exists(theirs).await?);
@@ -306,7 +309,7 @@ mod tests {
     use super::*;
     use crate::FailureKind;
 
-    /// A context whose units of work fail with `begin` when starting and `end` when
+    /// A context whose transactions fail with `begin` when starting and `end` when
     /// ending.
     #[derive(Debug)]
     struct Failing {
@@ -315,7 +318,7 @@ mod tests {
     }
 
     #[derive(Debug)]
-    struct FailingUow {
+    struct FailingTx {
         end: Option<FailureKind>,
     }
 
@@ -326,16 +329,16 @@ mod tests {
         }
     }
 
-    impl HasUnitOfWork for Failing {
-        type Uow = FailingUow;
+    impl HasTransaction for Failing {
+        type Tx = FailingTx;
 
-        async fn begin(&self) -> Result<FailingUow, Failure> {
+        async fn begin(&self) -> Result<FailingTx, Failure> {
             fail(self.begin)?;
-            Ok(FailingUow { end: self.end })
+            Ok(FailingTx { end: self.end })
         }
     }
 
-    impl UnitOfWork for FailingUow {
+    impl Transaction for FailingTx {
         async fn commit(self) -> Result<(), Failure> {
             fail(self.end)
         }
@@ -351,7 +354,7 @@ mod tests {
             begin: Some(FailureKind::Timeout),
             end: None,
         };
-        let error = ctx.uow("create group").await.unwrap_err();
+        let error = ctx.transaction("create group").await.unwrap_err();
         check!(error.to_string() == "failed to begin create group");
         check!(error.kind() == FailureKind::Timeout);
 
@@ -360,7 +363,7 @@ mod tests {
             end: Some(FailureKind::Conflict),
         };
         let error = ctx
-            .uow("create group")
+            .transaction("create group")
             .await
             .unwrap()
             .commit()
@@ -370,7 +373,7 @@ mod tests {
         check!(error.kind() == FailureKind::Conflict);
 
         let error = ctx
-            .uow("create group")
+            .transaction("create group")
             .await
             .unwrap()
             .rollback()
@@ -380,7 +383,7 @@ mod tests {
         check!(error.kind() == FailureKind::Conflict);
     }
 
-    /// The contract against a unit of work in memory, whole or broken one way.
+    /// The contract against a transaction in memory, whole or broken one way.
     #[cfg(feature = "testing")]
     mod with_the_contract {
         use std::collections::HashSet;
@@ -391,9 +394,9 @@ mod tests {
 
         use super::*;
         use crate::Uuid;
-        use crate::unit_of_work::contract::{self, Probe, concurrency, concurrent_writes};
+        use crate::transaction::contract::{self, Probe, concurrency, concurrent_writes};
 
-        /// One way a unit of work breaks its contract.
+        /// One way a transaction breaks its contract.
         #[derive(Clone, Copy, PartialEq)]
         enum Break {
             CommitDiscards,
@@ -404,18 +407,18 @@ mod tests {
             FailedWriteDiscards,
         }
 
-        /// Rows in memory. A unit of work writes through to them and puts back the rows it
+        /// Rows in memory. A transaction writes through to them and puts back the rows it
         /// started from unless committed, so it doesn't isolate its writes; `breaks` breaks
         /// it one more way.
         #[derive(Default, Clone)]
         struct Memory {
             rows: Arc<Mutex<HashSet<Uuid>>>,
-            /// Keys an ended unit of work still holds.
+            /// Keys an ended transaction still holds.
             locked: Arc<Mutex<HashSet<Uuid>>>,
             breaks: Option<Break>,
         }
 
-        struct MemoryUow {
+        struct MemoryTx {
             memory: Memory,
             start: Option<HashSet<Uuid>>,
             written: Mutex<Vec<Uuid>>,
@@ -440,7 +443,7 @@ mod tests {
             }
         }
 
-        impl Probe for MemoryUow {
+        impl Probe for MemoryTx {
             async fn write(&self, key: Uuid) -> anyhow::Result<()> {
                 let written = self.memory.write(key).await;
                 match written {
@@ -455,11 +458,11 @@ mod tests {
             }
         }
 
-        impl HasUnitOfWork for Memory {
-            type Uow = MemoryUow;
+        impl HasTransaction for Memory {
+            type Tx = MemoryTx;
 
-            async fn begin(&self) -> Result<MemoryUow, Failure> {
-                Ok(MemoryUow {
+            async fn begin(&self) -> Result<MemoryTx, Failure> {
+                Ok(MemoryTx {
                     memory: self.clone(),
                     start: Some(self.rows.lock().unwrap().clone()),
                     written: Mutex::default(),
@@ -468,7 +471,7 @@ mod tests {
             }
         }
 
-        impl MemoryUow {
+        impl MemoryTx {
             fn breaks(&self, way: Break) -> bool {
                 self.memory.breaks == Some(way)
             }
@@ -486,7 +489,7 @@ mod tests {
             }
         }
 
-        impl UnitOfWork for MemoryUow {
+        impl Transaction for MemoryTx {
             async fn commit(mut self) -> Result<(), Failure> {
                 let failed = self.failed.load(Ordering::Relaxed);
                 if self.breaks(Break::CommitDiscards)
@@ -510,7 +513,7 @@ mod tests {
             }
         }
 
-        impl Drop for MemoryUow {
+        impl Drop for MemoryTx {
             fn drop(&mut self) {
                 if self.start.is_none() || self.breaks(Break::DropKeeps) {
                     return;
@@ -522,7 +525,7 @@ mod tests {
             }
         }
 
-        /// Whether `case` fails on a context whose units of work break as `breaks` says.
+        /// Whether `case` fails on a context whose transactions break as `breaks` says.
         async fn fails<F>(breaks: Option<Break>, case: impl FnOnce(Memory) -> F) -> bool
         where
             F: Future<Output = anyhow::Result<()>> + Send + 'static,
@@ -536,12 +539,12 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_whole_unit_of_work_passes() {
+        async fn a_whole_transaction_passes() {
             contract::run_all(async || Memory::default()).await;
         }
 
         #[tokio::test]
-        async fn a_broken_unit_of_work_fails() {
+        async fn a_broken_transaction_fails() {
             let ran = tokio::spawn(contract::run_all(async || Memory {
                 breaks: Some(Break::DropKeeps),
                 ..Memory::default()
@@ -552,7 +555,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn units_of_work_writing_through_fail_the_concurrency_cases() {
+        async fn transactions_writing_through_fail_the_concurrency_cases() {
             let ran = tokio::spawn(concurrency::run_all(async || Memory::default())).await;
             check!(ran.is_err_and(|error| error.is_panic()));
 
@@ -561,7 +564,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn each_case_fails_the_unit_of_work_breaking_it() {
+        async fn each_case_fails_the_transaction_breaking_it() {
             use Break::*;
 
             check!(
@@ -590,7 +593,7 @@ mod tests {
             );
             check!(
                 fails(Some(DropLocks), |ctx| async move {
-                    contract::a_dropped_units_keys_are_writable_again(&ctx).await
+                    contract::a_dropped_transactions_keys_are_writable_again(&ctx).await
                 })
                 .await
             );
@@ -600,7 +603,7 @@ mod tests {
                 })
                 .await
             );
-            // A unit of work in memory writes through, so it fails every isolation case.
+            // A transaction in memory writes through, so it fails every isolation case.
             check!(
                 fails(None, |ctx| async move {
                     concurrency::uncommitted_writes_are_unseen_outside(&ctx).await
@@ -615,7 +618,7 @@ mod tests {
             );
             check!(
                 fails(None, |ctx| async move {
-                    concurrent_writes::rollback_keeps_another_units_commit(&ctx).await
+                    concurrent_writes::rollback_keeps_another_transactions_commit(&ctx).await
                 })
                 .await
             );
@@ -625,15 +628,15 @@ mod tests {
     #[test]
     fn a_generic_usecase_is_send() {
         fn is_send(_: impl Future + Send) {}
-        fn usecase<C: HasUnitOfWork>(ctx: &C) {
+        fn usecase<C: HasTransaction>(ctx: &C) {
             is_send(async {
-                let uow = ctx.uow("create group").await?;
-                let reached = &*uow;
+                let tx = ctx.transaction("create group").await?;
+                let reached = &*tx;
                 std::future::ready(()).await;
                 let _ = reached;
-                uow.commit().await
+                tx.commit().await
             });
-            is_send(async { ctx.uow("create group").await?.rollback().await });
+            is_send(async { ctx.transaction("create group").await?.rollback().await });
         }
         usecase(&Failing {
             begin: None,
@@ -642,13 +645,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_scoped_unit_of_work_reaches_the_inner_one() {
+    async fn a_scoped_transaction_reaches_the_inner_one() {
         let ctx = Failing {
             begin: None,
             end: Some(FailureKind::Other),
         };
-        let uow = ctx.uow("create group").await.unwrap();
+        let tx = ctx.transaction("create group").await.unwrap();
 
-        check!(uow.end == Some(FailureKind::Other));
+        check!(tx.end == Some(FailureKind::Other));
     }
 }

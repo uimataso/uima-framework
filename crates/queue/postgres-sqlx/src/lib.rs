@@ -359,7 +359,7 @@ mod query {
 mod tests {
     use serde::{Deserialize, Serialize};
     use uima_client_postgres_sqlx::testing::TestPostgres;
-    use uima_core::{HasUnitOfWork as _, UnitOfWork as _};
+    use uima_core::{HasTransaction as _, Transaction as _};
     use uima_migrations_lock::check_migrations_lock;
     use uima_queue::contract;
     use uima_testing::check;
