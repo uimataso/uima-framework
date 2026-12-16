@@ -11,8 +11,8 @@ CREATE TABLE {prefix}_uima_refresh_families (
 
 CREATE INDEX {prefix}_uima_refresh_families_subject ON {prefix}_uima_refresh_families (subject);
 
--- When each sign-in ends, as the purge looks it up. SQLite's `min` of a NULL is NULL, so one
--- without a max ends when it idles.
+-- When each sign-in ends, as the purge looks it up. SQLite's `min` of a NULL is NULL, so
+-- `ifnull` makes one without a max end when it idles.
 CREATE INDEX {prefix}_uima_refresh_families_ends_at
 ON {prefix}_uima_refresh_families (min(idle_expires_at, ifnull(expires_at, idle_expires_at)));
 
