@@ -74,19 +74,22 @@
 //! #         new: &HashedPassword,
 //! #     ) -> impl Future<Output = Result<(), Failure>> + Send;
 //! # }
-//! # /// The one user's hash.
+//! # /// The one user's id and hash.
 //! # #[derive(Default)]
-//! # struct MemoryUsers(std::sync::Mutex<Option<HashedPassword>>);
+//! # struct MemoryUsers(std::sync::Mutex<Option<(Uuid, HashedPassword)>>);
 //! # impl Users for MemoryUsers {
 //! #     async fn replace_password_hash(
 //! #         &self,
-//! #         _id: Uuid,
+//! #         id: Uuid,
 //! #         old: &HashedPassword,
 //! #         new: &HashedPassword,
 //! #     ) -> Result<(), Failure> {
 //! #         let mut kept = self.0.lock().unwrap();
-//! #         if kept.as_ref().is_some_and(|kept| kept.expose() == old.expose()) {
-//! #             *kept = Some(new.clone());
+//! #         if let Some((kept_id, hash)) = kept.as_mut()
+//! #             && *kept_id == id
+//! #             && hash.expose() == old.expose()
+//! #         {
+//! #             *hash = new.clone();
 //! #         }
 //! #         Ok(())
 //! #     }
@@ -164,10 +167,10 @@
 //! # let hasher = fast_hasher();
 //! # let password = Password::new("correct horse").unwrap();
 //! # let id = Uuid::now_v7();
-//! # let kept = || ctx.users.0.lock().unwrap().as_ref().unwrap().expose().to_owned();
+//! # let kept = || ctx.users.0.lock().unwrap().as_ref().unwrap().1.expose().to_owned();
 //! # // A hash at other parameters than the hasher's, which the sign-in replaces.
 //! # let old = PasswordHasher::new().hash(&password).await;
-//! # *ctx.users.0.lock().unwrap() = Some(old.clone());
+//! # *ctx.users.0.lock().unwrap() = Some((id, old.clone()));
 //! # let wrong = Password::new("wrong horse").unwrap();
 //! # assert!(sign_in(&ctx, &hasher, Some((id, old.clone())), &wrong).await.unwrap().is_none());
 //! # assert!(sign_in(&ctx, &hasher, None, &password).await.unwrap().is_none());
@@ -180,7 +183,7 @@
 //! # assert_eq!(kept(), rehash);
 //! # // A sign-in that read the old hash before the password changed doesn't undo the change.
 //! # let changed = hasher.hash(&Password::new("new horse").unwrap()).await;
-//! # *ctx.users.0.lock().unwrap() = Some(changed.clone());
+//! # *ctx.users.0.lock().unwrap() = Some((id, changed.clone()));
 //! # sign_in(&ctx, &hasher, Some((id, old)), &password).await.unwrap().unwrap();
 //! # assert_eq!(kept(), changed.expose());
 //! # let refreshed = refresh(&ctx, &signed_in.refresh).await.unwrap();
