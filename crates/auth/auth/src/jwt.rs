@@ -573,8 +573,6 @@ mod tests {
         check!(let Err(VerifyError::Invalid) = other_key.verify::<Access>(token, late));
     }
 
-    /// Even signed with the key, a token missing a registered claim, or with an `iss`
-    /// that isn't the service's name alone, is invalid.
     #[test]
     fn a_signed_token_says_it_is_an_access_token() {
         let issued = key().sign("user-7", &member(), now()).unwrap();
@@ -612,6 +610,8 @@ mod tests {
         }
     }
 
+    /// Even signed with the key, a token missing a registered claim, or with an `iss`
+    /// that isn't the service's name alone, is invalid.
     #[test]
     fn a_token_without_its_registered_claims_is_invalid() {
         let key = key();
