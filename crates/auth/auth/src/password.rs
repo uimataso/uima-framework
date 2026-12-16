@@ -13,7 +13,7 @@
 //! # struct WrongPassword;
 //! # struct Users;
 //! # impl Users {
-//! #     async fn set_password_hash(&self, _hash: &HashedPassword) {}
+//! #     async fn replace_password_hash(&self, _old: &HashedPassword, _new: &HashedPassword) {}
 //! # }
 //! # #[tokio::main(flavor = "current_thread")]
 //! # async fn main() -> Result<(), WrongPassword> {
@@ -28,7 +28,9 @@
 //! match hasher.verify(&typed, Some(&hash)).await {
 //!     Verified::Mismatch => return Err(WrongPassword),
 //!     Verified::Match => {}
-//!     Verified::Rehashed(new_hash) => users.set_password_hash(&new_hash).await,
+//!     // Only where the user's hash is still the one checked, so a password changed since isn't
+//!     // undone.
+//!     Verified::Rehashed(new_hash) => users.replace_password_hash(&hash, &new_hash).await,
 //! }
 //! assert_eq!(hasher.verify(&typed, None).await, Verified::Mismatch);
 //! # Ok(())
@@ -180,14 +182,15 @@ impl fmt::Debug for PasswordHasher {
 }
 
 /// Whether a password is the one a hash was made from.
-#[must_use = "a sign-in must check whether the password matched, and store a rehash"]
+#[must_use = "a sign-in must check the password matched, and store a rehash over the hash checked"]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verified {
     /// The password is the one the hash was made from, and the hash isn't at other parameters
     /// than the hasher's.
     Match,
-    /// It matched a hash at other parameters than the hasher's; store this new one in its place.
-    /// Dropping it only leaves the user's hash at the old parameters.
+    /// It matched a hash at other parameters than the hasher's; store this new one in its place,
+    /// only where the user's hash is still the one checked, so a password changed since isn't
+    /// undone. Dropping it only leaves the user's hash at the old parameters.
     Rehashed(HashedPassword),
     /// It isn't, or there was no hash.
     Mismatch,
