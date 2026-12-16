@@ -49,6 +49,8 @@
             ./crates/auth/http-reqwest/testdata
             ./crates/auth/postgres-sqlx/migrations
             ./crates/auth/postgres-sqlx/testdata
+            ./crates/auth/sqlite-sqlx/migrations
+            ./crates/auth/sqlite-sqlx/testdata
             ./crates/lock/postgres-sqlx/migrations
             ./crates/lock/postgres-sqlx/testdata
             ./crates/lock/sqlite-sqlx/migrations
