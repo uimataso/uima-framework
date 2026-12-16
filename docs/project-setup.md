@@ -1,7 +1,8 @@
 # Project setup
 
 What a project's repo has around its code, and how to set it up. This repo follows the parts that
-apply to a library, so its own files are the example for those.
+apply to a library, so its own files are the example for those. Rules here are written as the style
+guide's [Rules](style-guide/README.md#rules) says.
 
 ## Recipes
 
