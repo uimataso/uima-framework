@@ -1,5 +1,6 @@
 //! [`TaskStore`], the store tasks are kept in.
 
+use std::error::Error;
 use std::future::Future;
 use std::time::Duration;
 
@@ -32,15 +33,22 @@ pub trait TaskStore: Send + Sync + 'static {
     /// Deletes a task that is done.
     fn complete(&self, claim: &Claim) -> impl Future<Output = PortResult<Written>> + Send;
 
-    /// Makes a task due again after `delay`.
+    /// Makes a task due again after `delay`, keeping `error`, what it failed with, in place of the
+    /// one before.
     fn retry(
         &self,
         claim: &Claim,
         delay: Duration,
+        error: &(dyn Error + Send + Sync),
     ) -> impl Future<Output = PortResult<Written>> + Send;
 
-    /// Keeps a task that no claim takes any more, for someone to look into.
-    fn give_up(&self, claim: &Claim) -> impl Future<Output = PortResult<Written>> + Send;
+    /// Keeps a task that no claim takes any more, for someone to look into, with `error`, what it
+    /// failed with last.
+    fn give_up(
+        &self,
+        claim: &Claim,
+        error: &(dyn Error + Send + Sync),
+    ) -> impl Future<Output = PortResult<Written>> + Send;
 
     /// What the store keeps of `kind` now.
     fn stats(&self, kind: TaskKind) -> impl Future<Output = PortResult<TaskStats>> + Send;

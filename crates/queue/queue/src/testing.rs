@@ -1,5 +1,6 @@
 //! Test helpers for tasks and code that adds or runs them.
 
+use std::error::Error;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -95,13 +96,22 @@ impl TaskStore for MemoryTaskStore {
         }))
     }
 
-    async fn retry(&self, claim: &Claim, delay: Duration) -> PortResult<Written> {
+    async fn retry(
+        &self,
+        claim: &Claim,
+        delay: Duration,
+        _error: &(dyn Error + Send + Sync),
+    ) -> PortResult<Written> {
         Ok(self.write(claim, |kept, at| {
             kept[at].due_at = Instant::now() + delay.min(CENTURY);
         }))
     }
 
-    async fn give_up(&self, claim: &Claim) -> PortResult<Written> {
+    async fn give_up(
+        &self,
+        claim: &Claim,
+        _error: &(dyn Error + Send + Sync),
+    ) -> PortResult<Written> {
         Ok(self.write(claim, |kept, at| kept[at].given_up = true))
     }
 
