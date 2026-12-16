@@ -1,0 +1,39 @@
+[package]
+name = "uima-client-sqlite-sqlx"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[package.metadata.uima]
+role = "client"
+
+[features]
+# test helpers
+testing = ["dep:tempfile"]
+
+[dependencies]
+# local crates
+uima-config = { workspace = true }
+uima-core = { workspace = true }
+
+# workspace dependencies
+anyhow = { workspace = true }
+sqlx = { workspace = true, features = [
+  "migrate",
+  "runtime-tokio",
+  "sqlite-bundled",
+] }
+tokio = { workspace = true, features = ["fs", "sync"] }
+tracing = { workspace = true }
+
+# testing-only, behind the `testing` feature
+tempfile = { version = "3", optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
+uima-core = { workspace = true, features = ["testing"] }
+uima-testing = { workspace = true }
+
+[lints]
+workspace = true
