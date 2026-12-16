@@ -111,6 +111,17 @@ migrator with `Sqlite::migrate_in`. Its migrations write `{prefix}` in front of 
 and index name, which the client replaces, so the tables all stay in one file, where the app's
 transaction can write them together with its own.
 
+## Transactions
+
+A port whose writes go with the app's database transaction, such as a queue's tasks, gets a second
+trait in its crate, named for the port with `On` (`TaskQueueOn`), which lends the port on a
+connection it borrows, with a blanket impl of the port for every type that has it. Its impl crate
+gives a type that holds the settings and no connection, whose `on(&client)` lends the port on the
+client's connection. The app keeps the settings beside its client in a type generic over where the
+client's connection comes from, and implements the `On` trait once for it, so its context and its
+transaction both serve the port. The forwarding to each of the port's methods is the framework's,
+so a method added to the port changes nothing in the app.
+
 ## Test helpers
 
 `uima-testing` holds test helpers any crate can use, and depends on no other `uima-*` crate:
