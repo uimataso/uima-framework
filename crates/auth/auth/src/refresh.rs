@@ -173,7 +173,9 @@ pub trait RefreshTokenIssuer: Send + Sync {
 /// #   async fn create(&self, _: &NewFamily, _: &TokenHash) -> PortResult<()> { Ok(()) }
 /// #   async fn find(&self, _: &TokenHash) -> PortResult<Option<Found>> { Ok(None) }
 /// #   async fn rotate(&self, _: &Rotation) -> PortResult<Written> { Ok(Written::Stale) }
-/// #   async fn add(&self, _: FamilyUid, _: u32, _: &TokenHash) -> PortResult<Written> { Ok(Written::Stale) }
+/// #   async fn add(&self, _: FamilyUid, _: u32, _: &TokenHash) -> PortResult<Written> {
+/// #       Ok(Written::Stale)
+/// #   }
 /// #   async fn revoke(&self, _: FamilyUid) -> PortResult<()> { Ok(()) }
 /// #   async fn revoke_subject(&self, _: &Subject) -> PortResult<u64> { Ok(0) }
 /// #   async fn purge(&self, _: Timestamp) -> PortResult<u64> { Ok(0) }

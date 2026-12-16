@@ -141,17 +141,24 @@ pub struct PostgresRefreshTokenStore<P = Postgres> {
     tokens: PostgresRefreshTokens,
 }
 
+impl PostgresRefreshTokenStore {
+    /// The store on a borrow of the pool it holds.
+    fn on_pool(&self) -> PostgresRefreshTokenStore<&Postgres> {
+        self.tokens.on(&self.postgres)
+    }
+}
+
 impl RefreshTokenStore for PostgresRefreshTokenStore {
     async fn create(&self, family: &NewFamily, token: &TokenHash) -> PortResult<()> {
-        query::create(self.postgres.pool(), &self.tokens.tables, family, token).await
+        self.on_pool().create(family, token).await
     }
 
     async fn find(&self, token: &TokenHash) -> PortResult<Option<Found>> {
-        query::find(self.postgres.pool(), &self.tokens.tables, token).await
+        self.on_pool().find(token).await
     }
 
     async fn rotate(&self, rotation: &Rotation) -> PortResult<Written> {
-        query::rotate(self.postgres.pool(), &self.tokens.tables, rotation).await
+        self.on_pool().rotate(rotation).await
     }
 
     async fn add(
@@ -160,33 +167,19 @@ impl RefreshTokenStore for PostgresRefreshTokenStore {
         generation: u32,
         token: &TokenHash,
     ) -> PortResult<Written> {
-        query::add(
-            self.postgres.pool(),
-            &self.tokens.tables,
-            family,
-            generation,
-            token,
-        )
-        .await
+        self.on_pool().add(family, generation, token).await
     }
 
     async fn revoke(&self, family: FamilyUid) -> PortResult<()> {
-        query::revoke(self.postgres.pool(), &self.tokens.tables, family).await
+        self.on_pool().revoke(family).await
     }
 
     async fn revoke_subject(&self, subject: &Subject) -> PortResult<u64> {
-        query::revoke_subject(self.postgres.pool(), &self.tokens.tables, subject).await
+        self.on_pool().revoke_subject(subject).await
     }
 
     async fn purge(&self, now: Timestamp) -> PortResult<u64> {
-        loop {
-            let batch =
-                query::purge(self.postgres.pool(), &self.tokens.tables, now, PURGE_BATCH).await?;
-            // Goes on when other writes took the whole batch first, as more may be left.
-            if batch.deleted > 0 || batch.found == 0 {
-                return Ok(batch.deleted);
-            }
-        }
+        self.on_pool().purge(now).await
     }
 }
 
@@ -606,7 +599,8 @@ mod query {
 /// }
 ///
 /// impl RefreshTokenIssuerOn for Tx {
-///     type Issuer<'a> = RefreshTokenManager<PostgresRefreshTokenStore<&'a Postgres<InTransaction>>>;
+///     type Issuer<'a> =
+///         RefreshTokenManager<PostgresRefreshTokenStore<&'a Postgres<InTransaction>>>;
 ///
 ///     fn issuer_on(&self) -> Self::Issuer<'_> {
 ///         RefreshTokenManager::new(self.sign_ins.on(&self.pool), self.policy)
@@ -696,7 +690,12 @@ mod tests {
                 .issue(&USER.to_owned(), now)
                 .await
                 .unwrap();
-            check!(let Ok(Some(_)) = store.tokens.on(&tx).find(&TokenHash::of(&issued.token)).await);
+            let found = store
+                .tokens
+                .on(&tx)
+                .find(&TokenHash::of(&issued.token))
+                .await;
+            check!(let Ok(Some(_)) = found);
             check!(store.find(&TokenHash::of(&issued.token)).await.unwrap() == None);
             if commits {
                 tx.commit().await.unwrap();

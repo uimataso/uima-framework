@@ -1236,6 +1236,43 @@ async fn an_issuer_takes_a_store_that_borrows() {
     );
 }
 
+/// An app's transaction, lending an issuer on the store it holds.
+struct Lends(MemoryRefreshTokenStore);
+
+impl RefreshTokenIssuerOn for Lends {
+    type Issuer<'a> = RefreshTokenManager<Borrowed<'a>>;
+
+    fn issuer_on(&self) -> RefreshTokenManager<Borrowed<'_>> {
+        RefreshTokenManager::new(Borrowed(&self.0), POLICY)
+    }
+}
+
+#[tokio::test]
+async fn an_issuer_lent_issues_and_revokes_on_its_store() {
+    let lends = Lends(MemoryRefreshTokenStore::default());
+    let user = UserUid::generate();
+    let kept = async |issued: &IssuedRefreshToken| {
+        lends
+            .0
+            .find(&TokenHash::of(&issued.token))
+            .await
+            .unwrap()
+            .is_some()
+    };
+
+    let first = lends.issue(&user, at(0)).await.unwrap();
+    let second = lends.issue(&user, at(0)).await.unwrap();
+    check!(kept(&first).await);
+
+    let revoked = lends.revoke::<UserUid>(&first.token).await.unwrap();
+    check!(revoked.map(|revoked| revoked.subject) == Some(user));
+    check!(!kept(&first).await);
+    check!(kept(&second).await);
+
+    check!(lends.revoke_subject(&user).await.unwrap() == 1);
+    check!(!kept(&second).await);
+}
+
 #[tokio::test]
 async fn without_a_grace_a_refresh_that_loses_its_rotation_fails_as_a_conflict() {
     let store = Paused::default();

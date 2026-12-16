@@ -37,7 +37,9 @@
 //!     }
 //! }
 //!
-//! async fn db(sqlite: Sqlite) -> anyhow::Result<(Db, RefreshTokenManager<SqliteRefreshTokenStore>)> {
+//! async fn db(
+//!     sqlite: Sqlite,
+//! ) -> anyhow::Result<(Db, RefreshTokenManager<SqliteRefreshTokenStore>)> {
 //!     let prefix = TablePrefix::new("auth_users")?;
 //!     sqlite.migrate_in(&prefix, migrator()).await?;
 //!     let sign_ins = SqliteRefreshTokens::new(&prefix);
@@ -135,66 +137,114 @@ impl SqliteRefreshTokens {
 
 /// A [`RefreshTokenStore`] on [`SqliteRefreshTokens`], writing on `P`, a pool it
 /// holds from [`store`](SqliteRefreshTokens::store), or a [`Sqlite`] it borrows
-/// from
-/// [`on`](SqliteRefreshTokens::on).
+/// from [`on`](SqliteRefreshTokens::on).
 #[derive(Debug, Clone)]
 pub struct SqliteRefreshTokenStore<P = Sqlite> {
     sqlite: P,
     tokens: SqliteRefreshTokens,
 }
 
-/// The store's methods on `$store`, whose `sqlite` lends a connection with `conn`,
-/// alike on a pool it holds and a [`Sqlite`] it borrows.
-macro_rules! store_on {
-    ($store:ty $(where $source:ident: Source)?) => {
-        impl$(<$source: Source>)? RefreshTokenStore for $store {
-            async fn create(&self, family: &NewFamily, token: &TokenHash) -> PortResult<()> {
-                query::create(&mut self.sqlite.conn().await?, &self.tokens.tables, family, token).await
-            }
-
-            async fn find(&self, token: &TokenHash) -> PortResult<Option<Found>> {
-                query::find(&mut *self.sqlite.conn().await?, &self.tokens.tables, token).await
-            }
-
-            async fn rotate(&self, rotation: &Rotation) -> PortResult<Written> {
-                query::rotate(&mut self.sqlite.conn().await?, &self.tokens.tables, rotation).await
-            }
-
-            async fn add(
-                &self,
-                family: FamilyUid,
-                generation: u32,
-                token: &TokenHash,
-            ) -> PortResult<Written> {
-                query::add(
-                    &mut *self.sqlite.conn().await?,
-                    &self.tokens.tables,
-                    family,
-                    generation,
-                    token,
-                )
-                .await
-            }
-
-            async fn revoke(&self, family: FamilyUid) -> PortResult<()> {
-                query::revoke(&mut *self.sqlite.conn().await?, &self.tokens.tables, family).await
-            }
-
-            async fn revoke_subject(&self, subject: &Subject) -> PortResult<u64> {
-                query::revoke_subject(&mut *self.sqlite.conn().await?, &self.tokens.tables, subject).await
-            }
-
-            async fn purge(&self, now: Timestamp) -> PortResult<u64> {
-                // Writes take turns, so every sign-in it finds ended is still there to delete.
-                let mut conn = self.sqlite.conn().await?;
-                query::purge(&mut *conn, &self.tokens.tables, now, PURGE_BATCH).await
-            }
-        }
-    };
+impl SqliteRefreshTokenStore {
+    /// The store on a borrow of the pool it holds.
+    fn on_pool(&self) -> SqliteRefreshTokenStore<&Sqlite> {
+        self.tokens.on(&self.sqlite)
+    }
 }
 
-store_on!(SqliteRefreshTokenStore);
-store_on!(SqliteRefreshTokenStore<&Sqlite<S>> where S: Source);
+impl RefreshTokenStore for SqliteRefreshTokenStore {
+    async fn create(&self, family: &NewFamily, token: &TokenHash) -> PortResult<()> {
+        self.on_pool().create(family, token).await
+    }
+
+    async fn find(&self, token: &TokenHash) -> PortResult<Option<Found>> {
+        self.on_pool().find(token).await
+    }
+
+    async fn rotate(&self, rotation: &Rotation) -> PortResult<Written> {
+        self.on_pool().rotate(rotation).await
+    }
+
+    async fn add(
+        &self,
+        family: FamilyUid,
+        generation: u32,
+        token: &TokenHash,
+    ) -> PortResult<Written> {
+        self.on_pool().add(family, generation, token).await
+    }
+
+    async fn revoke(&self, family: FamilyUid) -> PortResult<()> {
+        self.on_pool().revoke(family).await
+    }
+
+    async fn revoke_subject(&self, subject: &Subject) -> PortResult<u64> {
+        self.on_pool().revoke_subject(subject).await
+    }
+
+    async fn purge(&self, now: Timestamp) -> PortResult<u64> {
+        self.on_pool().purge(now).await
+    }
+}
+
+impl<S: Source> RefreshTokenStore for SqliteRefreshTokenStore<&Sqlite<S>> {
+    async fn create(&self, family: &NewFamily, token: &TokenHash) -> PortResult<()> {
+        query::create(
+            &mut self.sqlite.conn().await?,
+            &self.tokens.tables,
+            family,
+            token,
+        )
+        .await
+    }
+
+    async fn find(&self, token: &TokenHash) -> PortResult<Option<Found>> {
+        query::find(&mut *self.sqlite.conn().await?, &self.tokens.tables, token).await
+    }
+
+    async fn rotate(&self, rotation: &Rotation) -> PortResult<Written> {
+        query::rotate(
+            &mut self.sqlite.conn().await?,
+            &self.tokens.tables,
+            rotation,
+        )
+        .await
+    }
+
+    async fn add(
+        &self,
+        family: FamilyUid,
+        generation: u32,
+        token: &TokenHash,
+    ) -> PortResult<Written> {
+        query::add(
+            &mut *self.sqlite.conn().await?,
+            &self.tokens.tables,
+            family,
+            generation,
+            token,
+        )
+        .await
+    }
+
+    async fn revoke(&self, family: FamilyUid) -> PortResult<()> {
+        query::revoke(&mut *self.sqlite.conn().await?, &self.tokens.tables, family).await
+    }
+
+    async fn revoke_subject(&self, subject: &Subject) -> PortResult<u64> {
+        query::revoke_subject(
+            &mut *self.sqlite.conn().await?,
+            &self.tokens.tables,
+            subject,
+        )
+        .await
+    }
+
+    async fn purge(&self, now: Timestamp) -> PortResult<u64> {
+        // Writes take turns, so every sign-in it finds ended is still there to delete.
+        let mut conn = self.sqlite.conn().await?;
+        query::purge(&mut conn, &self.tokens.tables, now, PURGE_BATCH).await
+    }
+}
 
 /// The tables with their prefix, for a statement to name them by.
 #[derive(Debug)]
@@ -228,7 +278,10 @@ mod query {
     ) -> PortResult<()> {
         let Tables { families, tokens } = tables;
         let failed = || format!("failed to create the sign-in {}", family.uid);
-        let mut tx = conn.begin().await?;
+        let mut tx = conn
+            .begin()
+            .await
+            .map_err(|failure| failure.context(failed()))?;
         sqlx::query(AssertSqlSafe(formatdoc! {"
             INSERT INTO {families}
               (uid, subject, generation, rotated_at, idle_expires_at, expires_at)
@@ -319,7 +372,10 @@ mod query {
     ) -> PortResult<Written> {
         let Tables { families, tokens } = tables;
         let failed = || format!("failed to rotate the sign-in {}", rotation.family);
-        let mut tx = conn.begin().await?;
+        let mut tx = conn
+            .begin()
+            .await
+            .map_err(|failure| failure.context(failed()))?;
         let moved: Option<i64> = sqlx::query_scalar(AssertSqlSafe(formatdoc! {"
             UPDATE {families}
             SET generation = generation + 1, rotated_at = ?2, idle_expires_at = ?3
