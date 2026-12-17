@@ -53,8 +53,8 @@ async fn a_task_that_comes_due_starts_while_another_still_runs() {
 
 #[tokio::test(start_paused = true)]
 async fn a_task_that_ends_makes_room_that_is_claimed_at_once() {
-    let config = TaskConfig {
-        poll: TaskPoll::from_secs(60),
+    let config = Config {
+        poll: Poll::from_secs(60),
         ..config()
     };
     let (store, worker, handled) = setup(config);
@@ -193,7 +193,7 @@ async fn a_task_that_can_t_be_read_fails_with_an_error_that_leaves_it_out() {
 
 #[tokio::test(start_paused = true)]
 async fn a_task_claimed_past_its_last_attempt_is_given_up_without_running() {
-    let config = TaskConfig {
+    let config = Config {
         max_attempts: MaxAttempts::new(1).unwrap(),
         ..config()
     };
@@ -219,8 +219,8 @@ async fn a_task_claimed_past_its_last_attempt_is_given_up_without_running() {
 
 #[tokio::test(start_paused = true)]
 async fn once_cancelled_it_claims_no_more_and_ends_with_the_tasks_it_runs() {
-    let config = TaskConfig {
-        concurrency: TaskConcurrency::new(1).unwrap(),
+    let config = Config {
+        concurrency: Concurrency::new(1).unwrap(),
         ..config()
     };
     let (store, worker, handled) = setup(config);
@@ -359,7 +359,7 @@ async fn once_cancelled_it_reads_the_stats_no_later_than_its_tasks_could_end() {
 async fn a_panic_reading_a_task_or_writing_it_is_logged() {
     let store = Store::default();
     store.tasks.enqueue(&Bomb).await.unwrap();
-    let worker = TaskWorker::new(store.clone(), Bombs, config());
+    let worker = Worker::new(store.clone(), Bombs, config());
     let logs = LogCapture::start();
 
     run_for(worker, secs(1)).await;
@@ -424,14 +424,14 @@ fn its_config_values_are_kept_in_their_ranges() {
     check!(MaxAttempts::new(1).is_ok());
     check!(MaxAttempts::new(100).is_ok());
     check!(MaxAttempts::new(101).is_err());
-    check!(TaskConcurrency::new(0).is_err());
-    check!(TaskConcurrency::new(1).is_ok());
-    check!(TaskConcurrency::new(1000).is_ok());
-    check!(TaskConcurrency::new(1001).is_err());
-    check!(TaskTimeout::MIN.get() == secs(1));
-    check!(TaskTimeout::MAX.get() == secs(24 * 60 * 60));
-    check!(TaskPoll::MIN.get() == secs(1));
-    check!(TaskPoll::MAX.get() == secs(60 * 60));
+    check!(Concurrency::new(0).is_err());
+    check!(Concurrency::new(1).is_ok());
+    check!(Concurrency::new(1000).is_ok());
+    check!(Concurrency::new(1001).is_err());
+    check!(Timeout::MIN.get() == secs(1));
+    check!(Timeout::MAX.get() == secs(24 * 60 * 60));
+    check!(Poll::MIN.get() == secs(1));
+    check!(Poll::MAX.get() == secs(60 * 60));
 }
 
 #[test]
@@ -442,7 +442,7 @@ fn its_name_is_the_kind() {
 
 #[tokio::test(start_paused = true)]
 async fn the_metrics_show_the_store_s_stats_as_it_starts_and_stops() {
-    let config = TaskConfig {
+    let config = Config {
         max_attempts: MaxAttempts::new(2).unwrap(),
         ..config()
     };
@@ -472,8 +472,8 @@ async fn the_metrics_show_the_store_s_stats_as_it_starts_and_stops() {
 
 #[tokio::test(start_paused = true)]
 async fn the_metrics_show_the_store_s_stats_every_minute_on_a_busy_queue_too() {
-    let config = TaskConfig {
-        concurrency: TaskConcurrency::new(1).unwrap(),
+    let config = Config {
+        concurrency: Concurrency::new(1).unwrap(),
         ..config()
     };
     let metrics = MetricsCapture::new();
@@ -534,8 +534,8 @@ async fn a_stats_read_may_take_up_to_a_minute() {
 
 #[tokio::test(start_paused = true)]
 async fn the_metrics_show_the_store_s_stats_every_minute_however_long_the_poll() {
-    let config = TaskConfig {
-        poll: TaskPoll::from_secs(60 * 60),
+    let config = Config {
+        poll: Poll::from_secs(60 * 60),
         ..config()
     };
     let metrics = MetricsCapture::new();
@@ -583,12 +583,12 @@ fn backoff_doubles_up_to_an_hour_and_spreads_tasks_apart() {
 }
 
 /// The config the tests run on, unless they change it.
-fn config() -> TaskConfig {
-    TaskConfig {
+fn config() -> Config {
+    Config {
         max_attempts: MaxAttempts::new(3).unwrap(),
-        timeout: TaskTimeout::from_secs(10),
-        concurrency: TaskConcurrency::new(2).unwrap(),
-        poll: TaskPoll::from_secs(1),
+        timeout: Timeout::from_secs(10),
+        concurrency: Concurrency::new(2).unwrap(),
+        poll: Poll::from_secs(1),
     }
 }
 
@@ -608,15 +608,15 @@ fn claim(id: i64, attempt: u32) -> Claim {
     }
 }
 
-/// A store, a worker running its notes through a [`Handler`] on `config`, and what
-/// it handled.
-fn setup(config: TaskConfig) -> (Store, TaskWorker<Store, Handler>, Handled) {
+/// A store, a worker running its notes through a [`NoteHandler`] on `config`, and
+/// what it handled.
+fn setup(config: Config) -> (Store, Worker<Store, NoteHandler>, Handled) {
     let store = Store::default();
     let handled = Handled::new();
-    let handler = Handler {
+    let handler = NoteHandler {
         handled: handled.clone(),
     };
-    let worker = TaskWorker::new(store.clone(), handler, config);
+    let worker = Worker::new(store.clone(), handler, config);
     (store, worker, handled)
 }
 
@@ -687,7 +687,7 @@ impl Task for Bomb {
 /// Never runs a [`Bomb`], which can't be read.
 struct Bombs;
 
-impl TaskHandler for Bombs {
+impl Handler for Bombs {
     type Task = Bomb;
 
     async fn handle(&self, _: Bomb) -> anyhow::Result<()> {
@@ -696,11 +696,11 @@ impl TaskHandler for Bombs {
 }
 
 /// A note's text says what handling it does.
-struct Handler {
+struct NoteHandler {
     handled: Handled,
 }
 
-impl TaskHandler for Handler {
+impl Handler for NoteHandler {
     type Task = Note;
 
     fn handle(&self, task: Note) -> impl Future<Output = anyhow::Result<()>> + Send {
@@ -739,7 +739,8 @@ async fn handle(handled: &Handled, task: Note) -> anyhow::Result<()> {
     }
 }
 
-/// The notes a [`Handler`] handled, when each started, and how many ran at once.
+/// The notes a [`NoteHandler`] handled, when each started, and how many ran at
+/// once.
 #[derive(Clone)]
 struct Handled {
     since: Instant,

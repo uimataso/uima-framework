@@ -1,4 +1,4 @@
-//! [`TaskWorker`], a [`Subsystem`] that runs the due tasks of one kind from a
+//! [`Worker`], a [`Subsystem`] that runs the due tasks of one kind from a
 //! [`TaskStore`].
 
 use std::future::Future;
@@ -24,7 +24,7 @@ mod tests;
 /// How long past a task's timeout its claim lasts, for writing what came of its
 /// run.
 const LEASE_MARGIN: Duration = Duration::from_secs(30);
-/// How often a worker sets its [`TaskMetrics`] from the store's stats.
+/// How often a worker sets its [`WorkerMetrics`] from the store's stats.
 const STATS_EVERY: Duration = Duration::from_secs(60);
 /// The most a task waits before its second attempt, doubling for each attempt
 /// after.
@@ -36,7 +36,7 @@ const LONGEST_DELAY: Duration = Duration::from_secs(60 * 60);
 const ASKED_SPREAD: f64 = 0.1;
 
 /// Runs the tasks of one kind.
-pub trait TaskHandler: Send + Sync + 'static {
+pub trait Handler: Send + Sync + 'static {
     type Task: Task;
 
     /// Runs `task`.
@@ -54,17 +54,17 @@ pub trait TaskHandler: Send + Sync + 'static {
     fn handle(&self, task: Self::Task) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
 
-/// How a [`TaskWorker`] runs its tasks.
+/// How a [`Worker`] runs its tasks.
 #[derive(Debug, Clone, Copy)]
-pub struct TaskConfig {
+pub struct Config {
     /// How many times a task runs before it is given up.
     pub max_attempts: MaxAttempts,
     /// How long a task's run may take, after which it is dropped and counts as failed.
-    pub timeout: TaskTimeout,
+    pub timeout: Timeout,
     /// How many tasks the worker runs at once.
-    pub concurrency: TaskConcurrency,
+    pub concurrency: Concurrency,
     /// How long the worker waits to look again after finding no task due.
-    pub poll: TaskPoll,
+    pub poll: Poll,
 }
 
 uima_core::number!(
@@ -74,23 +74,23 @@ uima_core::number!(
 
 uima_core::duration!(
     /// How long a task's run may take, from a second to a day.
-    pub TaskTimeout, range = Duration::from_secs(1)..=Duration::from_secs(24 * 60 * 60)
+    pub Timeout, range = Duration::from_secs(1)..=Duration::from_secs(24 * 60 * 60)
 );
 
 uima_core::number!(
     /// How many tasks a worker runs at once, from 1 to 1000.
-    pub TaskConcurrency, u32, range = 1..=1000
+    pub Concurrency, u32, range = 1..=1000
 );
 
 uima_core::duration!(
     /// How long a worker waits to look for due tasks again, from a second to an hour.
-    pub TaskPoll, range = Duration::from_secs(1)..=Duration::from_secs(60 * 60)
+    pub Poll, range = Duration::from_secs(1)..=Duration::from_secs(60 * 60)
 );
 
-/// The metrics of a [`TaskWorker`]'s tasks, with their kind as their `task_kind`
-/// label, from the store when the worker starts, every minute, and as it stops.
+/// The metrics of a [`Worker`]'s tasks, with their kind as their `task_kind` label,
+/// from the store when the worker starts, every minute, and as it stops.
 #[metrics(labels(task_kind: &str))]
-pub struct TaskMetrics {
+pub struct WorkerMetrics {
     /// Tasks to do, claimed ones and those waiting to be retried included.
     #[metric(name = "task_queue_pending_tasks")]
     pending: Gauge,
@@ -104,16 +104,14 @@ pub struct TaskMetrics {
     given_up: Gauge,
 }
 
-/// A [`Subsystem`] that runs the due tasks of its [`TaskHandler`]'s kind. Its name
-/// is the kind.
+/// A [`Subsystem`] that runs the due tasks of its [`Handler`]'s kind. Its name is
+/// the kind.
 ///
 /// ```
 /// use serde::{Deserialize, Serialize};
 /// use uima_queue::{Task, TaskKind, TaskStore};
 /// use uima_subsystem::Subsystem;
-/// use uima_worker::{
-///     MaxAttempts, TaskConcurrency, TaskConfig, TaskHandler, TaskPoll, TaskTimeout, TaskWorker,
-/// };
+/// use uima_worker::task;
 ///
 /// #[derive(Serialize, Deserialize)]
 /// struct DeleteFile {
@@ -126,7 +124,7 @@ pub struct TaskMetrics {
 ///
 /// struct DeleteFiles;
 ///
-/// impl TaskHandler for DeleteFiles {
+/// impl task::Handler for DeleteFiles {
 ///     type Task = DeleteFile;
 ///
 ///     async fn handle(&self, task: DeleteFile) -> anyhow::Result<()> {
@@ -135,19 +133,19 @@ pub struct TaskMetrics {
 /// }
 ///
 /// fn delete_files(store: impl TaskStore) -> impl Subsystem {
-///     let config = TaskConfig {
-///         max_attempts: MaxAttempts::new(10).unwrap(),
-///         timeout: TaskTimeout::from_secs(60),
-///         concurrency: TaskConcurrency::new(4).unwrap(),
-///         poll: TaskPoll::from_secs(5),
+///     let config = task::Config {
+///         max_attempts: task::MaxAttempts::new(10).unwrap(),
+///         timeout: task::Timeout::from_secs(60),
+///         concurrency: task::Concurrency::new(4).unwrap(),
+///         poll: task::Poll::from_secs(5),
 ///     };
-///     TaskWorker::new(store, DeleteFiles, config)
+///     task::Worker::new(store, DeleteFiles, config)
 /// }
 /// ```
 ///
 /// It claims due tasks whenever it has room for them, and looks again
-/// [`TaskConfig::poll`] after finding none. Each task runs on its own tokio task,
-/// and when it:
+/// [`Config::poll`] after finding none. Each task runs on its own tokio task, and
+/// when it:
 ///
 /// - succeeds, it is completed;
 /// - fails, times out or panics, it is retried 15 to 30 seconds later, the delay
@@ -161,15 +159,15 @@ pub struct TaskMetrics {
 /// made again later.
 ///
 /// Once cancelled, it claims no more and ends when its tasks do, at most 30 seconds
-/// past [`TaskConfig::timeout`]. A task cut off by a stop runs again once its claim
+/// past [`Config::timeout`]. A task cut off by a stop runs again once its claim
 /// ends, or is given up when next claimed if that was its last attempt.
-pub struct TaskWorker<S, H> {
+pub struct Worker<S, H> {
     shared: Arc<Shared<S, H>>,
 }
 
-impl<S: TaskStore, H: TaskHandler> TaskWorker<S, H> {
+impl<S: TaskStore, H: Handler> Worker<S, H> {
     /// A worker running the tasks of `handler` from `store`, on `config`.
-    pub fn new(store: S, handler: H, config: TaskConfig) -> Self {
+    pub fn new(store: S, handler: H, config: Config) -> Self {
         let shared = Shared {
             store,
             handler,
@@ -181,7 +179,7 @@ impl<S: TaskStore, H: TaskHandler> TaskWorker<S, H> {
     }
 }
 
-impl<S: TaskStore, H: TaskHandler> Subsystem for TaskWorker<S, H> {
+impl<S: TaskStore, H: Handler> Subsystem for Worker<S, H> {
     fn name(&self) -> &str {
         H::Task::KIND.as_str()
     }
@@ -247,14 +245,14 @@ impl<S: TaskStore, H: TaskHandler> Subsystem for TaskWorker<S, H> {
     }
 }
 
-/// What a [`TaskWorker`] and each of its tasks run with.
+/// What a [`Worker`] and each of its tasks run with.
 struct Shared<S, H> {
     store: S,
     handler: H,
-    config: TaskConfig,
+    config: Config,
 }
 
-impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
+impl<S: TaskStore, H: Handler> Shared<S, H> {
     /// Claims up to `limit` due tasks for `lease`, or none when the claim fails, which
     /// it logs.
     async fn claim(&self, limit: u32, lease: Duration) -> Vec<ClaimedTask> {
@@ -393,7 +391,7 @@ impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
         }
     }
 
-    /// Sets the [`TaskMetrics`] from the store's stats every [`STATS_EVERY`] until
+    /// Sets the [`WorkerMetrics`] from the store's stats every [`STATS_EVERY`] until
     /// `cancel`, each read within that time.
     async fn record_stats_until(&self, cancel: &CancelToken) {
         loop {
@@ -406,7 +404,7 @@ impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
         }
     }
 
-    /// Sets the [`TaskMetrics`] from the store's stats, unless they aren't read by
+    /// Sets the [`WorkerMetrics`] from the store's stats, unless they aren't read by
     /// `by`.
     async fn record_stats(&self, by: Instant) {
         let kind = H::Task::KIND;
@@ -432,7 +430,7 @@ impl<S: TaskStore, H: TaskHandler> Shared<S, H> {
                 return;
             }
         };
-        let metrics = TaskMetrics::with(task_kind);
+        let metrics = WorkerMetrics::with(task_kind);
         metrics.pending().set(stats.pending as f64);
         let oldest = stats.oldest_age.unwrap_or_default();
         metrics.oldest_pending_age().set(oldest.as_secs_f64());
