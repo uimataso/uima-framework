@@ -46,6 +46,9 @@ The level says what not following the rule takes:
 A rule's own text, such as its bad example or the characters its check looks for, breaks the rule on
 purpose, so it never counts as a violation.
 
+A design that is still settling is described in prose, and becomes a rule once it has settled, so
+the rule doesn't hold it in place.
+
 The rule's wording matches its level. A must rule says "always" or "never", or states the rule
 plainly; a should rule says "prefer" or "by default"; a consider rule says "consider".
 

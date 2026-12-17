@@ -29,26 +29,18 @@ Every other library is an edge library.
 ### U-FW-ROLE: A crate depends only on what its role allows
 
 A crate names its role in its `Cargo.toml`, under `[package.metadata.uima]`, and depends only on the
-crates the table above gives that role.
+crates the table above gives that role. An inside crate connects to no outside system, such as a
+database or a network service.
 
 - **Level**: must.
 - **Why**:
   - A crate's role tells a reader what it can know of without reading its dependencies.
-  - Business code stays free of outside technologies, so a port's implementation can be swapped.
-- **How to check**: automated.
-  - CI: the `test-crate-roles` flake check fails on a crate without a role, or depending on one its
-    role doesn't allow.
-
-### U-FW-INSIDE-PURE: An inside crate connects to no outside system
-
-An inside crate connects to no outside system, such as a database or a network service.
-
-- **Level**: must.
-- **Why**:
-  - Business code that uses it builds and tests without one.
+  - Business code that uses an inside crate builds and tests without an outside system, and a port's
+    implementation can be swapped.
 - **How to check**: partly automated.
-  - CI: `test-crate-roles` fails on an inside crate depending on an outside technology it lists,
-    such as `sqlx` or `reqwest`.
+  - CI: the `test-crate-roles` flake check fails on a crate without a role, depending on one its
+    role doesn't allow, or, when inside, depending on an outside technology it lists, such as
+    `sqlx`.
   - Review: look for an inside crate reaching an outside system some other way.
 
 ### U-FW-PORT-SPLIT: A port is inside, its implementations are impl crates
@@ -136,7 +128,8 @@ U-FW-CRATE-NAME picks from these patterns, in order:
   `http-axum-api` is the JSON API layer of `http-axum`.
 - **A purpose built on another group's crate: `<purpose>-<that crate's directory>`**, in the
   purpose's group. `auth/axum-api` gives the handlers of `http/axum-api` the request's access token.
-- **Proc macros: `<name>-macro`**, as U-FW-MACRO-CRATE says.
+- **Proc macros: `<name>-macro`**, named for the crate or concept whose items its macros generate
+  code for.
 - **Otherwise a plain name** for what the crate does, also when it is built around a base library or
   its public API hides the library it uses, as `cancel` hides `tokio-util`.
 
@@ -152,19 +145,16 @@ A crate's directory follows the first pattern above that fits it.
 - **How to check**: manual.
   - Review: look at a new crate's name, and for a library in a name that only lends a few types.
 
-### U-FW-MACRO-CRATE: A proc macro crate is `<name>-macro`, and takes `crate = <path>`
+### U-FW-MACRO-PATH: Generated code takes `crate = <path>`
 
-A proc macro crate is `<name>-macro`, named for the crate or concept whose items its macros generate
-code for. Code it generates names a framework crate as `::uima_<crate>` by default, and takes a
-`crate = <path>` attribute, as serde does.
+Code a proc macro generates names a framework crate as `::uima_<crate>` by default, and takes a
+`crate = <path>` attribute for another path, as serde does.
 
 - **Level**: must.
 - **Why**:
   - An app that renames the dependency still uses the macros.
 - **How to check**: manual.
   - Review: look for a macro generating a `::uima_` path without reading `crate`.
-- **Exceptions**: a macro whose code names no framework crate, as `port-macro`'s, needs no `crate`
-  attribute.
 
 What the macro crates share, such as reading that attribute, is in `uima-macro-util`, which no app
 depends on directly.
@@ -231,38 +221,20 @@ A crate's migrations use only the database's built-in types.
 
 ## Transactions
 
-A port's `On` trait lends the port on a connection it borrows, with a blanket impl of the port for
+This design is still settling, so it isn't a rule yet. A port whose writes go with the app's
+database transaction, such as a queue's tasks, has a second trait in its crate, named for the port
+with `On`, which lends the port on a connection it borrows, with a blanket impl of the port for
 every type that has it. Its impl crate gives a type that holds the settings and no connection, whose
 `on(&client)` lends the port, or the store the port is built on, on the client's connection
 (`TaskQueueOn`, `RefreshTokenIssuerOn`). The app keeps the settings beside its client in a type
 generic over where the client's connection comes from, and implements the `On` trait once for it, so
-its context and its transaction both serve the port.
-
-### U-FW-TX-ON: A port that writes with the app's transaction has an `On` trait
-
-A port whose writes go with the app's database transaction, such as a queue's tasks, has a second
-trait in its crate, named for the port with `On`.
-
-- **Level**: must.
-- **Why**:
-  - The forwarding to each of the port's methods is the framework's, so a method added to the port
-    changes nothing in the app.
-- **How to check**: manual.
-  - Review: look for a port whose impl takes the app's connection without an `On` trait.
+its context and its transaction both serve the port. The forwarding to each of the port's methods is
+the framework's, so a method added to the port changes nothing in the app.
 
 ## Test helpers
 
-### U-FW-TESTING-CRATE: `uima-testing` depends on no framework crate
-
-`uima-testing` holds test helpers any crate can use, and depends on no other `uima-*` crate. A
-helper tied to one crate goes behind that crate's `testing` feature, and one tied to no crate but
-with a heavy dependency gets a crate of its own, as `uima-migrations-lock` does for sqlx.
-
-- **Level**: must.
-- **Why**:
-  - Crates use `uima-testing` as a dev-dependency, so a dependency back on one of them would build
-    that crate twice, with two copies of its types that don't match.
-  - A crate using `uima-testing` doesn't build a heavy dependency it doesn't need.
-- **How to check**: partly automated.
-  - CI: `test-crate-roles` fails on `uima-testing`, a helper, depending on a crate of another role.
-  - Review: look for `uima-testing` depending on another framework helper, or on a heavy library.
+`uima-testing` holds test helpers any crate can use, and depends on no other `uima-*` crate. Crates
+use it as a dev-dependency, so a dependency back on one of them would build that crate twice, with
+two copies of its types that don't match. A helper tied to one crate goes behind that crate's
+`testing` feature. A helper tied to no crate but with a heavy dependency gets a crate of its own, as
+`uima-migrations-lock` does for sqlx, so a crate using `uima-testing` doesn't build that dependency.

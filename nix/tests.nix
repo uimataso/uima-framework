@@ -330,7 +330,7 @@ let
           ]
       );
       expected = {
-        inside = map (dep: "U-FW-INSIDE-PURE: a: inside must not depend on ${dep}, an outside technology") [
+        inside = map (dep: "U-FW-ROLE: a: inside must not depend on ${dep}, an outside technology") [
           "axum"
           "reqwest"
           "sqlx"
