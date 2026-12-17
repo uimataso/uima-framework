@@ -260,13 +260,13 @@ uima-core = { workspace = true }
 
 # workspace dependencies
 anyhow = { workspace = true }
-thiserror = { workspace = true }
 tokio = { workspace = true, features = ["time"] }
 tower = { workspace = true }
 tracing = { workspace = true }
 
 # crate-local dependencies
 base64 = "0.22"
+thiserror = "2"
 
 # testing-only, behind the `testing` feature
 testcontainers = { version = "0.29", optional = true }
@@ -298,8 +298,9 @@ dependencies, then dev dependencies. A table with one kind of dependency needs n
 
 ### U-DEP-SHARED: Share a dependency whose types or state cross crates
 
-A dependency whose types appear in another crate's API, or that holds global state, is in the root
-`[workspace.dependencies]`, and each crate takes it with `workspace = true`.
+A dependency that more than one crate takes directly, and whose types pass between them or that
+holds global state, is in the root `[workspace.dependencies]`, and each crate takes it with
+`workspace = true`.
 
 - **Level**: must.
 - **Why**:
@@ -307,9 +308,8 @@ A dependency whose types appear in another crate's API, or that holds global sta
     two copies, whose types don't match and whose state, such as `tracing`'s subscriber, is apart.
   - Cost: a major bump of it moves every crate at once.
 - **How to check**: manual.
-  - Tool: `cargo tree --duplicates` lists a dependency built in more than one version.
-  - Review: look for a crate-local dependency whose types appear in a `pub` item, or that holds
-    global state.
+  - Review: look for a crate-local dependency that another crate also takes, whose types appear in a
+    `pub` item or that holds global state.
 - **Example**:
 
   ```toml
