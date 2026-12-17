@@ -82,6 +82,11 @@ pub enum Behavior {
     Aligned { every: Period },
     /// At each time `schedule` matches on the clock; a run that takes longer skips the
     /// times it overran, and a time missed while no runner ran isn't made up.
+    ///
+    /// [`Runner::on_one_instance`] runs one instance at a time, not each time once. Its
+    /// lock is let go once a run ends, so an instance whose clock is behind another's
+    /// can take it then and run the same time again; a job that must run once a time
+    /// keeps the times it ran.
     Cron { schedule: CronSchedule },
 }
 
@@ -258,15 +263,16 @@ impl Behavior {
             started,
             finished,
         } = ran;
-        let scheduled = match due {
-            Due::At(at) => at,
-            Due::On(_) => started,
-        };
         let at = match self {
             Self::AfterStart { every } => started + every.get(),
             Self::AfterEnd { every } => finished + every.get(),
             Self::Aligned { every } => {
                 let every = every.get();
+                // Only a cron schedule's run is due on the clock.
+                let scheduled = match due {
+                    Due::At(at) => at,
+                    Due::On(_) => started,
+                };
                 // The first slot at or after `finished`, but always a later one than `scheduled`.
                 let overran = finished.saturating_duration_since(scheduled);
                 let slots = overran.as_nanos().div_ceil(every.as_nanos()).max(1);
