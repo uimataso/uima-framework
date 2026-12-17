@@ -139,19 +139,25 @@ fn case_name<F>(_: &F) -> String {
         return "a closure".to_owned();
     }
     // Drop every `<...>`, as in `passes<Ctx>` or `<Postgres as Suite>::reads_one`.
+    // The `>` of an arrow, as in `passes<fn() -> u8>`, closes no bracket.
     let mut depth = 0_usize;
+    let mut previous = None;
     let path: String = name
         .chars()
-        .filter(|&c| match c {
-            '<' => {
-                depth += 1;
-                false
-            }
-            '>' => {
-                depth -= 1;
-                false
-            }
-            _ => depth == 0,
+        .filter(|&c| {
+            let keep = match c {
+                '<' => {
+                    depth += 1;
+                    false
+                }
+                '>' if previous != Some('-') => {
+                    depth -= 1;
+                    false
+                }
+                _ => depth == 0,
+            };
+            previous = Some(c);
+            keep
         })
         .collect();
     path.rsplit("::").next().unwrap_or_default().to_owned()
@@ -351,6 +357,7 @@ mod tests {
     #[test]
     fn a_case_name_drops_the_path_and_generics() {
         check!(case_name(&passes::<Ctx>) == "passes");
+        check!(case_name(&passes::<fn() -> u8>) == "passes");
         check!(case_name(&fails_a_check) == "fails_a_check");
     }
 
