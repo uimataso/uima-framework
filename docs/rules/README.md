@@ -75,7 +75,3 @@ written out; one rule says to run the tool.
 | ID         | Retired | Why, or what replaced it |
 | ---------- | ------- | ------------------------ |
 | (none yet) |         |                          |
-
-## Resources
-
-General background reading for these rules is in [References](../references.md#rust).

@@ -15,19 +15,22 @@ the crate's rustdoc says how.
   doesn't verify as an access token.
 - [RFC 7515][rfc7515], JSON Web Signature. Section 4.1.9 is why `application/at+jwt` counts as
   `at+jwt`.
-- [RFC 9700][rfc9700], OAuth 2.0 security best current practice. A refresh token rotates on each
-  refresh, and a spent one traded again revokes its whole sign-in, as section 4.14 asks.
-- [RFC 7009][rfc7009], token revocation. Revoking a token the service doesn't know succeeds, as
-  section 2.2 asks, so a client can retry signing out.
-- [NIST SP 800-63B][nist-800-63b], passwords. `PasswordHasher` normalizes a password to NFKC, as
-  revision 3 asked; revision 4, linked here, asks for NFC.
-- [OWASP Password Storage Cheat Sheet][owasp-password]. `PasswordHasher::new` uses its first
-  Argon2id parameters.
+- [RFC 9700][rfc9700], OAuth 2.0 security best current practice. As section 4.14.2 recommends, a
+  refresh token rotates on each refresh, a spent one traded again past a short grace revokes its
+  whole sign-in, and a sign-in expires once it goes too long without a refresh.
+- [RFC 7009][rfc7009], token revocation. `RefreshTokenIssuer::revoke` gives `None`, not an error,
+  for a token it doesn't know, so a sign-out endpoint can answer success for it, as section 2.2
+  asks.
+- [NIST SP 800-63B][nist-800-63b], passwords. `PasswordHasher` normalizes a password to NFKC, one of
+  the two forms revision 3 allowed; revision 4, linked here, asks for NFC.
+- [OWASP Password Storage Cheat Sheet][owasp-password]. `PasswordHasher::new` uses its Argon2id
+  option of 19 MiB of memory, 2 passes and 1 lane.
 
 ## HTTP API
 
-- [RFC 7396][rfc7396], JSON Merge Patch. A PATCH request leaves out a field to keep it, gives it to
-  set it, and gives `null` to remove it, with `Patch` and `PatchOption` in `uima-http-api`.
+- [RFC 7396][rfc7396], JSON Merge Patch. `Patch` and `PatchOption` in `uima-http-api` read a PATCH
+  body's field as it does, a field left out keeping its value and a `null` removing a
+  `PatchOption`'s; a `Patch` refuses `null`, since its field always has a value.
 
 ## Rust
 
