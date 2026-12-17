@@ -70,8 +70,6 @@ A client implements only the ports for its system's own concepts, such as `Trans
 - **Why**:
   - A client stays usable for any purpose, and a port gets a new implementation without the client
     changing.
-  - The other way round is already checked: a port knows no client, as U-FW-ROLE keeps an inside
-    crate from depending on one.
 - **How to check**: manual.
   - Review: look for a port implemented in a client crate.
 

@@ -4,7 +4,7 @@ How code is written in uima-framework and every service built on it, and what ea
 around its code.
 
 How strictly a rule holds depends on its level; see [Rules](#rules). A rule not yet written in that
-format counts as should.
+format counts as should, except prose that says its design is still settling, which isn't a rule.
 
 - [Cargo](cargo.md): features and `Cargo.toml`.
 - [Conventions](conventions.md): how code is organized and written.
@@ -47,7 +47,8 @@ A rule's own text, such as its bad example or the characters its check looks for
 purpose, so it never counts as a violation.
 
 A rule is for a choice that comes up again and has settled. A design still settling is described in
-prose, which isn't a rule, not even a should one, so nothing holds it in place until it settles.
+prose that says so, which isn't a rule, not even a should one, so nothing holds it in place until it
+settles.
 
 The rule's wording matches its level. A must rule says "always" or "never", or states the rule
 plainly; a should rule says "prefer" or "by default"; a consider rule says "consider".
