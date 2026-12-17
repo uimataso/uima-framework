@@ -88,6 +88,8 @@ let
           pname = "${name}-doc";
           cargoCheckExtraArgs = "--workspace --all-features";
           doCheck = false;
+          # cargo doc reads only what the check builds.
+          cargoBuildCommand = "true";
         }
       );
 

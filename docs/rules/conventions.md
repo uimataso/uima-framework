@@ -154,8 +154,9 @@ A point in time is a `jiff::Timestamp` and a length of time is a `std::time::Dur
 - **How to check**: partly automated.
   - Lint: clippy's `disallowed-types` in `clippy.toml` rejects `SystemTime`, `SignedDuration` and
     `Span`.
-  - Review: look for another time crate, an integer that holds a time, or a `Span` or
-    `SignedDuration` the code never names, such as from `5.seconds()` or `duration_until`.
+  - Review: look for another time crate, an integer that holds a time, a `Span` or `SignedDuration`
+    the code never names, such as from `5.seconds()` or `duration_until`, or a `SystemTime` the code
+    never names, such as from `Metadata::modified()` or `UNIX_EPOCH`.
 - **Exceptions**:
   - An integer where a time enters or leaves, such as a database column or a JSON field, or the
     argument of a test helper, such as `advance(5)` or `set(-3600)`.

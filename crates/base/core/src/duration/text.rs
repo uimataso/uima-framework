@@ -19,7 +19,7 @@ use jiff::{SignedDuration, Span, SpanRelativeTo, SpanRound, Unit};
 /// ```
 #[expect(
     clippy::disallowed_types,
-    reason = "U-TIME-TYPES: jiff parses the text only into its own Span"
+    reason = "U-TIME-TYPES: jiff parses days and weeks only into its own Span"
 )]
 pub fn parse_duration(s: &str) -> Result<Duration, InvalidDuration> {
     let s = s.trim();
@@ -88,7 +88,7 @@ impl fmt::Display for DisplayDuration {
 /// `duration` in units up to days, or `None` when jiff can't hold it.
 #[expect(
     clippy::disallowed_types,
-    reason = "U-TIME-TYPES: jiff formats a length only from its own Span"
+    reason = "U-TIME-TYPES: jiff writes units up to days only from its own Span"
 )]
 fn in_days(duration: Duration) -> Option<Span> {
     let span = Span::try_from(SignedDuration::try_from(duration).ok()?).ok()?;

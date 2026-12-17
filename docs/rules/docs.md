@@ -239,8 +239,9 @@ but not the item being documented.
   - rustdoc warns when an intra-doc link doesn't resolve, so a renamed item shows up in `cargo doc`.
 - **How to check**: partly automated.
   - CI: the `doc` flake check runs `cargo doc` with rustdoc's warnings as errors, so it fails on an
-    intra-doc link that doesn't resolve.
-  - Review: look for an item named in backticks without a link.
+    intra-doc link that doesn't resolve in a public item's doc, or a binary's.
+  - Review: look for an item named in backticks without a link, or a link in a private item's or a
+    test's doc, which `cargo doc` doesn't build.
 - **Example**:
 
   ```rust
