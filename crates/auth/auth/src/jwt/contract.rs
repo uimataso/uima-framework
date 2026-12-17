@@ -34,10 +34,11 @@ async fn a_signed_token_verifies_with_its_claims<C: HasAccessTokenKey>(
     ctx: &C,
 ) -> anyhow::Result<()> {
     let key = ctx.access_token_key();
-    let issued = key.sign("user-7", &member(), now())?;
+    // Kept as given, spaces and all.
+    let issued = key.sign(" user 7 ", &member(), now())?;
 
     let claims = key.verify::<Access>(issued.token.expose(), now())?;
-    check!(claims.subject == "user-7");
+    check!(claims.subject == " user 7 ");
     check!(claims.payload == member());
     check!(claims.expires_at == issued.expires_at);
     check!(claims.issued_at < claims.expires_at);
@@ -93,6 +94,9 @@ async fn a_lapsed_token_verifies_within_its_grace<C: HasAccessTokenKey>(
     }
     let error = key.verify_lapsed::<Access>(token, expires_at + MONTH, MONTH);
     check!(let Err(VerifyError::Expired) = error);
+    // A grace is not rounded to whole seconds.
+    let within = key.verify_lapsed::<Access>(token, expires_at + MONTH, MONTH + MICRO);
+    check!(within.is_ok());
     // No grace is `verify`.
     let error = key.verify_lapsed::<Access>(token, expires_at, Duration::ZERO);
     check!(let Err(VerifyError::Expired) = error);
