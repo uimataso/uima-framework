@@ -186,7 +186,7 @@ driver, OpenAPI or containers, and depends only on other light crates.
   - Review: look for a heavy dependency in a common wiring crate, and for one reaching a light crate
     through another crate, such as a helper like `uima-migrations-lock`.
 
-## Tables
+## Database tables
 
 A crate that keeps tables in Postgres takes a `Schema` from the app when it builds its store, and
 the app runs its migrator there with `Postgres::migrate_in`. In SQLite, which has no schemas, the
