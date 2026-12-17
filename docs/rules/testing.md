@@ -28,9 +28,9 @@ grows:
 - A key or credential in `testdata/` is named `test-only-*`, so it reads as one no service trusts.
 
 Assertions use `uima_testing::check!` and `uima_testing::assert!`, never `std::assert*!`, for their
-output. A pattern match is `assert!(let Ok(user) = result)`.
-Group related cases into one test function named for the behavior instead of one function per
-case, e.g. `new_rejects_invalid_input` checking several inputs in a row.
+output. A pattern match is `assert!(let Ok(user) = result)`. Group related cases into one test
+function named for the behavior instead of one function per case, e.g. `new_rejects_invalid_input`
+checking several inputs in a row.
 
 ## Test harness
 
@@ -49,13 +49,13 @@ async fn saves_and_finds_a_user() {
 }
 ```
 
-- Name it `Test<Service>` for one external service (`TestPostgres`, `TestS3`) and `Test<Role>` for
-  a composed one (`TestServices`, `TestApp`), never `<Service>TestContext` or `<Service>Container`.
+- Name it `Test<Service>` for one external service (`TestPostgres`, `TestS3`) and `Test<Role>` for a
+  composed one (`TestServices`, `TestApp`), never `<Service>TestContext` or `<Service>Container`.
 - `start()` starts a service that runs for the rest of the test, and panics on failure. Call it at
   the top of the test function and share it between that function's cases. A harness with nothing
-  running, e.g. one over fakes or in-memory implementations, uses `new()` instead. Either takes
-  what most tests need as arguments, e.g. `start(&migrator)`, and a variant for a rarer setup
-  named `<verb>_with_<what>()`, e.g. `start_with_empty()`.
+  running, e.g. one over fakes or in-memory implementations, uses `new()` instead. Either takes what
+  most tests need as arguments, e.g. `start(&migrator)`, and a variant for a rarer setup named
+  `<verb>_with_<what>()`, e.g. `start_with_empty()`.
 - `isolated()`, when cases need their own resource, returns one, e.g. a client on a new database,
   and panics on failure like `start()`. If it clears a shared resource instead of creating a new
   one, say so in its doc, since the cases using it must then run one after another.
@@ -95,10 +95,10 @@ async fn contract() {
 ```
 
 - Adapters, fakes included, call `run_all`. Add every new case to `run_all` so every adapter runs
-  it. Cases are private, so one left out fails the lint as dead code; one the crate's own tests
-  call directly is `pub(crate)`.
-- Cases take `ctx: &C` with `Has<Port>` bounds, so adding a port to one case changes only that
-  case. A port without `#[has_port]` has no `Has<Port>`, so its cases take the port directly.
-- Cases that only some adapters support, e.g. ones needing real concurrency or foreign keys, go in
-  a submodule named for that capability (`contract::concurrency`, `contract::foreign_keys`) with its
+  it. Cases are private, so one left out fails the lint as dead code; one the crate's own tests call
+  directly is `pub(crate)`.
+- Cases take `ctx: &C` with `Has<Port>` bounds, so adding a port to one case changes only that case.
+  A port without `#[has_port]` has no `Has<Port>`, so its cases take the port directly.
+- Cases that only some adapters support, e.g. ones needing real concurrency or foreign keys, go in a
+  submodule named for that capability (`contract::concurrency`, `contract::foreign_keys`) with its
   own `run_all`. An adapter calls the `run_all` of each capability it has.

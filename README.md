@@ -1,7 +1,7 @@
 # uima-framework
 
-The common base for my services: shared crates, one set of rules, and the nix and CI setup they
-all build with.
+The common base for my services: shared crates, one set of rules, and the nix and CI setup they all
+build with.
 
 - Rules for code and project setup: [docs/rules/](docs/rules/README.md)
 - Architecture of the crates: [docs/architecture.md](docs/architecture.md)

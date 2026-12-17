@@ -13,7 +13,10 @@
   programs.prettier = {
     enable = true;
     includes = [ "*.md" ];
-    settings.proseWrap = "preserve";
+    settings = {
+      proseWrap = "always";
+      printWidth = 100;
+    };
   };
 
   # Reflows the Markdown of doc comments to 80 columns after the `///` and its indent, as rustfmt

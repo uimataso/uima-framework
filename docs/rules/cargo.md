@@ -2,8 +2,8 @@
 
 ## Features
 
-Prefer a separate crate to a feature for an optional part. More features mean more combinations
-that the LSP and the test run each see only one of.
+Prefer a separate crate to a feature for an optional part. More features mean more combinations that
+the LSP and the test run each see only one of.
 
 `testing` exposes what other crates need to test against this one, such as test harnesses
 (`Test<Service>`) and port contracts (`pub mod contract`). See [Testing](testing.md).
@@ -44,9 +44,9 @@ workspace = true
 
 - The root `[workspace.dependencies]` follows the same idea, wider, with local crates first, then
   workspace dependencies split into a few blocks, with test- and dev-only dependencies last.
-- A dependency must go in `[workspace.dependencies]` when crates need the same version of it:
-  its types cross a crate boundary (`tokio`, `serde`, `axum`, `tower`), or it holds
-  global state (`tracing`).
-- Any other dependency can go either way. A workspace dependency keeps the version in one place,
-  but a major version bump then has to happen in every crate at once; a crate-local one lets each
-  crate bump on its own.
+- A dependency must go in `[workspace.dependencies]` when crates need the same version of it: its
+  types cross a crate boundary (`tokio`, `serde`, `axum`, `tower`), or it holds global state
+  (`tracing`).
+- Any other dependency can go either way. A workspace dependency keeps the version in one place, but
+  a major version bump then has to happen in every crate at once; a crate-local one lets each crate
+  bump on its own.
