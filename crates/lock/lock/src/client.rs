@@ -24,6 +24,12 @@ pub trait Lock: Send + Sync {
     /// [`LockDriver`] has stopped or been dropped. One that fails once the store gave
     /// the lock waits for the store to let it go, for `ttl` at most. One that fails or
     /// is cancelled may leave the key held, with no guard, until `ttl` ends.
+    ///
+    /// # Panics
+    ///
+    /// When the store's provider panics minting the lease's token, as the Postgres and
+    /// SQLite ones do when the OS can't give random bytes or the system clock is before
+    /// 1970.
     fn try_lock(&self, key: &LockKey, ttl: Ttl)
     -> impl Future<Output = PortResult<TryLock>> + Send;
 }

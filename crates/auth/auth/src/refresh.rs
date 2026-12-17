@@ -119,8 +119,8 @@ pub trait RefreshTokenIssuer: Send + Sync {
     ///
     /// # Panics
     ///
-    /// When `now` is so near the end of time that the sign-in's expiry is past it, or
-    /// when the OS can't give random bytes.
+    /// When `now` is so near the end of time that the sign-in's expiry is past it, when
+    /// the OS can't give random bytes, or when the system clock is before 1970.
     fn issue<T: Display + FromStr + Sync>(
         &self,
         subject: &T,
