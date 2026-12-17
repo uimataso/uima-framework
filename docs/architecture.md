@@ -35,8 +35,7 @@ database or a network service.
 - **Level**: must.
 - **Why**:
   - A crate's role tells a reader what it can know of without reading its dependencies.
-  - Business code that uses an inside crate builds and tests without an outside system, and a port's
-    implementation can be swapped.
+  - Business code that uses an inside crate builds and tests without an outside system.
 - **How to check**: partly automated.
   - CI: the `test-crate-roles` flake check fails on a crate without a role, depending on one its
     role doesn't allow, or, when inside, depending on an outside technology it lists, such as
@@ -65,13 +64,14 @@ depends on exactly one client and runs the contract as U-CONTRACT-RUN-ALL in
 ### U-FW-CLIENT-PORTS: A client implements only its own system's ports
 
 A client implements only the ports for its system's own concepts, such as `Transaction` in
-`uima-core` for a database transaction. Every other port's implementation is an impl crate. A port
-knows no client already, as U-FW-ROLE keeps an inside crate from depending on one.
+`uima-core` for a database transaction. Every other port's implementation is an impl crate.
 
 - **Level**: must.
 - **Why**:
   - A client stays usable for any purpose, and a port gets a new implementation without the client
     changing.
+  - The other way round is already checked: a port knows no client, as U-FW-ROLE keeps an inside
+    crate from depending on one.
 - **How to check**: manual.
   - Review: look for a port implemented in a client crate.
 
@@ -117,9 +117,9 @@ group's name.
 U-FW-CRATE-NAME picks from these patterns for a package name after `uima-`, in order:
 
 - **A client: `client-<system>-<library>`**, in `client/`, as `client-postgres-sqlx`.
-- **An impl: `<port>-<client>`**, in the port's group with its directory named for the client, as
-  `job-postgres-sqlx`. An impl works with only one client, so a second client for the same system
-  gets impl crates of its own.
+- **An impl: `<port>-<client's directory>`**, in the port's group with its directory named for the
+  client, as `job-postgres-sqlx`. An impl works with only one client, so a second client for the
+  same system gets impl crates of its own.
 - **Narrower use of another crate: `<base>-<what>`**, appended to the full name of the base.
   `http-axum-api` is the JSON API layer of `http-axum`.
 - **A purpose built on another group's crate: `<purpose>-<that crate's directory>`**, in the
@@ -163,10 +163,10 @@ depends on directly.
 
 ## Light and heavy crates
 
-### U-FW-LIGHT: Crates stay light unless their purpose is heavy
+### U-FW-LIGHT: A crate is light unless its purpose is heavy
 
-Inside crates are light, and so is a wiring crate whose purpose isn't a database, OpenAPI or
-containers. A light crate pulls in none of them, and depends only on other light crates.
+A crate is heavy when its purpose is a database, OpenAPI or containers, and light otherwise. A light
+crate pulls in none of them, and depends only on other light crates.
 
 - **Level**: must.
 - **Why**:
@@ -175,8 +175,8 @@ containers. A light crate pulls in none of them, and depends only on other light
 - **How to check**: partly automated.
   - CI: `test-crate-roles` fails on an inside crate depending on `sqlx`, `utoipa` or
     `testcontainers` directly.
-  - Review: look for a heavy dependency in a light wiring crate, and for one reaching a light crate
-    through another crate, such as a helper like `uima-migrations-lock`.
+  - Review: look for a heavy dependency in a light crate of another role, and for one reaching a
+    light crate through another crate, such as `uima-migrations-lock`, a heavy helper.
 
 ## Database tables
 

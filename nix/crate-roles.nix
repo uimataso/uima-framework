@@ -38,6 +38,13 @@ let
     "utoipa"
   ];
 
+  # Outside technologies that also make a crate heavy, as U-FW-LIGHT says.
+  heavy = [
+    "sqlx"
+    "testcontainers"
+    "utoipa"
+  ];
+
   # A crate's role, or null when it names none there is.
   roleOf =
     crate:
@@ -81,7 +88,10 @@ let
       )
       ++ lib.optionals (role == "inside") (
         map (
-          dep: "U-FW-ROLE, U-FW-LIGHT: ${name}: inside must not depend on ${dep}, an outside technology"
+          dep:
+          "${
+            if lib.elem dep heavy then "U-FW-ROLE, U-FW-LIGHT" else "U-FW-ROLE"
+          }: ${name}: inside must not depend on ${dep}, an outside technology"
         ) (lib.intersectLists outside deps)
       )
       ++ lib.optional (
