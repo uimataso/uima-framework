@@ -132,14 +132,18 @@ impl<E: Debug> CaseOutcome for Result<(), E> {
 }
 
 /// The case function's name without its module path or generics, such as
-/// `starts_empty`, or `a closure`.
+/// `starts_empty`, `a closure` or `a function pointer`.
 fn case_name<F>(_: &F) -> String {
     let name = std::any::type_name::<F>();
     if name.contains("{{closure}}") {
         return "a closure".to_owned();
     }
+    if name.starts_with("fn(") || name.starts_with("for<") {
+        return "a function pointer".to_owned();
+    }
     // Drop every `<...>`, as in `passes<Ctx>` or `<Postgres as Suite>::reads_one`.
-    // The `>` of an arrow, as in `passes<fn() -> u8>`, closes no bracket.
+    // The `>` of an arrow, as in `passes<fn() -> u8>`, closes no bracket. Saturate
+    // anyway, so a `>` in a char const generic can't panic before the case runs.
     let mut depth = 0_usize;
     let mut previous = None;
     let path: String = name
@@ -151,7 +155,7 @@ fn case_name<F>(_: &F) -> String {
                     false
                 }
                 '>' if previous != Some('-') => {
-                    depth -= 1;
+                    depth = depth.saturating_sub(1);
                     false
                 }
                 _ => depth == 0,
@@ -175,6 +179,7 @@ fn panic_message(payload: &(dyn Any + Send)) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use std::pin::Pin;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::*;
@@ -198,6 +203,8 @@ mod tests {
     }
 
     async fn passes<C>(_: &C) {}
+
+    async fn passes_with_char<const C: char>(_: &Ctx) {}
 
     async fn passes_with_ok<C>(_: &C) -> Result<(), String> {
         Ok(())
@@ -358,6 +365,10 @@ mod tests {
     fn a_case_name_drops_the_path_and_generics() {
         check!(case_name(&passes::<Ctx>) == "passes");
         check!(case_name(&passes::<fn() -> u8>) == "passes");
+        // A `>` in a char const generic must not panic, whatever the name.
+        check!(case_name(&passes_with_char::<'>'>).starts_with("passes_with_char"));
+        let pointer: fn(&Ctx) -> Pin<Box<dyn Future<Output = ()>>> = |_| Box::pin(async {});
+        check!(case_name(&pointer) == "a function pointer");
         check!(case_name(&fails_a_check) == "fails_a_check");
     }
 
