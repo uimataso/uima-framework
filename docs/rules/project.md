@@ -132,15 +132,15 @@ The build sets `BUILD_SHA` to the commit's first 12 hex digits, with `-dirty` ad
 changes. The image tag uses the same 12 digits. An app reads it with `option_env!("BUILD_SHA")`,
 falling back to `"unknown"` for a build outside nix.
 
-### U-BUILD-SHA: A framework crate never reads `BUILD_SHA`
+### U-BUILD-SHA: A library never reads `BUILD_SHA`
 
-A framework crate never reads `BUILD_SHA`, but takes the sha as a value from the app.
+A library never reads `BUILD_SHA`, but takes the sha as a value from the app.
 
 - **Level**: must.
 - **Why**:
-  - A framework crate is built with the dependencies, so its value would be fixed then.
+  - A library is built with the app's dependencies, so its value would be fixed then.
 - **How to check**: manual.
-  - Review: look for `BUILD_SHA` in a framework crate.
+  - Review: look for `BUILD_SHA` in a library crate.
 
 ### U-RUSTLS: TLS is rustls
 
@@ -185,7 +185,8 @@ Each project's workflow runs on its own CI host, in three stages:
 
 Publishing goes through the flake's apps, so CI and a local run push the same way. Each app does one
 operation, and which branch publishes and which tags move is the workflow's to decide. They are
-defined in [`nix/lib.nix`](../../nix/lib.nix).
+wired up in [`nix/lib.nix`](../../nix/lib.nix), and each is defined and described in its own
+`nix/<app>.nix`.
 
 ### U-ACTIONS-PIN: Pin every action
 
