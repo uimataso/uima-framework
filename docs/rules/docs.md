@@ -26,6 +26,18 @@ nothing more.
     it has to stand alone.
 - **How to check**: manual.
   - Review: look for a doc whose first sentence doesn't say what the item is or does.
+- **Example**:
+
+  ```rust
+  // Bad
+  /// This function is used when a user wants to redeem an invitation, and it checks
+  /// whether the invitation is still valid before it does.
+  pub fn redeem(&mut self, now: Timestamp) -> Result<(), RedeemError> { ... }
+
+  // Good
+  /// Uses up one redemption of the invitation.
+  pub fn redeem(&mut self, now: Timestamp) -> Result<(), RedeemError> { ... }
+  ```
 
 ### U-DOC-CONTRACT: Add only what the signature can't show
 
@@ -40,6 +52,21 @@ code.
 - **How to check**: manual.
   - Review: look for a doc that repeats the signature, or names a private item or how the code works
     inside.
+- **Example**:
+
+  ```rust
+  // Bad
+  /// Uses up one redemption of the invitation.
+  ///
+  /// Takes `now` and returns a `Result`. Calls `check_not_expired`, then decrements
+  /// `uses_left` with `take_one_use`.
+
+  // Good
+  /// Uses up one redemption of the invitation.
+  ///
+  /// Fails with `RedeemError::Expired` once the invitation has expired, and with
+  /// `RedeemError::UsedUp` after `MAX_USES` redemptions.
+  ```
 
 ### U-DOC-PLACE: Put a rule on the item it governs
 
@@ -51,6 +78,22 @@ siblings once on their parent.
   - A reader finds a rule where they look it up, and finds it once.
 - **How to check**: manual.
   - Review: look for a field's rule on its struct, or a rule repeated on each sibling.
+- **Example**:
+
+  ```rust
+  // Bad
+  /// A page of results. `limit` is at most 100.
+  pub struct PageRequest {
+      pub limit: u32,
+  }
+
+  // Good
+  /// A page of results.
+  pub struct PageRequest {
+      /// At most 100.
+      pub limit: u32,
+  }
+  ```
 
 ### U-DOC-TERMS: Use precise terms and backticks
 
@@ -64,6 +107,15 @@ values.
 - **How to check**: manual.
   - Review: look for a vague word where a precise one exists, and for an identifier or value without
     backticks.
+- **Example**:
+
+  ```rust
+  // Bad
+  /// Returns an error if the time is off.
+
+  // Good
+  /// Fails with `ScheduleError::Drift` when the run starts more than `max_drift` late.
+  ```
 
 ### U-DOC-LINKS: Name and link only what the reader needs
 
@@ -75,6 +127,17 @@ only when the reader would be lost without it.
   - Every name and link is one more thing to read, and the signature already shows the parameters.
 - **How to check**: manual.
   - Review: suggest cutting a parameter's name or a link the reader doesn't need.
+- **Example**:
+
+  ```rust
+  // Bad
+  /// Hashes the `password` with the [`PasswordHasher`]'s settings, see [`Argon2`].
+  pub async fn hash(&self, password: &Password) -> HashedPassword { ... }
+
+  // Good
+  /// Hashes the password.
+  pub async fn hash(&self, password: &Password) -> HashedPassword { ... }
+  ```
 
 ### U-DOC-EXAMPLE: Add an example when it shows the use faster
 
@@ -86,6 +149,17 @@ or how types fit together.
   - Examples run as doctests, so they stay correct.
 - **How to check**: manual.
   - Review: suggest one where the prose explains how to call something.
+- **Example**:
+
+  ````rust
+  /// Defines a newtype over a string with a length limit.
+  ///
+  /// ```
+  /// uima_core::text!(pub DisplayName, len = 1..=32);
+  ///
+  /// assert!(DisplayName::new("uima").is_ok());
+  /// ```
+  ````
 
 ### U-CRATE-DOC: A crate's doc has a sentence, examples and features
 
@@ -101,6 +175,21 @@ A public module's doc has the same shape, without `# Features`.
   - Review: look at a new crate's `lib.rs` doc, and at a new feature's line in `# Features`.
 - **Exceptions**: a crate an app doesn't use directly, such as a proc macro crate whose macros
   another crate re-exports, keeps to its sentence, which says where to use it from.
+- **Example**:
+
+  ````rust
+  //! Signed access tokens and rotating refresh tokens.
+  //!
+  //! # Examples
+  //!
+  //! ```
+  //! // the common use: issue a token, then verify it
+  //! ```
+  //!
+  //! # Features
+  //!
+  //! - `testing`: `TestAccessTokenKey` and the refresh store's `contract`.
+  ````
 
 ## Markdown
 
@@ -115,6 +204,18 @@ holds, and links the `justfile`, `Cargo.toml` or config instead of copying it.
   - A copy goes stale the first time the file changes, and the doc then disagrees with the code.
 - **How to check**: manual.
   - Review: look for a copied recipe, dependency list or config block.
+- **Example**:
+
+  ```markdown
+  <!-- Bad -->
+
+  `just ci` runs `nix flake check`, then `cargo nextest run --profile ci --all-features`, then
+  `cargo test --doc --all-features`.
+
+  <!-- Good -->
+
+  CI runs `just ci`; see the [`justfile`](../../justfile) for what it runs.
+  ```
 
 ### U-MD-ONCE: Say each thing once
 
@@ -125,6 +226,25 @@ By default, say each thing once, in the section it belongs to, and link it from 
   - A change is made in one place, so two sections can't disagree.
 - **How to check**: manual.
   - Review: look for a sentence that restates another section's.
+- **Example**:
+
+  ```markdown
+  <!-- Bad: Toolchain repeats Lints' reason -->
+
+  ## Toolchain
+
+  Pin an exact release, so a new release's lints can't break a build that passed.
+
+  ## Lints
+
+  Keep the lints at `warn`, and pin an exact release, so new lints can't break a build.
+
+  <!-- Good -->
+
+  ## Lints
+
+  Keep the lints at `warn`; the toolchain is pinned, as [Toolchain](#toolchain) says.
+  ```
 
 ### U-MD-NO-LISTS: Don't list what a rule applies to
 
@@ -135,6 +255,17 @@ By default, a rule doesn't list the things it applies to, such as which services
   - The list goes stale as things are added, and the rule holds without it.
 - **How to check**: manual.
   - Review: look for a list of services, crates or files a rule applies to.
+- **Example**:
+
+  ```markdown
+  <!-- Bad -->
+
+  sowah, nova-el and techo run their tests with nextest.
+
+  <!-- Good -->
+
+  A project runs its tests with nextest.
+  ```
 
 ### U-MD-REASON: Give the reason, not the history
 
@@ -146,12 +277,23 @@ leaves how the decision was reached to the commit message.
   - The reason helps a reader apply the rule to a case it doesn't name; the history doesn't.
 - **How to check**: manual.
   - Review: look for a paragraph on what was tried or considered.
+- **Example**:
+
+  ```markdown
+  <!-- Bad -->
+
+  We first tried `deny`, but it broke code in progress, so after some discussion we moved to `warn`.
+
+  <!-- Good -->
+
+  Keep the lints at `warn`, not `deny`, so code in progress still builds.
+  ```
 
 ## Text
 
 These rules cover comments, docs, commit messages and PR descriptions. Unicode is fine where it
-means something, such as a name, a math symbol, a diagram, or a value the code handles, but not as
-decoration.
+means something, such as a name, a math symbol, a diagram, a value the code handles, or a rule's bad
+example, but not as decoration.
 
 ### U-NO-EMOJI: No emoji
 
@@ -163,6 +305,12 @@ Never use emoji in text.
 - **How to check**: manual.
   - Review: look for emoji in a change's comments, docs, commit message and PR description.
 - **Exceptions**: a value the code handles, such as test data.
+- **Example**:
+
+  ```text
+  Bad:  ✅ Tests pass 🎉
+  Good: Tests pass.
+  ```
 
 ### U-NO-DASH: No em or en dashes
 
@@ -173,6 +321,12 @@ Never use em or en dashes, or `--`, in a sentence.
   - A comma, semicolon or parentheses reads better.
 - **How to check**: manual.
   - Review: look for `—`, `–` or `--` in a change's text.
+- **Example**:
+
+  ```text
+  Bad:  The cache is cleared on deploy — not on restart.
+  Good: The cache is cleared on deploy, not on restart.
+  ```
 
 ### U-NO-COLON-JOIN: Join a sentence's parts without a colon
 
@@ -184,6 +338,12 @@ By default, join a sentence's parts with a comma or start a new sentence, rather
 - **How to check**: manual.
   - Review: look for a colon inside a sentence.
 - **Exceptions**: a colon after a label, or at the end of a line with a list below.
+- **Example**:
+
+  ```text
+  Bad:  Tools come from the flake: run them with `nix develop -c`.
+  Good: Tools come from the flake. Run them with `nix develop -c`.
+  ```
 
 ### U-ASCII-PUNCT: Straight quotes and three dots
 
@@ -195,3 +355,9 @@ Always use straight quotes and `...`, never curly quotes or the ellipsis charact
 - **How to check**: manual.
   - Review: look for `‘`, `’`, `“`, `”` or `…` in a change's text.
 - **Exceptions**: a value the code handles, such as the `…` a truncated text ends with.
+- **Example**:
+
+  ```text
+  Bad:  The “default” filter applies…
+  Good: The "default" filter applies...
+  ```
