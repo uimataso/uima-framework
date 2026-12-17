@@ -99,10 +99,10 @@ A key or credential in `testdata/` is named `test-only-*`.
 - **Why**:
   - It reads as one no service trusts.
 - **How to check**: partly automated.
-  - CI (this repo only): the `test-test-files` flake check fails on a file in `testdata/` holding a
-    PEM private key whose name doesn't start with `test-only-`.
+  - CI (this repo only): the `test-test-files` flake check fails on a file in a crate's `testdata/`
+    holding a PEM private key whose name doesn't start with `test-only-`.
   - Review: look at the name of a new key or credential file in `testdata/` in another format, such
-    as a JWK or a token.
+    as a JWK or a token, and of a new key in a `testdata/` elsewhere.
 
 ## Assertions
 

@@ -887,14 +887,19 @@ in
     put docs/nested.md '```\n```rust\n\xe2\x80\x9c\n```\n'
   '' "";
   # Each is found on its own line, in Markdown, in Markdown after a code
-  # block, also one whose fence ends in CRLF, and in a comment line of each
-  # kind of file read.
+  # block, also one whose fence ends in CRLF, is indented in a list item or
+  # holds a fence of the other character, in a file after one that ends in an
+  # open block, and in a comment line of each kind of file read.
   test-rule-text-fails =
     ruleCheckPrints "test-rule-text-fails" "text"
       ''
-        put docs/a.md 'a \xe2\x80\x94 b\n```\nx\n```\n\xe2\x80\x9cquoted\xe2\x80\x9d `\xe2\x80\x94`\n\xe2\x9c\x85 done \xf0\x9f\x8e\x89\n\xe2\x80\x98\n\xe2\x80\x9c\n'
+        put docs/a.md 'a \xe2\x80\x94 b\n```\nx\n```\n\xe2\x80\x9cquoted\xe2\x80\x9d `\xe2\x80\x94`\n\xe2\x9c\x85 done\n\xe2\x80\x98\n\xe2\x80\x9c\n'
         put docs/b.zh-TW.md '\xf0\x9f\x8e\x89 \xe2\x80\x94\n'
         put docs/crlf.md '```\r\nx\r\n```\r\n\xe2\x80\x94\r\n'
+        put docs/list.md '- x\n\n  ```text\n  a \xe2\x80\x94 b\n  ```\n\xe2\x80\x94\n'
+        put docs/tilde.md '```\n~~~\n\xe2\x80\x94\n```\n\xe2\x80\x94\n'
+        put docs/a0.md '```\nx\n'
+        put docs/a1.md '\xe2\x80\x94\n'
         put src/a.rs '// a \xe2\x80\x93 b\n    /// it\xe2\x80\x99s\n//! wait\xe2\x80\xa6\n'
         put a.nix '  # a \xe2\x80\x94 b\n'
         put a.toml '# a \xe2\x80\x94 b\n# \xe2\x9d\xa4\xef\xb8\x8f\n'
@@ -920,8 +925,11 @@ in
         U-NO-EMOJI: docs/a.md:6: an emoji
         U-ASCII-PUNCT: docs/a.md:7: a curly quote or the ellipsis character
         U-ASCII-PUNCT: docs/a.md:8: a curly quote or the ellipsis character
+        U-NO-DASH: docs/a1.md:1: an em or en dash
         U-NO-EMOJI: docs/b.zh-TW.md:1: an emoji
         U-NO-DASH: docs/crlf.md:4: an em or en dash
+        U-NO-DASH: docs/list.md:6: an em or en dash
+        U-NO-DASH: docs/tilde.md:5: an em or en dash
         U-NO-DASH: justfile:1: an em or en dash
         U-NO-DASH: src/a.rs:1: an em or en dash
         U-ASCII-PUNCT: src/a.rs:2: a curly quote or the ellipsis character
@@ -929,10 +937,12 @@ in
       '';
 
   # Tests in the module's `tests`, and keys in testdata/ named `test-only-*`;
-  # a key outside testdata/, such as one in a doc, isn't one to rename.
+  # a key outside testdata/, such as one in a doc, isn't one to rename. An
+  # attribute named like `path` and `#[path]` outside Rust aren't found.
   test-rule-test-files-passes = ruleCheckPrints "test-rule-test-files-passes" "test-files" ''
     put crates/a/b/src/tests.rs '#[test]\nfn a() {}\n'
-    put crates/a/b/src/lib.rs '#[cfg(test)]\nmod tests;\n// `#[path]` is never used.\n#[cfg_attr(test, derive(Debug))]\nstruct A;\n'
+    put crates/a/b/src/lib.rs '#[cfg(test)]\nmod tests;\n// `#[path]` is never used.\n#[cfg_attr(test, derive(Debug))]\n#[pathological]\nstruct A;\n'
+    put crates/a/b/src/mod.txt '#[path = "x.rs"]\n'
     put crates/a/b/src/keys.rs 'const KEY: &str = "-----BEGIN EC PRIVATE KEY-----";\n'
     put crates/a/b/README.md 'A key starts with -----BEGIN PRIVATE KEY-----.\n'
     put crates/a/b/testdata/test-only-key.pem '-----BEGIN PRIVATE KEY-----\n'
@@ -944,20 +954,26 @@ in
       ''
         put crates/a/b/src/lib.rs '\n\n\n\n\n\n\n\n#[path = "x.rs"]\nmod a;\n#[path = "y.rs"]\nmod b;\n    #[path = "z.rs"]\nmod c;\n#[cfg_attr(test, path = "w.rs")]\nmod d;\n'
         put crates/a/b/src/parse_test.rs '\n'
+        put crates/a/b/src/z_test.rs '\n'
+        put crates/a/b/src/a_test.rs '\n'
         put crates/a/b/tests/store_tests.rs '\n'
         put nix/x_test.rs '\n'
         put crates/a/b/testdata/key.pem '-----BEGIN RSA PRIVATE KEY-----\n'
         put crates/a/b/testdata/key.asc '-----BEGIN PGP PRIVATE KEY BLOCK-----\n'
         put crates/a/b/testdata/only-test-key.pem '-----BEGIN PRIVATE KEY-----\n'
+        put crates/a/b/testdata/a-test-only-key.pem '-----BEGIN PRIVATE KEY-----\n'
       ''
       ''
         U-NO-TEST-PATH: crates/a/b/src/lib.rs:9: a #[path] attribute
         U-NO-TEST-PATH: crates/a/b/src/lib.rs:11: a #[path] attribute
         U-NO-TEST-PATH: crates/a/b/src/lib.rs:13: a #[path] attribute
         U-NO-TEST-PATH: crates/a/b/src/lib.rs:15: a #[path] attribute
+        U-NO-TEST-PATH: crates/a/b/src/a_test.rs: tests in a file named for a topic
         U-NO-TEST-PATH: crates/a/b/src/parse_test.rs: tests in a file named for a topic
+        U-NO-TEST-PATH: crates/a/b/src/z_test.rs: tests in a file named for a topic
         U-NO-TEST-PATH: crates/a/b/tests/store_tests.rs: tests in a file named for a topic
         U-NO-TEST-PATH: nix/x_test.rs: tests in a file named for a topic
+        U-TEST-ONLY-KEY: crates/a/b/testdata/a-test-only-key.pem: a private key not named test-only-*
         U-TEST-ONLY-KEY: crates/a/b/testdata/key.asc: a private key not named test-only-*
         U-TEST-ONLY-KEY: crates/a/b/testdata/key.pem: a private key not named test-only-*
         U-TEST-ONLY-KEY: crates/a/b/testdata/only-test-key.pem: a private key not named test-only-*
@@ -975,13 +991,29 @@ in
   test-rule-migrations-tables-fails =
     ruleCheckPrints "test-rule-migrations-tables-fails" "migrations-tables"
       ''
-        put crates/lock/postgres-sqlx/src/lib.rs '\nm.dangerous_set_table_name("_uima_locks_migrations");\n'
+        put crates/lock/postgres-sqlx/src/lib.rs '\nm.dangerous_set_table_name("_uima_locks_migrations");\n\n\n\n\n\n\n\nm.dangerous_set_table_name("_lock_migrations");\n'
         put crates/queue/queue/src/lib.rs 'm.dangerous_set_table_name("_sqlx_migrations");\n'
       ''
       ''
         U-FW-MIGRATIONS-TABLE: crates/lock/postgres-sqlx/src/lib.rs:2: _uima_locks_migrations, not _uima_lock_migrations
+        U-FW-MIGRATIONS-TABLE: crates/lock/postgres-sqlx/src/lib.rs:10: _lock_migrations, not _uima_lock_migrations
         U-FW-MIGRATIONS-TABLE: crates/queue/queue/src/lib.rs:1: _sqlx_migrations, not _uima_queue_migrations
       '';
+
+  # A check that reads crates/ fails, rather than finds nothing, when there
+  # is none to read.
+  test-rule-no-crates = pkgs.runCommand "test-rule-no-crates" { } ''
+    mkdir fixture
+    cd fixture
+    for check in test-files migrations-tables; do
+      status=0
+      ${lib.getExe (pkgs.callPackage ./rule-checks.nix { })} $check > ../out 2>&1 || status=$?
+      cat ../out
+      [[ $status != 0 ]]
+      grep -q crates ../out
+    done
+    touch $out
+  '';
 
   # An `images` key that isn't a binary fails the image build.
   test-missing-binary =

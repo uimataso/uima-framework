@@ -24,6 +24,10 @@ writeShellApplication {
   # and [A-Z] matches ASCII only.
   runtimeEnv.LC_ALL = "C";
   text = ''
+    # A command that fails in a check's `$(...)`, such as grep reading a
+    # missing crates/, fails the script rather than leaving its output short.
+    shopt -s inherit_errexit
+
     # grep, where finding nothing isn't a failure.
     matches() {
       grep "$@" || (($? == 1))
@@ -99,7 +103,7 @@ writeShellApplication {
     # in a `cfg_attr` on that line, and U-TEST-ONLY-KEY, for a private key in
     # a crate's testdata/.
     test_files() {
-      matches -rnE --include='*.rs' '^[[:space:]]*#\[(path|cfg_attr\(.*[(,][[:space:]]*path[[:space:]]*=)' crates | sort -t: -k1,1 -k2,2n |
+      matches -rnE --include='*.rs' '^[[:space:]]*#\[(path[[:space:]]*[]=]|cfg_attr\(.*[(,][[:space:]]*path[[:space:]]*=)' crates | sort -t: -k1,1 -k2,2n |
         sed -E 's/^([^:]*:[0-9]*):.*/U-NO-TEST-PATH: \1: a #[path] attribute/'
       find . -type f \( -name '*_test.rs' -o -name '*_tests.rs' \) -printf '%P\n' | sort |
         sed 's/.*/U-NO-TEST-PATH: &: tests in a file named for a topic/'
