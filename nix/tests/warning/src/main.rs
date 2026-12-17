@@ -1,3 +1,5 @@
+//! A doc whose link to [`Missing`] doesn't resolve, so the doc check must fail.
+
 fn main() {}
 
 #[cfg(test)]

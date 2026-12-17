@@ -165,6 +165,26 @@ let
               cargoClippyExtraArgs = "--workspace --all-targets --all-features -- -D warnings";
             }
           );
+
+          # rustdoc's warnings, such as an intra-doc link that doesn't
+          # resolve, are errors.
+          doc = craneLib.cargoDoc (
+            common
+            // {
+              inherit cargoArtifacts;
+              RUSTDOCFLAGS = "-D warnings";
+              # cargoDoc's own, with a failure that names the rule the check
+              # enforces.
+              buildPhase = ''
+                runHook preBuild
+                cargoWithProfile doc --locked --workspace --all-features --no-deps || {
+                  echo "U-DOC-LINKS: fix the rustdoc warnings above, such as a link that doesn't resolve" >&2
+                  exit 1
+                }
+                runHook postBuild
+              '';
+            }
+          );
         };
 
       devShell = pkgs.mkShell {
@@ -186,8 +206,8 @@ let
       };
     };
 
-  # The parts every Rust project has: the formatting and clippy checks, the
-  # formatter and the dev shell, all on the toolchain rust-toolchain.toml
+  # The parts every Rust project has: the formatting, clippy and doc checks,
+  # the formatter and the dev shell, all on the toolchain rust-toolchain.toml
   # names.
   #
   # `extraSrc` lists the files the build reads besides the Rust sources and

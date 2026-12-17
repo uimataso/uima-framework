@@ -237,7 +237,9 @@ but not the item being documented.
   - The reader can follow a mention to the item, and explore the crate from there without knowing
     its names.
   - rustdoc warns when an intra-doc link doesn't resolve, so a renamed item shows up in `cargo doc`.
-- **How to check**: manual.
+- **How to check**: partly automated.
+  - CI: the `doc` flake check runs `cargo doc` with rustdoc's warnings as errors, so it fails on an
+    intra-doc link that doesn't resolve.
   - Review: look for an item named in backticks without a link.
 - **Example**:
 

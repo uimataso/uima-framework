@@ -17,7 +17,8 @@ Every project's `justfile` has these recipes, and adds its own (such as `run`) b
 | `test`      | every test the project has, Rust or not                                                  |
 | `ci`        | the whole gate, `nix flake check` then `test` with the CI test profile; CI runs this one |
 
-`nix flake check` also builds a service.
+`nix flake check` also runs `cargo doc` with rustdoc's warnings as errors, in its `doc` check, and
+builds a service.
 
 ### U-RECIPES: A project has the shared recipes
 

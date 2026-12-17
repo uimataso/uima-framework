@@ -89,6 +89,7 @@ let
       expr = lib.attrNames service.checks;
       expected = [
         "clippy"
+        "doc"
         "fixture"
         "formatting"
       ];
@@ -849,6 +850,17 @@ in
         name = "warning";
         root = ./tests/warning;
       }).checks.clippy;
+
+  # rustdoc's warnings are errors, and the failure names the rule: a crate
+  # with a link that doesn't resolve fails the check.
+  test-doc =
+    failsWith "U-DOC-LINKS"
+      (uimaLib.mkRustProject {
+        self.outPath = ./tests/warning;
+        inherit (pkgs.stdenv.hostPlatform) system;
+        name = "warning";
+        root = ./tests/warning;
+      }).checks.doc;
 
   # The dev shell's pkg-config finds the `nativeLibs`, and only them.
   test-dev-shell =
