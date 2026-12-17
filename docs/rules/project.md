@@ -217,8 +217,8 @@ rustc's and Clippy's default lints, plus a few more that the project's `Cargo.to
   # A test asserts with uima_testing::check!. std's assert! stays allowed: the code and the
   # framework's macros check an invariant with it, and the lint can't tell a test from the code.
   disallowed-macros = [
-    { path = "std::assert_eq", reason = "use uima_testing::check" },
-    { path = "std::assert_ne", reason = "use uima_testing::check" },
+    { path = "std::assert_eq", reason = "U-CHECK: use uima_testing::check" },
+    { path = "std::assert_ne", reason = "U-CHECK: use uima_testing::check" },
   ]
 
   # A body, query or path axum's own extractors would refuse answers the error body.
