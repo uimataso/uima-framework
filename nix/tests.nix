@@ -891,7 +891,8 @@ in
   # Each is found on its own line, in Markdown, in Markdown after a code
   # block, also one whose fence ends in CRLF, is indented in a list item or
   # holds a fence of the other character, in a file after one that ends in an
-  # open block, and in a comment line of each kind of file read.
+  # open block, in Markdown in a zh-TW/ dir, as only a `*.zh-TW.md` name is
+  # Chinese, and in a comment line of each kind of file read.
   test-rule-text-fails =
     ruleCheckPrints "test-rule-text-fails" "text"
       ''
@@ -902,6 +903,7 @@ in
         put docs/tilde.md '```\n~~~\n\xe2\x80\x94\n```\n\xe2\x80\x94\n'
         put docs/a0.md '```\nx\n'
         put docs/a1.md '\xe2\x80\x94\n'
+        put docs/zh-TW/a.md '\xe2\x80\x94\n'
         put src/a.rs '// a \xe2\x80\x93 b\n    /// it\xe2\x80\x99s\n//! wait\xe2\x80\xa6\n'
         put a.nix '  # a \xe2\x80\x94 b\n'
         put a.toml '# a \xe2\x80\x94 b\n# \xe2\x9d\xa4\xef\xb8\x8f\n'
@@ -932,6 +934,7 @@ in
         U-NO-DASH: docs/crlf.md:4: an em or en dash
         U-NO-DASH: docs/list.md:6: an em or en dash
         U-NO-DASH: docs/tilde.md:5: an em or en dash
+        U-NO-DASH: docs/zh-TW/a.md:1: an em or en dash
         U-NO-DASH: justfile:1: an em or en dash
         U-NO-DASH: src/a.rs:1: an em or en dash
         U-ASCII-PUNCT: src/a.rs:2: a curly quote or the ellipsis character
