@@ -71,6 +71,11 @@ pub trait ApiError: std::fmt::Display {
     fn error_code(&self) -> &'static str;
 
     /// The body's `data`; `None` answers `null`.
+    ///
+    /// # Panics
+    ///
+    /// The derived `data` panics in a build with `debug_assertions` when a field fails
+    /// to serialize.
     fn data(&self) -> Option<Value>;
 
     /// Every error code the type can answer, for its schema.
@@ -89,6 +94,11 @@ pub struct ErrorResponse {
 
 impl ErrorResponse {
     /// The body for `error`.
+    ///
+    /// # Panics
+    ///
+    /// In a build with `debug_assertions`, when `error`'s `data` panics, as the derived
+    /// one does for a field that fails to serialize.
     pub fn new(error: &(impl ApiError + ?Sized)) -> Self {
         Self {
             error_code: error.error_code(),
