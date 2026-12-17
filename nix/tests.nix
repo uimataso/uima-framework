@@ -273,9 +273,9 @@ let
             }
           ];
       expected = [
-        [ "impl: impl must depend on one client, not 0" ]
+        [ "U-FW-PORT-SPLIT: impl: impl must depend on one client, not 0" ]
         [ ]
-        [ "impl: impl must depend on one client, not 2" ]
+        [ "U-FW-PORT-SPLIT: impl: impl must depend on one client, not 2" ]
       ];
     };
     # Every kind of dependency an app builds counts, a renamed one too, and a
@@ -331,7 +331,7 @@ let
           ]
       );
       expected = {
-        inside = map (dep: "a: inside must not depend on ${dep}, an outside technology") [
+        inside = map (dep: "U-FW-INSIDE-PURE: a: inside must not depend on ${dep}, an outside technology") [
           "axum"
           "reqwest"
           "sqlx"

@@ -66,9 +66,10 @@ hand, such as `just mutants`) and `Audit` (a pass over the whole codebase, not o
 lint or check that enforces a rule names its ID in its message, e.g.
 `reason = "U-CHECK: use uima_testing::check"` in `clippy.toml`.
 
-IDs are `U-` and a name, unique across these rules and [docs/architecture.md](../architecture.md).
-Refer to a rule by its ID, not by a link to its heading, since the anchor changes with the title. An
-ID is never reused; a removed rule goes in [Retired rules](#retired-rules).
+IDs are `U-` and a name, unique across these rules and [docs/architecture.md](../architecture.md),
+whose rules hold only for the framework's own crates and start with `U-FW-`. Refer to a rule by its
+ID, not by a link to its heading, since the anchor changes with the title. An ID is never reused; a
+removed rule goes in [Retired rules](#retired-rules).
 
 A rule a tool enforces with a message that already says how to fix it, such as formatting, isn't
 written out; one rule says to run the tool.
