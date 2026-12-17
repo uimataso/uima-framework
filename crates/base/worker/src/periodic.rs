@@ -194,11 +194,6 @@ impl<J: Job> Runner<J> {
         // Checked again after the wait, which may see its time come and the cancel at once.
         while wait_for(next, clock, &cancel).await && !cancel.is_cancelled() {
             let started = Instant::now();
-            // A cron schedule's run uses neither its instant nor `started` to find the next.
-            let scheduled = match next {
-                Due::At(at) => at,
-                Due::On(_) => started,
-            };
 
             // Called inside the caught future, so a panic before `run_once` gives its future is
             // caught too.
@@ -209,16 +204,11 @@ impl<J: Job> Runner<J> {
             let finished = Instant::now();
             let due = behavior.next_due(
                 Ran {
-                    scheduled,
+                    due: next,
                     started,
                     finished,
                 },
-                // Never before the time this run was due, so a clock set back past it doesn't run
-                // that time again.
-                match next {
-                    Due::On(on) => clock.now().max(on),
-                    Due::At(_) => clock.now(),
-                },
+                clock.now(),
             );
             let took = finished - started;
 
@@ -264,10 +254,14 @@ impl Behavior {
     /// When the run after `ran` is due, at `now` on the clock once it finished.
     fn next_due(&self, ran: Ran, now: Timestamp) -> Result<Due, CronError> {
         let Ran {
-            scheduled,
+            due,
             started,
             finished,
         } = ran;
+        let scheduled = match due {
+            Due::At(at) => at,
+            Due::On(_) => started,
+        };
         let at = match self {
             Self::AfterStart { every } => started + every.get(),
             Self::AfterEnd { every } => finished + every.get(),
@@ -280,7 +274,15 @@ impl Behavior {
                 let ahead = Duration::from_nanos_u128(every.as_nanos() * slots);
                 scheduled + ahead
             }
-            Self::Cron { schedule } => return schedule.next_after(now).map(Due::On),
+            Self::Cron { schedule } => {
+                // Never before the time this run was due, so a clock set back past it doesn't run
+                // that time again.
+                let after = match due {
+                    Due::On(on) => now.max(on),
+                    Due::At(_) => now,
+                };
+                return schedule.next_after(after).map(Due::On);
+            }
         };
         Ok(Due::At(at))
     }
@@ -321,10 +323,10 @@ async fn wait_for(due: Due, clock: &impl Clock, cancel: &CancelToken) -> bool {
     }
 }
 
-/// When a run was scheduled for, and when it started and finished.
+/// When a run was due, and when it started and finished.
 #[derive(Clone, Copy)]
 struct Ran {
-    scheduled: Instant,
+    due: Due,
     started: Instant,
     finished: Instant,
 }

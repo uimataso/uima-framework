@@ -41,7 +41,8 @@ struct Schedule {
 impl CronSchedule {
     /// `pattern` matched in `zone`.
     ///
-    /// Fails when `pattern` isn't one of five fields, such as one with seconds.
+    /// Fails when `pattern` isn't a valid one of five fields, such as one with seconds
+    /// or a minute of 61.
     pub fn new(pattern: &str, zone: NamedTimeZone) -> Result<Self, InvalidCronSchedule> {
         let cron = CronParser::builder()
             .seconds(Seconds::Disallowed)
@@ -65,8 +66,8 @@ impl CronSchedule {
     }
 }
 
-/// [`CronSchedule::new`] got a pattern that isn't one of standard cron's five
-/// fields.
+/// [`CronSchedule::new`] got a pattern that isn't a valid one of standard cron's
+/// five fields; its source says why.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvalidCronSchedule {
     pattern: String,
@@ -77,7 +78,7 @@ impl fmt::Display for InvalidCronSchedule {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "`{}` isn't a cron pattern of five fields, such as `0 3 * * *`",
+            "`{}` isn't a valid cron pattern of five fields, such as `0 3 * * *`",
             self.pattern
         )
     }
@@ -140,16 +141,36 @@ mod tests {
     }
 
     #[test]
-    fn a_pattern_that_isn_t_five_fields_fails() {
-        for pattern in ["0 0 3 * * *", "0 3 * * * 2026", "0 3 * *", "nightly", ""] {
+    fn a_pattern_that_isn_t_valid_five_fields_fails_saying_why() {
+        for (pattern, why) in [
+            (
+                "0 0 3 * * *",
+                "Pattern must have 5 fields when seconds are disallowed",
+            ),
+            (
+                "0 3 * * * 2026",
+                "Pattern must have 5 fields when seconds are disallowed",
+            ),
+            (
+                "0 3 * *",
+                "Pattern must have 5 fields when seconds are disallowed",
+            ),
+            ("61 3 * * *", "Number out of bounds"),
+            (
+                "nightly",
+                "Pattern must have 5 fields when seconds are disallowed",
+            ),
+            ("", "cannot be an empty string"),
+        ] {
             let error = CronSchedule::new(pattern, zone("UTC")).unwrap_err();
             check!(
                 error.to_string()
                     == format!(
-                        "`{pattern}` isn't a cron pattern of five fields, such as `0 3 * * *`"
+                        "`{pattern}` isn't a valid cron pattern of five fields, such as `0 3 * * *`"
                     )
             );
-            assert!(let Some(_) = std::error::Error::source(&error));
+            assert!(let Some(source) = std::error::Error::source(&error));
+            check!(source.to_string().contains(why), "{pattern}: {source}");
         }
     }
 
