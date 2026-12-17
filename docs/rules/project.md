@@ -56,7 +56,9 @@ uima-log-tracing-subscriber = { git = "https://github.com/uimataso/uima-framewor
 
 ### U-SAME-REV: Take every framework crate at one `rev`
 
-An app takes every `uima-*` crate at the same `rev`, listed once, as U-DEP-SHARED says.
+An app takes every `uima-*` crate at the same `rev`, listing each once, in the root
+`[workspace.dependencies]` with its crates using `workspace = true`, or in `[dependencies]` for a
+single-crate app.
 
 - **Level**: must.
 - **Why**:
@@ -172,9 +174,9 @@ and never debugging tools.
 
 Each project's workflow runs on its own CI host, in three stages:
 
-1. **Every push** to a branch, and each push to main that changes a file the images are built from:
-   `nix develop -c just ci`. A push to main changing only other files, such as docs, was checked on
-   its branch.
+1. **Every push** to a branch runs `nix develop -c just ci`, and so does each push to main that
+   changes a file the images are built from. A push to main changing only other files, such as docs,
+   was checked on its branch.
 2. **Main**: publish the images under the build sha, then move the project's moving tag, such as
    `latest`, only while the commit is still main's tip, so a slow run can't move it back. A failed
    or dropped run leaves the tag where it was until a later run of the tip moves it. Then the
@@ -242,8 +244,8 @@ Every job in a workflow has a timeout.
 
 Every file in the repo is formatted, not only Rust, with [treefmt] through [treefmt-nix], from the
 formatters `treefmt.nix` lists. This repo's rustfmt runs with its defaults. The flake functions turn
-it into `nix fmt`, a `formatting` check and a `treefmt` in the dev shell, and add a `cargo-sort`
-program for it to enable.
+`treefmt.nix` into `nix fmt`, a `formatting` check and a `treefmt` in the dev shell, and add a
+`cargo-sort` program for `treefmt.nix` to enable.
 
 ## Lints
 

@@ -34,9 +34,8 @@ A flake sees only files git tracks, so `git add` each new file before running a 
    parameters are in [`nix/lib.nix`](../../../nix/lib.nix), and place its parts with `eachSystem`,
    adding any other check or app with `//`, as this repo's [`flake.nix`](../../../flake.nix) does.
    Pass `extraSrc` for each file the build or a test reads besides Rust and Cargo files, such as
-   `migrations/` (U-MIGRATIONS-LOCK) or a fixture. Done when, with `flake.lock` tracked,
-   `nix flake show` lists `checks.<system>.actions` and `apps.<system>.sync-actions`, and
-   `nix build .#<service>` builds.
+   `migrations/` or a fixture. Done when, with `flake.lock` tracked, `nix flake show` lists
+   `checks.<system>.actions` and `apps.<system>.sync-actions`, and `nix build .#<service>` builds.
 3. **Copied files.** Copy from this repo, then adjust:
    - `.config/nextest.toml`, `.envrc` and `.gitignore`;
    - `[workspace.lints]` from `Cargo.toml`, with `[lints] workspace = true` in every crate
@@ -47,11 +46,13 @@ A flake sees only files git tracks, so `git add` each new file before running a 
      `test-*` check, as it fails when there is none, drop `cargo test --doc` until a crate has a
      library target, and drop `mutants` unless `cargo-mutants` is in `devPackages`.
 
-   In an existing repo, format everything in a commit of its own, list its full sha in
-   `.git-blame-ignore-revs`, and run `git config blame.ignoreRevsFile .git-blame-ignore-revs`. Done
-   when `just check test` passes.
+   A service with migrations commits `migrations/migrations.lock` and a test calling
+   `uima_migrations_lock::check_migrations_lock` (U-MIGRATIONS-LOCK). In an existing repo, format
+   everything in a commit of its own, list its full sha in `.git-blame-ignore-revs`, and run
+   `git config blame.ignoreRevsFile .git-blame-ignore-revs`. Done when `just check test` passes.
 
-4. **Framework crates.** List the `uima-*` crates the service uses (U-SAME-REV). Done when every
+4. **Framework crates.** List the `uima-*` crates the service uses, at the rev `flake.lock` locks
+   `uima` at (U-SAME-REV), so the crates and the framework's actions are one commit. Done when every
    `uima-*` package in `Cargo.lock` has the same rev, and it is the rev `flake.lock` locks `uima`
    at.
 5. **Image.** Pass `registry`, `source` and `images.<binary> = { ports; env; contents; uid; }` to
@@ -80,8 +81,8 @@ A flake sees only files git tracks, so `git add` each new file before running a 
      `target/`, restoring `target/` only from the same `rust-toolchain.toml`;
    - protect `v*` tags, so only maintainers can push a release.
 
-   sowah and techo don't guard their publish jobs by ref yet, and sowah's release job restores the
-   nix store cache; write those parts as this step says.
+   The examples don't follow every bullet yet; where one differs, such as a publish job with no
+   guard on the ref, follow the bullet.
 
    Done when a push runs `just ci` and passes, and main's first run publishes the images.
 
