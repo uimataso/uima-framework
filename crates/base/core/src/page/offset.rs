@@ -1,7 +1,7 @@
-//! Offset pages: [`OffsetQuery`] reads `limit` rows from `offset`, and
+//! Offset pages, where [`OffsetQuery`] reads `limit` rows from `offset`, and
 //! [`OffsetPage`] or [`CountedPage`] holds what the read returns.
 
-/// Which rows of a list to read: `limit` rows from `offset`. A request's query
+/// Which rows of a list to read, `limit` rows from `offset`. A request's query
 /// comes from [`PageRule::offset_query`](crate::PageRule::offset_query);
 /// [`OffsetQuery::new`] makes one the code itself asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -190,7 +190,7 @@ impl<E: Error> Error for PortError<E> {
     }
 }
 
-/// An unclassified failure: [`FailureKind::Other`].
+/// An unclassified failure, of [`FailureKind::Other`].
 impl From<anyhow::Error> for Failure {
     fn from(source: anyhow::Error) -> Self {
         Self::new(FailureKind::Other, source)

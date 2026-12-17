@@ -8,8 +8,8 @@ use std::fmt;
 
 pub use offset::{CountedPage, OffsetPage, OffsetQuery};
 
-/// How a list pages, as the limit when a request gives none and the largest it may
-/// ask for. Every kind of page takes its limit from one.
+/// How a list pages, with the limit when a request gives none and the largest it
+/// may ask for. Every kind of page takes its limit from one.
 ///
 /// ```
 /// use uima_core::PageRule;

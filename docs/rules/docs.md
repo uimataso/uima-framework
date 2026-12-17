@@ -19,8 +19,9 @@ impl Invitation {
 
 ### U-DOC-SUMMARY: Open with one sentence
 
-By default, a doc comment opens with one sentence of what the item is or does, in the third person
-present ("Returns", not "Return"), without repeating the item's name. Many items need nothing more.
+By default, a doc comment opens with one sentence of what the item is or does, alone in its
+paragraph, in the third person present ("Returns", not "Return"), without repeating the item's name.
+Many items need nothing more.
 
 - **Level**: should.
 - **Why**:
@@ -29,11 +30,12 @@ present ("Returns", not "Return"), without repeating the item's name. Many items
   - The third person reads as the item's description, as std's docs do.
   - The name is already beside the summary wherever rustdoc shows it.
 - **How to check**: partly automated.
-  - Lint: clippy's `too_long_first_doc_paragraph` rejects a public item's first paragraph too long
-    to be a summary.
-  - Review: look for a private item's first paragraph that is too long, and for a first sentence
-    that doesn't say what the item is or does, isn't in the third person, or repeats the item's
-    name.
+  - Lint: clippy's `too_long_first_doc_paragraph` rejects a long first paragraph on a public module,
+    type, function or other top-level item whose doc has a second paragraph.
+  - Review: look for a first paragraph of more than one sentence the lint misses, on a method, a
+    trait item, a field, a variant, a private item or a doc of one paragraph. Look for a first
+    sentence that doesn't say what the item is or does, isn't in the third person, or repeats the
+    item's name.
 - **Example**:
 
   ```rust
@@ -199,8 +201,11 @@ intra-doc link, such as ``[`SimulatedClock`]``, but not the item being documente
   - The reader can follow a mention to the item, and explore the crate from there without knowing
     its names.
   - rustdoc warns when an intra-doc link doesn't resolve, so a renamed item shows up in `cargo doc`.
-- **How to check**: manual.
-  - Review: look for an item named in backticks without a link.
+- **How to check**: partly automated.
+  - Lint: clippy's `doc_markdown` rejects a CamelCase or snake_case word outside backticks, unless
+    `doc-valid-idents` in `clippy.toml` lists it.
+  - Review: look for a value or another identifier without backticks, and for an item named in
+    backticks without a link.
 - **Example**:
 
   ```rust
@@ -216,8 +221,8 @@ intra-doc link, such as ``[`SimulatedClock`]``, but not the item being documente
 ### U-DOC-EXAMPLE: Show a public item's use in a doctest
 
 By default, a public type, trait, function and macro has an example that shows why a reader would
-use it, not only how to call it, or links one on another item. The example propagates errors with
-`?`, not `unwrap`.
+use it, not only how to call it, or links one on another item. Every doc example, the crate's too,
+propagates errors with `?`, not `unwrap`.
 
 - **Level**: should.
 - **Why**:
@@ -264,7 +269,8 @@ with a sentence of what it holds, and leaves the examples to its items.
   - Every crate's front page reads the same way, from what it is for to how to use it.
   - The sentence is enough for a reader to tell whether it is the crate they need.
 - **How to check**: manual.
-  - Review: look at a new crate's `lib.rs` doc, and at a new feature's line in `# Features`.
+  - Review: look at a new crate's `lib.rs` doc, a new feature's line in `# Features`, and a new
+    public module's opening sentence.
 - **Exceptions**: a crate an app doesn't use directly, such as a proc macro crate whose macros
   another crate re-exports, or `uima-macro-util`, has no `# Examples`, and its sentence says what
   uses it.

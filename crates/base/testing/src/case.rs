@@ -113,7 +113,7 @@ async fn catch_panic<T>(future: impl Future<Output = T>) -> Result<T, String> {
     .await
 }
 
-/// What a case returns: `()`, or a `Result` whose error fails the case.
+/// What a case returns, either `()` or a `Result` whose error fails the case.
 pub trait CaseOutcome {
     /// `Err` with a description when the case failed.
     fn into_result(self) -> Result<(), String>;

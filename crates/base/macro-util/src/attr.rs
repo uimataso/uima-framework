@@ -1,3 +1,5 @@
+//! Reading a derive's attributes, one key at a time.
+
 use syn::meta::ParseNestedMeta;
 
 /// Reads every `#[<name>(..)]` among `attrs`, one key at a time.
