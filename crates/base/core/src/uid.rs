@@ -12,8 +12,9 @@ use std::fmt;
 /// );
 ///
 /// let post = PostUid::generate();
-/// let parsed: PostUid = post.to_string().parse().unwrap();
+/// let parsed: PostUid = post.to_string().parse()?;
 /// assert_eq!(parsed, post);
+/// # Ok::<_, Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// The type is `Copy`, ordered, and hashable. It has:

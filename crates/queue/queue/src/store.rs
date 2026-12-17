@@ -24,8 +24,10 @@ pub trait TaskStore: Send + Sync + 'static {
     /// Takes those due longest first, and gives them in no set order. No other claim
     /// takes them until `lease` ends, when they are due again.
     ///
-    /// If this call fails or its future is dropped, the store may still have taken
-    /// them, which then wait for the lease to end.
+    /// # Errors
+    ///
+    /// Fails when the store does. If this call fails or its future is dropped, the
+    /// store may still have taken them, which then wait for the lease to end.
     fn claim(
         &self,
         kind: TaskKind,
@@ -34,10 +36,18 @@ pub trait TaskStore: Send + Sync + 'static {
     ) -> impl Future<Output = PortResult<Vec<ClaimedTask>>> + Send;
 
     /// Deletes a task that is done.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
     fn complete(&self, claim: &Claim) -> impl Future<Output = PortResult<Written>> + Send;
 
     /// Makes a task due again after `delay`, keeping `error`, what it failed with, in
     /// place of the one before, as [`error_text`] gives it.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
     fn retry(
         &self,
         claim: &Claim,
@@ -47,6 +57,10 @@ pub trait TaskStore: Send + Sync + 'static {
 
     /// Keeps a task that no claim takes any more, for someone to look into, with
     /// `error`, what it failed with last, as [`error_text`] gives it.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
     fn give_up(
         &self,
         claim: &Claim,
@@ -54,6 +68,10 @@ pub trait TaskStore: Send + Sync + 'static {
     ) -> impl Future<Output = PortResult<Written>> + Send;
 
     /// What the store keeps of `kind` now.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
     fn stats(&self, kind: TaskKind) -> impl Future<Output = PortResult<TaskStats>> + Send;
 }
 
@@ -104,6 +122,10 @@ pub struct TaskStats {
 ///
 /// Without NULs, which some databases' text can't hold, so every store keeps the
 /// same text, and cut to [`ERROR_LEN`] characters, the last of them a `…` when cut.
+#[expect(
+    clippy::missing_panics_doc,
+    reason = "U-DOC-SECTIONS: it cuts only a text longer than ERROR_LEN, so only a bug can panic"
+)]
 pub fn error_text(error: &dyn Error) -> String {
     let mut chain = error.to_string();
     let mut cause = error.source();

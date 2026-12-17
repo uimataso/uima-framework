@@ -18,6 +18,10 @@ mod tests;
 pub trait LockProvider: Send + Sync + 'static {
     /// Takes the lock for `ttl` without waiting, if it is free or its last lease has
     /// expired.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
     fn try_acquire(
         &self,
         key: &LockKey,
@@ -27,11 +31,19 @@ pub trait LockProvider: Send + Sync + 'static {
     /// Extends each lease by its own `ttl`, from now.
     ///
     /// Gives whether each is still held, in the order of `leases`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
     fn extend(&self, leases: &[Lease]) -> impl Future<Output = PortResult<Vec<Extended>>> + Send;
 
     /// Lets the lease go.
     ///
     /// One that has expired or been taken is not an error.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
     fn unlock(&self, lease: &Lease) -> impl Future<Output = PortResult<()>> + Send;
 }
 

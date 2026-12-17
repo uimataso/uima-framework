@@ -104,13 +104,17 @@ pub struct Sqlite<S = Pool> {
 impl<S: Source> Sqlite<S> {
     /// A connection from the source, given back when dropped.
     ///
-    /// In a transaction it fails as [`Other`](uima_core::FailureKind::Other), rather
-    /// than waiting, while a connection taken before is still held, as one taken while
-    /// calling another port of the same transaction would wait for itself.
-    ///
     /// A repo changes no setting on it with `PRAGMA`, which stays on a pooled
     /// connection for whoever takes it next, even when set in a transaction that rolls
     /// back.
+    ///
+    /// # Errors
+    ///
+    /// On the pool, fails with a [`Failure`](uima_core::Failure) when no connection
+    /// comes within `acquire_timeout`. In a transaction it fails as
+    /// [`Other`](uima_core::FailureKind::Other), rather than waiting, while a
+    /// connection taken before is still held, as one taken while calling another port
+    /// of the same transaction would wait for itself.
     pub async fn conn(&self) -> Result<Conn<'_, S>, uima_core::Failure> {
         Ok(Conn {
             inner: self.source.conn().await?,
@@ -121,6 +125,8 @@ impl<S: Source> Sqlite<S> {
 impl Sqlite {
     /// Opens the database file at `path`, creating it when it isn't there, giving up
     /// after `acquire_timeout`.
+    ///
+    /// # Errors
     ///
     /// Fails when:
     ///
@@ -172,6 +178,10 @@ impl Sqlite {
     }
 
     /// Runs `migrator`, the app's own migrations.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a migration fails.
     pub async fn migrate(&self, migrator: &Migrator) -> anyhow::Result<()> {
         migrator
             .run(self.pool())
@@ -187,8 +197,11 @@ impl Sqlite {
     /// replaced by `prefix`, recording what ran in the migrator's table, named with
     /// `prefix` in front, so two prefixes keep their tables and records apart.
     ///
-    /// Fails when a migration has no placeholder, or has what looks like a misspelled
-    /// one, such as `{prefx}`, since its names would then clash with another prefix's.
+    /// # Errors
+    ///
+    /// Fails when a migration fails, has no placeholder, or has what looks like a
+    /// misspelled one, such as `{prefx}`, since its names would then clash with another
+    /// prefix's.
     pub async fn migrate_in(
         &self,
         prefix: &TablePrefix,

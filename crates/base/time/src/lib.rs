@@ -8,10 +8,11 @@
 //! use uima_time::TimestampExt as _;
 //! use uima_time::jiff::Timestamp;
 //!
-//! let joined: Timestamp = "2026-01-01T00:00:00Z".parse().unwrap();
+//! let joined: Timestamp = "2026-01-01T00:00:00Z".parse()?;
 //! let now = joined + Duration::from_secs(90);
 //! assert_eq!(now.saturating_duration_since(joined), Duration::from_secs(90));
 //! assert_eq!(joined.checked_duration_since(now), None);
+//! # Ok::<_, uima_time::jiff::Error>(())
 //! ```
 //!
 //! # Timestamps and durations

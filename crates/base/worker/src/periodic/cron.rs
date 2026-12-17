@@ -24,8 +24,9 @@ use uima_time::jiff::Timestamp;
 /// use uima_time::NamedTimeZone;
 /// use uima_worker::periodic::CronSchedule;
 ///
-/// let taipei: NamedTimeZone = "Asia/Taipei".parse().unwrap();
-/// let nightly = CronSchedule::new("0 3 * * *", taipei).unwrap();
+/// let taipei: NamedTimeZone = "Asia/Taipei".parse()?;
+/// let nightly = CronSchedule::new("0 3 * * *", taipei)?;
+/// # Ok::<_, Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug)]
 pub struct CronSchedule(Box<Schedule>);
@@ -41,8 +42,10 @@ struct Schedule {
 impl CronSchedule {
     /// `pattern` matched in `zone`.
     ///
-    /// Fails when `pattern` isn't a valid one of five fields, such as one with seconds
-    /// or a minute of 61.
+    /// # Errors
+    ///
+    /// Fails with [`InvalidCronSchedule`] when `pattern` isn't a valid one of five
+    /// fields, such as one with seconds or a minute of 61.
     pub fn new(pattern: &str, zone: NamedTimeZone) -> Result<Self, InvalidCronSchedule> {
         let cron = CronParser::builder()
             .seconds(Seconds::Disallowed)

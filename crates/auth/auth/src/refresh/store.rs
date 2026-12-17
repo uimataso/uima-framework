@@ -20,6 +20,10 @@ pub mod contract;
 /// keeps every time to the microsecond, and a revoked family no longer.
 pub trait RefreshTokenStore: Send + Sync {
     /// Keeps a new family, with `token` as its generation 0.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
     fn create(
         &self,
         family: &NewFamily,
@@ -28,6 +32,10 @@ pub trait RefreshTokenStore: Send + Sync {
 
     /// The family `token` belongs to, and the generation it was issued at, or `None`
     /// for a token it doesn't know.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
     fn find(&self, token: &TokenHash) -> impl Future<Output = PortResult<Option<Found>>> + Send;
 
     /// Moves the family to the generation after `rotation.from`, as of `rotation.at`,
@@ -36,6 +44,10 @@ pub trait RefreshTokenStore: Send + Sync {
     ///
     /// Writes nothing and gives [`Written::Stale`] when the family is at another
     /// generation or is gone.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
     fn rotate(&self, rotation: &Rotation) -> impl Future<Output = PortResult<Written>> + Send;
 
     /// Adds `token` to the family's `generation`, beside the token issued at it
@@ -43,6 +55,10 @@ pub trait RefreshTokenStore: Send + Sync {
     ///
     /// Writes nothing and gives [`Written::Stale`] when the family is at another
     /// generation or is gone.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
     fn add(
         &self,
         family: FamilyUid,
@@ -51,17 +67,29 @@ pub trait RefreshTokenStore: Send + Sync {
     ) -> impl Future<Output = PortResult<Written>> + Send;
 
     /// Deletes the family with its tokens, unless it is gone already.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
     fn revoke(&self, family: FamilyUid) -> impl Future<Output = PortResult<()>> + Send;
 
     /// Deletes each of `subject`'s families with their tokens.
     ///
     /// Gives how many it deleted.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
     fn revoke_subject(&self, subject: &Subject) -> impl Future<Output = PortResult<u64>> + Send;
 
     /// Deletes a batch of the families that expired at or before `now`, with their
     /// tokens, small enough for a service that is stopping to wait for.
     ///
     /// Gives how many it deleted, 0 only once none is left.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
     fn purge(&self, now: Timestamp) -> impl Future<Output = PortResult<u64>> + Send;
 }
 

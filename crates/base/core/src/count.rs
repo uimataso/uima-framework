@@ -40,10 +40,11 @@ use std::fmt;
 ///
 /// uima_core::count!(pub Retries, max = 3);
 ///
-/// let retries = Retries::new(3).unwrap();
+/// let retries = Retries::new(3)?;
 /// let error = retries.try_increment().unwrap_err();
 /// assert_eq!(error.kind(), &CountErrorKind::AboveMax { received: 4, max: 3 });
 /// assert_eq!(error.to_string(), "Retries can't exceed 3, received: 4");
+/// # Ok::<_, uima_core::Invalid<Retries>>(())
 /// ```
 ///
 /// Every count fits an `i64`, so a `max` above `i64::MAX` doesn't compile:
@@ -85,7 +86,11 @@ macro_rules! count {
             /// The highest count, the `max` given or else `i64::MAX`.
             pub const MAX: ::core::primitive::u64 = $max;
 
-            /// `count`, or `AboveMax` above `MAX`.
+            /// `count`.
+            ///
+            /// # Errors
+            ///
+            /// Fails with an `Invalid` of `AboveMax` when `count` is above `MAX`.
             pub const fn new(count: ::core::primitive::u64) -> ::core::result::Result<Self, $crate::Invalid<Self>> {
                 if count > Self::MAX {
                     return ::core::result::Result::Err($crate::Invalid::new($crate::CountErrorKind::AboveMax {
@@ -106,17 +111,29 @@ macro_rules! count {
                 self.0 == 0
             }
 
-            /// One more, or `AboveMax` at `MAX`.
+            /// One more.
+            ///
+            /// # Errors
+            ///
+            /// Fails with an `Invalid` of `AboveMax` at `MAX`.
             pub const fn try_increment(self) -> ::core::result::Result<Self, $crate::Invalid<Self>> {
                 self.try_add(1)
             }
 
-            /// One fewer, or `Negative` at zero.
+            /// One fewer.
+            ///
+            /// # Errors
+            ///
+            /// Fails with an `Invalid` of `Negative` at zero.
             pub const fn try_decrement(self) -> ::core::result::Result<Self, $crate::Invalid<Self>> {
                 self.try_sub(1)
             }
 
-            /// `n` more, or `AboveMax` past `MAX`.
+            /// `n` more.
+            ///
+            /// # Errors
+            ///
+            /// Fails with an `Invalid` of `AboveMax` past `MAX`.
             pub const fn try_add(
                 self,
                 n: ::core::primitive::u64,
@@ -131,7 +148,11 @@ macro_rules! count {
                 ::core::result::Result::Ok(Self(sum as ::core::primitive::u64))
             }
 
-            /// `n` fewer, or `Negative` below zero.
+            /// `n` fewer.
+            ///
+            /// # Errors
+            ///
+            /// Fails with an `Invalid` of `Negative` below zero.
             pub const fn try_sub(
                 self,
                 n: ::core::primitive::u64,

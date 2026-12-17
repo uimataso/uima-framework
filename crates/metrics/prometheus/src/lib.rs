@@ -97,6 +97,8 @@ impl Prometheus {
 
     /// Installs the exporter as the recorder of the whole process.
     ///
+    /// # Errors
+    ///
     /// Fails when a recorder is installed already, when a name is added again as
     /// another metric or clashes with the series of a histogram, when the sha is empty
     /// or has whitespace or a control character or `build_info` is added besides it,

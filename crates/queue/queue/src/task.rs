@@ -18,6 +18,10 @@ use uima_time::{Clock, TimestampExt as _};
 #[uima_port_macro::has_port]
 pub trait TaskQueue: Send + Sync {
     /// Adds `task`, due `delay` from now on the store's clock, at most a century.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the task doesn't serialize to JSON, or the store fails.
     fn enqueue_after<T: Task>(
         &self,
         task: &T,
@@ -25,6 +29,10 @@ pub trait TaskQueue: Send + Sync {
     ) -> impl Future<Output = PortResult<()>> + Send;
 
     /// Adds `task`, due at once.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the task doesn't serialize to JSON, or the store fails.
     fn enqueue<T: Task>(&self, task: &T) -> impl Future<Output = PortResult<()>> + Send {
         self.enqueue_after(task, Duration::ZERO)
     }
@@ -33,6 +41,10 @@ pub trait TaskQueue: Send + Sync {
     ///
     /// The store keeps it as a delay from now, so a store whose clock differs from
     /// `clock` makes it due off by as much.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the task doesn't serialize to JSON, or the store fails.
     fn enqueue_at<T: Task>(
         &self,
         task: &T,
@@ -117,6 +129,8 @@ impl TaskKind {
 
     /// `kind`.
     ///
+    /// # Panics
+    ///
     /// Panics for a kind the type's rule doesn't allow, so a constant one doesn't
     /// compile:
     ///
@@ -158,7 +172,10 @@ pub struct Payload(String);
 impl Payload {
     /// `task` as JSON.
     ///
-    /// Fails when the task's `Serialize` does.
+    /// # Errors
+    ///
+    /// Fails with a [`Failure`] of [`FailureKind::Other`] when the task's `Serialize`
+    /// does.
     pub fn of<T: Task>(task: &T) -> Result<Self, Failure> {
         // Without serde's message, which can hold what the task does.
         let json = serde_json::to_string(task).map_err(|_| {
@@ -179,6 +196,11 @@ impl Payload {
     }
 
     /// The task.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`UnreadablePayload`] when the JSON isn't a `T`, such as a payload of
+    /// another kind of task.
     pub fn read<T: Task>(&self) -> Result<T, UnreadablePayload> {
         serde_json::from_str(&self.0).map_err(|_| UnreadablePayload { kind: T::KIND })
     }

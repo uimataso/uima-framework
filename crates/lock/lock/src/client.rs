@@ -18,6 +18,8 @@ pub trait Lock: Send + Sync {
     ///
     /// A key this instance holds already is busy too.
     ///
+    /// # Errors
+    ///
     /// Fails when the store does, or answers too slowly to keep the lock, or once the
     /// [`LockDriver`] has stopped or been dropped. One that fails once the store gave
     /// the lock waits for the store to let it go, for `ttl` at most. One that fails or
@@ -131,11 +133,13 @@ impl LockGuard {
 
     /// Lets the lock go, waiting until the store has.
     ///
-    /// Fails when the store does, or answers too slowly, also for a lock only given up
-    /// on, which the store may still hold. One the store let go of or gave to another,
-    /// or that may have expired, is not an error, nor is one whose driver has ended,
-    /// having let it go or left it to expire, as
-    /// [`LockDriver::run`](LockDriver#method.run) says.
+    /// # Errors
+    ///
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
+    /// does, or answers too slowly, also for a lock only given up on, which the store
+    /// may still hold. One the store let go of or gave to another, or that may have
+    /// expired, is not an error, nor is one whose driver has ended, having let it go or
+    /// left it to expire, as [`LockDriver::run`](LockDriver#method.run) says.
     pub async fn release(mut self) -> PortResult<()> {
         let Some(lease) = self.lease.take() else {
             return Ok(());

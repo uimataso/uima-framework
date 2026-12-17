@@ -23,13 +23,14 @@
 //! let error = AppError::PayloadTooLarge { max_size: 500, actual: 600 };
 //! assert_eq!(error.status(), 413);
 //! assert_eq!(
-//!     serde_json::to_value(ErrorResponse::new(&error)).unwrap(),
+//!     serde_json::to_value(ErrorResponse::new(&error))?,
 //!     serde_json::json!({
 //!         "error_code": "payload-too-large",
 //!         "message": "Payload too large",
 //!         "data": {"max_size": 500, "actual": 600},
 //!     }),
 //! );
+//! # Ok::<_, serde_json::Error>(())
 //! ```
 //!
 //! # The body

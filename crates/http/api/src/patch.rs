@@ -33,11 +33,12 @@ use utoipa::{PartialSchema, ToSchema};
 ///     description: PatchOption<String>,
 /// }
 ///
-/// let request: UpdateGroupRequest = serde_json::from_str(r#"{"description": null}"#).unwrap();
+/// let request: UpdateGroupRequest = serde_json::from_str(r#"{"description": null}"#)?;
 /// assert_eq!(Update::from(request.member_limit), Update::Keep);
 /// assert_eq!(request.description.map(|text| text.len()), UpdateOption::Remove);
 ///
 /// assert!(serde_json::from_str::<UpdateGroupRequest>(r#"{"member_limit": null}"#).is_err());
+/// # Ok::<_, serde_json::Error>(())
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Patch<T> {
@@ -65,7 +66,11 @@ impl<T> Patch<T> {
         Update::from(self).map(f)
     }
 
-    /// The [`Update`] of the value it sets, converted, or the conversion's error.
+    /// The [`Update`] of the value it sets, converted.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `f`'s error when it fails on the value it sets.
     pub fn try_map<U, E>(self, f: impl FnOnce(T) -> Result<U, E>) -> Result<Update<U>, E> {
         Update::from(self).try_map(f)
     }
@@ -77,7 +82,11 @@ impl<T> PatchOption<T> {
         UpdateOption::from(self).map(f)
     }
 
-    /// The [`UpdateOption`] of the value it sets, converted, or the conversion's error.
+    /// The [`UpdateOption`] of the value it sets, converted.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `f`'s error when it fails on the value it sets.
     pub fn try_map<U, E>(self, f: impl FnOnce(T) -> Result<U, E>) -> Result<UpdateOption<U>, E> {
         UpdateOption::from(self).try_map(f)
     }

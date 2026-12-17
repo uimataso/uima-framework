@@ -72,6 +72,11 @@ where
 impl<T: DeserializeOwned> ApiJson<T> {
     /// [`axum::Json::from_bytes`], for a body read as bytes first, refusing it as the
     /// extractor does.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`FrameworkError::InvalidJson`] when `bytes` isn't JSON, and with
+    /// [`FrameworkError::InvalidBody`] when it isn't a `T`.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, FrameworkError> {
         let axum::Json(value) = axum::Json::from_bytes(bytes).map_err(json_error)?;
         Ok(Self(value))

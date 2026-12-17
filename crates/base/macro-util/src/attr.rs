@@ -1,6 +1,11 @@
 use syn::meta::ParseNestedMeta;
 
 /// Reads every `#[<name>(..)]` among `attrs`, one key at a time.
+///
+/// # Errors
+///
+/// Fails with the first [`syn::Error`] an attribute doesn't parse with, or `logic`
+/// returns.
 pub fn nested_meta(
     attrs: &[syn::Attribute],
     name: &str,
@@ -13,6 +18,10 @@ pub fn nested_meta(
 }
 
 /// Sets `slot` to `value`, unless the key in `meta` was given before.
+///
+/// # Errors
+///
+/// Fails with a [`syn::Error`] at the key when `slot` is already set.
 pub fn once<T>(slot: &mut Option<T>, value: T, meta: &ParseNestedMeta<'_>) -> syn::Result<()> {
     if slot.is_some() {
         return Err(twice(meta));
@@ -23,6 +32,10 @@ pub fn once<T>(slot: &mut Option<T>, value: T, meta: &ParseNestedMeta<'_>) -> sy
 
 /// Sets `slot`, for a key without a value, unless the key in `meta` was given
 /// before.
+///
+/// # Errors
+///
+/// Fails with a [`syn::Error`] at the key when `slot` is already set.
 pub fn flag(slot: &mut bool, meta: &ParseNestedMeta<'_>) -> syn::Result<()> {
     if *slot {
         return Err(twice(meta));
@@ -61,6 +74,11 @@ fn expected(keys: &[&str]) -> String {
 /// `::uima_metrics`.
 ///
 /// `crate` is the only key `attr` takes on the type itself.
+///
+/// # Errors
+///
+/// Fails with a [`syn::Error`] when `#[<attr>(..)]` has a key other than `crate`,
+/// gives `crate` twice, or gives it a value that isn't a path.
 ///
 /// # Panics
 ///

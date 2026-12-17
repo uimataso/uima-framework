@@ -11,6 +11,7 @@
 //!
 //! ```no_run
 //! # async fn run() -> anyhow::Result<()> {
+//! use anyhow::Context as _;
 //! use uima_client_http_reqwest::{HttpClient, HttpError};
 //! use uima_client_http_reqwest::reqwest::{StatusCode, Url};
 //! use uima_core::{PortError, PortResult};
@@ -28,8 +29,11 @@
 //!     if id.is_empty() || id == "." || id == ".." {
 //!         return Err(PortError::Contract(NotFound));
 //!     }
-//!     let mut url = Url::parse("https://payment.example/sessions").expect("a valid URL");
-//!     url.path_segments_mut().expect("an http URL").push(id);
+//!     let mut url = Url::parse("https://payment.example/sessions").context("invalid URL")?;
+//!     url.path_segments_mut()
+//!         .ok()
+//!         .context("not an http URL")?
+//!         .push(id);
 //!     match http.send("get_session", http.get(url)).await {
 //!         Ok(response) => Ok(response.json().await?),
 //!         Err(HttpError::Response(answer)) if answer.status() == StatusCode::NOT_FOUND => {

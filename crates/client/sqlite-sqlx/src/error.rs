@@ -46,6 +46,10 @@ const BUSY_SNAPSHOT: i32 = BUSY | (2 << 8);
 /// ```
 pub trait SqliteContext<T> {
     /// The error wrapped in `context`, with the [`FailureKind`] its cause shows.
+    ///
+    /// # Errors
+    ///
+    /// Fails with that [`Failure`] when `self` is an error.
     fn sqlite_context<C>(self, context: C) -> Result<T, Failure>
     where
         C: fmt::Display + Send + Sync + 'static;
@@ -53,6 +57,11 @@ pub trait SqliteContext<T> {
     /// The outcome `contract` gives for SQLite's error, or else the error as
     /// [`sqlite_context`](Self::sqlite_context) gives it. `contract` sees only an error
     /// SQLite returned.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::Contract`] when `contract` gives an outcome, and with
+    /// [`PortError::Failed`] for any other error.
     fn sqlite_contract<C, E>(
         self,
         context: C,

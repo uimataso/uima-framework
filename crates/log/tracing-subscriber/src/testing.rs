@@ -57,6 +57,10 @@ impl LogCapture {
     }
 
     /// The events so far, oldest first.
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "U-DOC-SECTIONS: only the crate's code holds the lock, and it never panics holding it"
+    )]
     pub fn events(&self) -> Vec<CapturedEvent> {
         self.events
             .lock()

@@ -19,9 +19,12 @@ pub trait Job: Send {
     /// Runs the job once.
     ///
     /// A run that can take long checks `cancel` to stop early. It gives `Ok` once it
-    /// ends cleanly, done or stopped where it is safe to, and an error when something
-    /// went wrong. After a run panics, the next one runs on the same `self`, as the
-    /// panic left it.
+    /// ends cleanly, done or stopped where it is safe to. After a run panics, the next
+    /// one runs on the same `self`, as the panic left it.
+    ///
+    /// # Errors
+    ///
+    /// Fails when something went wrong in the run.
     fn run_once(&mut self, cancel: &CancelToken)
     -> impl Future<Output = anyhow::Result<()>> + Send;
 }

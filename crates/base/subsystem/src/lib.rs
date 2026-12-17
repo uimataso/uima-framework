@@ -32,6 +32,8 @@ pub trait Subsystem: Send {
 
     /// Runs until `cancel` is cancelled or the subsystem stops on its own.
     ///
+    /// # Errors
+    ///
     /// Fails when the subsystem stopped because of an error.
     fn run(self, cancel: CancelToken) -> impl Future<Output = anyhow::Result<()>> + Send;
 }

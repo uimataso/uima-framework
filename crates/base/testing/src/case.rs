@@ -26,7 +26,10 @@ use std::task::Poll;
 /// async fn starts_empty(list: &Vec<u32>) {
 ///     check!(list.is_empty());
 /// }
-/// # tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(run_all(async || Vec::new()));
+/// # #[tokio::main(flavor = "current_thread")]
+/// # async fn main() {
+/// #     run_all(async || Vec::new()).await;
+/// # }
 /// ```
 pub struct Cases<'a, I> {
     isolated: &'a I,
@@ -115,7 +118,11 @@ async fn catch_panic<T>(future: impl Future<Output = T>) -> Result<T, String> {
 
 /// What a case returns: `()`, or a `Result` whose error fails the case.
 pub trait CaseOutcome {
-    /// `Err` with a description when the case failed.
+    /// The case's outcome as a `Result`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with a description of the failure when the case failed.
     fn into_result(self) -> Result<(), String>;
 }
 
