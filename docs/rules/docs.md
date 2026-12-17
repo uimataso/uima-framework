@@ -11,8 +11,8 @@ impl Invitation {
     ///
     /// # Errors
     ///
-    /// Fails with `RedeemError::Expired` once the invitation has expired, and with
-    /// `RedeemError::UsedUp` after `MAX_USES` redemptions.
+    /// Fails with [`RedeemError::Expired`] once the invitation has expired, and with
+    /// [`RedeemError::UsedUp`] after [`MAX_USES`](Self::MAX_USES) redemptions.
     pub fn redeem(&mut self, now: Timestamp) -> Result<(), RedeemError> { ... }
 }
 ```
@@ -106,8 +106,8 @@ errors, edge cases, rejected values, and contracts like cancellation, retries or
   ///
   /// # Errors
   ///
-  /// Fails with `RedeemError::Expired` once the invitation has expired, and with
-  /// `RedeemError::UsedUp` after `MAX_USES` redemptions.
+  /// Fails with [`RedeemError::Expired`] once the invitation has expired, and with
+  /// [`RedeemError::UsedUp`] after [`MAX_USES`](Self::MAX_USES) redemptions.
   ```
 
 ### U-DOC-SECTIONS: Errors, panics and safety get their own sections
@@ -136,7 +136,7 @@ A public function that can fail has an `# Errors` section saying when, one that 
   ///
   /// # Errors
   ///
-  /// Fails with `CronError` on an unknown field.
+  /// Fails with [`CronError`] on an unknown field.
   pub fn parse(expr: &str) -> Result<Cron, CronError> { ... }
   ```
 
@@ -164,7 +164,11 @@ narrower error type can carry it instead.
 
   // Good
   /// Lists the users.
-  pub async fn list(&self, limit: PageLimit) -> Result<Vec<User>, ListError> { ... }
+  ///
+  /// # Errors
+  ///
+  /// Fails with [`PortError`] when the store can't be reached.
+  pub async fn list(&self, limit: PageLimit) -> Result<Vec<User>, PortError> { ... }
   ```
 
 ### U-DOC-PLACE: Put a rule on the item it governs
@@ -217,7 +221,7 @@ values.
   // Good
   /// # Errors
   ///
-  /// Fails with `ScheduleError::Drift` when the run starts more than `max_drift` late.
+  /// Fails with [`ScheduleError::Drift`] when the run starts more than `max_drift` late.
   ```
 
 ### U-DOC-LINKS: Link the items a doc mentions
@@ -229,7 +233,7 @@ but not the item being documented.
 - **Why**:
   - The reader can follow a mention to the item, and explore the crate from there without knowing
     its names.
-  - rustdoc checks that an intra-doc link resolves, so a renamed item can't leave a stale name.
+  - rustdoc warns when an intra-doc link doesn't resolve, so a renamed item shows up in `cargo doc`.
 - **How to check**: manual.
   - Review: look for an item named in backticks without a link.
 - **Example**:
@@ -264,7 +268,7 @@ it. The example propagates errors with `?`, not `unwrap`.
   /// Defines a newtype over a string with a length limit.
   ///
   /// ```
-  /// uima_core::text!(pub DisplayName, len = 1..=32);
+  /// uima_core::text!(pub DisplayName, len = 1..=32, chars = |c| !c.is_control());
   ///
   /// let name = DisplayName::new("uima")?;
   /// # Ok::<_, uima_core::Invalid<DisplayName>>(())
@@ -409,8 +413,8 @@ leaves how the decision was reached to the commit message.
 ## Text
 
 These rules cover comments, docs, commit messages and PR descriptions. Unicode is fine where it
-means something, such as a name, a math symbol, a diagram, a value the code handles, or a rule's bad
-example, but not as decoration.
+means something, such as a name, a math symbol or a diagram, but not as decoration; each rule's
+Exceptions say where its own characters are fine.
 
 ### U-NO-EMOJI: No emoji
 
@@ -421,7 +425,9 @@ Never use emoji in text.
   - Emoji are decoration, and add no meaning.
 - **How to check**: manual.
   - Review: look for emoji in a change's comments, docs, commit message and PR description.
-- **Exceptions**: a value the code handles, such as test data.
+- **Exceptions**:
+  - A value the code handles, such as test data.
+  - A rule's bad example.
 - **Example**:
 
   ```text
@@ -438,6 +444,7 @@ Never use em or en dashes, or `--`, in a sentence.
   - A comma, semicolon or parentheses reads better.
 - **How to check**: manual.
   - Review: look for `—`, `–` or `--` in a change's text.
+- **Exceptions**: a rule's bad example, and `--` in code, such as a command's flag.
 - **Example**:
 
   ```text
@@ -459,8 +466,8 @@ By default, join a sentence's parts with a comma or start a new sentence, rather
 - **Example**:
 
   ```text
-  Bad:  Tools come from the flake: run them with `nix develop -c`.
-  Good: Tools come from the flake. Run them with `nix develop -c`.
+  Bad:  The lease was lost: the driver ran late.
+  Good: The lease was lost, because the driver ran late.
   ```
 
 ### U-NO-FILLER: Cut filler words
@@ -491,7 +498,9 @@ Always use straight quotes and `...`, never curly quotes or the ellipsis charact
   - In review it's hard to see whether a mark is straight or curly.
 - **How to check**: manual.
   - Review: look for `‘`, `’`, `“`, `”` or `…` in a change's text.
-- **Exceptions**: a value the code handles, such as the `…` a truncated text ends with.
+- **Exceptions**:
+  - A value the code handles, such as the `…` a truncated text ends with.
+  - A rule's bad example.
 - **Example**:
 
   ```text
