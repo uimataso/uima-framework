@@ -55,14 +55,17 @@ A flake sees only files git tracks, so `git add` each new file before running a 
    at.
 5. **Image.** Pass `registry`, `source` and `images.<binary> = { ports; env; contents; uid; }` to
    `mkRustService` (U-IMAGE-CONTENTS). Done when `nix build .#<binary>-image` builds.
-6. **Build sha.** Read the build sha as U-BUILD-SHA says, and report it in the healthcheck's JSON
-   field `sha`, which `wait-for-build` polls, or in a log line at startup for a service with no HTTP
-   server. Done when a binary from `nix build .#<service>` reports the sha that
+6. **Build sha.** Read the build sha as project.md's Build section says, and report it in the
+   healthcheck's JSON field `sha`, which `wait-for-build` polls, or in a log line at startup for a
+   service with no HTTP server. Done when a binary from `nix build .#<service>` reports the sha that
    `nix run .#build-sha` prints.
 7. **Workflows.** Copy the example service's workflows for the host, then adjust names, registry and
    deploy steps (U-ACTIONS-PIN, U-PUBLISH-JOBS, U-TAG-CONCURRENCY, U-CI-TIMEOUT):
    - trigger on `push` and `workflow_dispatch`, with main's run skipping a push that changes no file
      the images are built from, through `paths-ignore`;
+   - have the user create the registry and its push credential, as both need their account, such as
+     a package-write token in the `REGISTRY_TOKEN` secret on Forgejo, or an environment secret or
+     the registry's trust of GitHub's OIDC on GitHub;
    - run the publish and tag jobs only on main or a release tag, with an `if:` on the ref, as
      `workflow_dispatch` can start a run on any branch (U-PUBLISH-JOBS);
    - give the tag and deploy jobs an `origin` they can read, as `is-tip`, `move-tag` and

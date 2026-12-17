@@ -38,7 +38,8 @@ find, so their rules aren't written out here.
 - **Why**:
   - A commit doesn't break the gate for the next person, and review reads code that already passes.
 - **How to check**: partly automated.
-  - CI: `just ci` runs the same checks on the tip of every push, and fails on what they find.
+  - CI: `just ci` runs the same checks on the tip of every push to a branch, and fails on what they
+    find.
   - Review: an earlier commit of the push isn't checked; look for one that fixes the formatting or a
     lint of the commit before it.
 
@@ -170,7 +171,9 @@ and never debugging tools.
 
 Each project's workflow runs on its own CI host, in three stages:
 
-1. **Every push**: `nix develop -c just ci`.
+1. **Every push** to a branch, and each push to main that changes a file the images are built from:
+   `nix develop -c just ci`. A push to main changing only other files, such as docs, was checked on
+   its branch.
 2. **Main**: publish the images under the build sha, then move the project's moving tag, such as
    `latest`, only while the commit is still main's tip, so a slow run can't move it back. A failed
    or dropped run leaves the tag where it was until a later run of the tip moves it. Then the
