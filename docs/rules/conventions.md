@@ -2,9 +2,7 @@
 
 ## Declaration order
 
-Rust doesn't need forward declarations, so order a file top to bottom for the reader, with constants
-first, then public items before private ones, and high-level logic before the supporting types and
-functions it uses.
+The example below follows U-DECL-ORDER and U-ASSOC-CONST.
 
 ```rust
 /// Length of an invite code.
@@ -40,19 +38,35 @@ fn check_not_expired(expires_at: Timestamp, now: Timestamp) -> Result<(), Redeem
 fn take_one_use(uses_left: &mut u32) -> Result<(), RedeemError> { ... }
 ```
 
-- A constant that belongs to one type is an associated constant (`Invitation::MAX_USES`), at the top
-  of its `impl` block. Other constants (`INVITE_CODE_LEN`, `INVITE_CODE_CHARS`) go at the top of the
-  file.
-- Either way, all constants come before anything else in their block, public ones first.
-- A private helper declared above the public item that uses it makes the reader hold onto context
-  they can't place yet while they look for where it's used.
+### U-DECL-ORDER: Order a file for the reader
+
+By default, order a file top to bottom for the reader, with constants first, then public items
+before private ones, and high-level logic before the supporting types and functions it uses.
+
+- **Level**: should.
+- **Why**:
+  - Rust needs no forward declarations, so the order is free to serve the reader.
+  - A private helper declared above the public item that uses it makes the reader hold onto context
+    they can't place yet while they look for where it's used.
+- **How to check**: manual.
+  - Review: look for a private helper above the public item that uses it, or a constant below other
+    items.
+
+### U-ASSOC-CONST: A type's constant is an associated constant
+
+By default, a constant that belongs to one type is an associated constant (`Invitation::MAX_USES`),
+at the top of its `impl` block; other constants (`INVITE_CODE_LEN`, `INVITE_CODE_CHARS`) go at the
+top of the file.
+
+- **Level**: should.
+- **Why**:
+  - A use names the type it belongs to, and a reader finds a type's constants with the type.
+- **How to check**: manual.
+  - Review: look for a file-level constant used only with one type.
 
 ## Newtypes
 
-Wrap a primitive in a newtype when the value has a meaning or a rule the primitive doesn't, such as
-an ID, a count that can't go negative, or a name with a length limit. The compiler then catches a
-user ID passed where an invitation ID is expected, and a value that exists is a value that was
-checked.
+The example below defines a newtype as U-NEWTYPE-MACRO says.
 
 ```rust
 uima_core::text!(
@@ -63,21 +77,58 @@ uima_core::text!(
 );
 ```
 
-- Define it with a `uima-core` macro, `uid!` for an ID, `count!` for a count, `number!` for an
-  integer within a range, `duration!` for a length of time within a range, `text!` for a string, and
-  `secret!` for a string that must stay out of logs, such as a password or a token.
-- The field is private and the only way in is a constructor that checks the rule, so every
-  `InviteCode` in the program is valid. Code that takes an `InviteCode` doesn't check again.
-- The constructor's error is `Invalid<InviteCode>`. Its message names the type and states the rule.
-- Convert at the edges. Parse into the newtype where the value enters (an HTTP request, a database
-  row, config) and turn it back into a primitive only where it leaves.
-- Don't add `Deref` to the inner type, which hands out the primitive and loses the point.
+### U-NEWTYPE: Wrap a primitive with a meaning in a newtype
+
+By default, wrap a primitive in a newtype when the value has a meaning or a rule the primitive
+doesn't, such as an ID, a count that can't go negative, or a name with a length limit.
+
+- **Level**: should.
+- **Why**:
+  - The compiler catches a user ID passed where an invitation ID is expected.
+  - A value that exists is a value that was checked, so code that takes an `InviteCode` doesn't
+    check again.
+  - Cost: a type for each such value, and a conversion where it enters and leaves.
+- **How to check**: manual.
+  - Review: look for a new field or parameter of a primitive type that holds an ID or has a rule.
+
+### U-NEWTYPE-MACRO: Define a newtype with a `uima-core` macro
+
+By default, define a newtype with one of `uima-core`'s macros, such as `uid!` for an ID or `text!`
+for a string; `uima-core`'s docs list the others.
+
+- **Level**: should.
+- **Why**:
+  - The field is private and the only way in is a constructor that checks the rule, so every value
+    of the type is valid.
+  - The constructor's error is `Invalid<T>`, whose message names the type and states the rule.
+- **How to check**: manual.
+  - Review: look for a hand-written struct with one field of a primitive type.
+
+### U-PARSE-AT-EDGE: Convert at the edges
+
+By default, parse a value into its newtype where it enters, such as an HTTP request, a database row
+or config, and turn it back into a primitive only where it leaves.
+
+- **Level**: should.
+- **Why**:
+  - The code in between works only on checked values.
+- **How to check**: manual.
+  - Review: look for a primitive passed inward from where it entered, or a newtype turned back into
+    a primitive before it leaves.
+
+### U-NO-DEREF: A newtype doesn't deref to its primitive
+
+A newtype never implements `Deref` to the primitive it wraps.
+
+- **Level**: must.
+- **Why**:
+  - `Deref` hands out the primitive at every use, which loses the point of the newtype.
+- **How to check**: manual.
+  - Review: look for `impl Deref for` on a newtype.
 
 ## Time
 
-A point in time is a `jiff::Timestamp` and a length of time is a `std::time::Duration`. jiff comes
-from `uima-time`, which re-exports it so every app has the same version; an app doesn't depend on
-jiff itself.
+The example below follows U-TIME-TYPES.
 
 ```rust
 use std::time::Duration;
@@ -91,24 +142,104 @@ fn time_left(now: Timestamp, issued_at: Timestamp, ttl: Duration) -> Duration {
 }
 ```
 
-- The current time comes from a `Clock` in the context, through `HasClock`, never
-  `Timestamp::now()`, so a test can control it.
-- Measuring or waiting out a length of time, such as a timeout or a retry delay, uses tokio's
-  `Instant` and `sleep`, not a `Clock`, since the wall clock can jump. A test controls tokio's clock
-  with `#[tokio::test(start_paused = true)]`.
-- A timestamp plus or minus a `Duration` is jiff's own. The `Duration` between two timestamps comes
-  from `TimestampExt`, so `SignedDuration` stays out of app code.
-- Name a length for what it is, `token_ttl: Duration`, not `token_ttl_secs: u64`. Turn it into a
-  number of seconds only where it leaves, such as a JSON field or a provider's request.
-- In config, a length parses with `uima_core::parse_duration` (`30s`, `1h 30m`, `30d`) and a time
-  zone with `NamedTimeZone`.
+### U-TIME-TYPES: `Timestamp` for a point, `Duration` for a length
+
+A point in time is a `jiff::Timestamp` and a length of time is a `std::time::Duration`, never jiff's
+`SignedDuration` or `Span`.
+
+- **Level**: must.
+- **Why**:
+  - One type for each, so a time passes between crates and services without a conversion.
+  - The type carries the unit, so no code reads seconds as milliseconds.
+- **How to check**: manual.
+  - Review: look for `SystemTime`, another time crate, `SignedDuration`, `Span`, or an integer that
+    holds a time.
+- **Exceptions**:
+  - An integer where a time enters or leaves, such as a database column or a JSON field, or the
+    argument of a test helper, such as `advance(5)` or `set(-3600)`.
+  - A length that can be negative, such as how far a test sets a clock back, is a `SignedDuration`.
+  - A conversion inside a function, for an API that takes only jiff's types, such as formatting a
+    length in `uima-core`.
+- **Example**:
+
+  ```rust
+  // Bad
+  struct Session { token_ttl_secs: u64 }
+
+  // Good
+  struct Session { token_ttl: Duration }
+  ```
+
+### U-JIFF-VIA-TIME: jiff comes from `uima-time`
+
+By default, a crate takes jiff from `uima-time`, which re-exports it, rather than depending on jiff
+itself.
+
+- **Level**: should.
+- **Why**:
+  - A crate keeps no jiff version or features of its own, and moves to a new jiff with the
+    framework. An app still on its own `jiff = "1"` after the framework moves to jiff 2 builds two
+    jiffs, whose types don't match.
+- **How to check**: manual.
+  - Review: look for `jiff` in a `Cargo.toml`, and for a comment there saying why.
+- **Exceptions**: `uima-time` itself, and `uima-core`, which `uima-time` depends on.
+
+### U-CLOCK: The current time comes from a `Clock`
+
+The current time comes from a `Clock` in the context, through `HasClock`, never `Timestamp::now()`.
+
+- **Level**: must.
+- **Why**:
+  - A test controls the time with a `SimulatedClock`.
+- **How to check**: manual.
+  - Review: look for `Timestamp::now()`.
+- **Exceptions**:
+  - `SystemClock`, the `Clock` that reads it, and its tests.
+  - A doc example, which shows how to use the item rather than testing it.
+
+### U-TOKIO-TIME: Measure and wait with tokio's clock
+
+Measuring or waiting out a length of time, such as a timeout or a retry delay, always uses tokio's
+`Instant` and `sleep`, never a `Clock` or std's.
+
+- **Level**: must.
+- **Why**:
+  - The wall clock can jump, and tokio's clock can't.
+  - A test controls tokio's clock with `#[tokio::test(start_paused = true)]`. std's `Instant`
+    doesn't follow it, so a paused test would measure nothing.
+- **How to check**: manual.
+  - Review: look for a length measured from two `Clock` readings, or for std's `Instant` or
+    `thread::sleep`.
+- **Exceptions**: a test that has to block the runtime's thread, such as holding up a driver so its
+  reply goes unread, uses `std::thread::sleep` on the real clock, which the paused clock can't do.
+
+### U-CONFIG-DURATION: Parse lengths and time zones in config the same way
+
+By default, a length in config parses with `uima_core::parse_duration` (`30s`, `1h 30m`, `30d`) and
+a time zone with `NamedTimeZone`.
+
+- **Level**: should.
+- **Why**:
+  - Every service's config writes lengths and time zones the same way.
+- **How to check**: manual.
+  - Review: look at the type and parser of a new length or time zone in a config struct.
 
 ## Logging
 
-Import the `tracing` macros a file logs with and call them by name.
+The example below follows U-TRACING-IMPORT.
 
 ```rust
 use tracing::{info, warn};
 
 info!(%url, %database, "connected to postgres");
 ```
+
+### U-TRACING-IMPORT: Call `tracing` macros by name
+
+By default, import the `tracing` macros a file logs with and call them by name.
+
+- **Level**: should.
+- **Why**:
+  - A log line reads the same in every file, and stays short.
+- **How to check**: manual.
+  - Review: look for `tracing::info!` and the other macros called by path.

@@ -378,7 +378,7 @@ mod with_a_server {
         let postgres = case.connect("app", &config).await;
 
         let _held = postgres.pool().acquire().await.unwrap();
-        let started = std::time::Instant::now();
+        let started = tokio::time::Instant::now();
         let waited = tokio::time::timeout(Duration::from_secs(10), postgres.pool().acquire())
             .await
             .expect("the acquire gives up before 10s");

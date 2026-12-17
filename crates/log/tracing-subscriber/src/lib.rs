@@ -49,7 +49,7 @@ use std::backtrace::{Backtrace, BacktraceStatus};
 use std::io::IsTerminal as _;
 use std::panic::PanicHookInfo;
 
-use tracing::{Event, Subscriber};
+use tracing::{Event, Subscriber, error, warn};
 use tracing_subscriber::filter::ParseError;
 use tracing_subscriber::fmt::format::Writer;
 use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields, MakeWriter};
@@ -139,7 +139,7 @@ impl Builder {
 
         // Only now is there a subscriber to report it to.
         if let Some(error) = invalid {
-            tracing::warn!(%error, default = self.default_filter, "invalid RUST_LOG, using the default filter");
+            warn!(%error, default = self.default_filter, "invalid RUST_LOG, using the default filter");
         }
     }
 }
@@ -224,9 +224,9 @@ fn log_panic(info: &PanicHookInfo<'_>, backtrace: &Backtrace) {
         .map_or_else(String::new, ToString::to_string);
     let message = info.payload_as_str().unwrap_or("no message");
     if backtrace.status() == BacktraceStatus::Captured {
-        tracing::error!(target: "panic", thread, %location, %backtrace, "panicked: {message}");
+        error!(target: "panic", thread, %location, %backtrace, "panicked: {message}");
     } else {
-        tracing::error!(target: "panic", thread, %location, "panicked: {message}");
+        error!(target: "panic", thread, %location, "panicked: {message}");
     }
 }
 
@@ -288,6 +288,8 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use uima_testing::{assert, check};
+
+    use tracing::{debug, info, info_span};
 
     use super::*;
 
@@ -405,8 +407,8 @@ mod tests {
     /// Logs one event at info and one at debug through `subscriber`.
     fn log_two_events(subscriber: impl Subscriber + Send + Sync + 'static) {
         tracing::subscriber::with_default(subscriber, || {
-            tracing::info!("shown");
-            tracing::debug!("filtered");
+            info!("shown");
+            debug!("filtered");
         });
     }
 
@@ -541,9 +543,9 @@ mod tests {
             options,
         );
         tracing::subscriber::with_default(subscriber, || {
-            let _span = tracing::info_span!("job", input = %"e\nf").entered();
-            tracing::error!(error = %"c\nd", "a\nb");
-            tracing::info!("next");
+            let _span = info_span!("job", input = %"e\nf").entered();
+            error!(error = %"c\nd", "a\nb");
+            info!("next");
         });
         stdout.text()
     }

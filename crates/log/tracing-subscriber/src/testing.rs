@@ -23,11 +23,11 @@ use tracing_subscriber::{Layer, Registry};
 /// one stops recording.
 ///
 /// ```
-/// use tracing::Level;
+/// use tracing::{Level, warn};
 /// use uima_log_tracing_subscriber::testing::LogCapture;
 ///
 /// let logs = LogCapture::start();
-/// tracing::warn!(user_uid = "u-1", "retrying later");
+/// warn!(user_uid = "u-1", "retrying later");
 ///
 /// assert!(logs.has_message(Level::WARN, "retrying"));
 /// assert_eq!(logs.events()[0].fields["user_uid"], "u-1");
@@ -213,6 +213,8 @@ impl Fields {
 mod tests {
     use uima_testing::{assert, check};
 
+    use tracing::{debug, debug_span, error, info, info_span, trace, warn};
+
     use super::*;
 
     fn fields(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -225,7 +227,7 @@ mod tests {
     #[test]
     fn records_level_target_message_and_fields() {
         let logs = LogCapture::start();
-        tracing::info!(target: "app::jobs", job = 7, name = "nightly", "job started");
+        info!(target: "app::jobs", job = 7, name = "nightly", "job started");
 
         let events = logs.events();
         assert!(let [event] = events.as_slice());
@@ -246,7 +248,7 @@ mod tests {
 
         let logs = LogCapture::start();
         let path = std::path::Path::new("/etc/app");
-        tracing::warn!(path = %path.display(), reason = ?"bad toml", retry = ?Retry { tries: 2 }, "keeping last good snapshot");
+        warn!(path = %path.display(), reason = ?"bad toml", retry = ?Retry { tries: 2 }, "keeping last good snapshot");
 
         let event = &logs.events()[0];
         check!(event.fields["path"] == "/etc/app");
@@ -273,7 +275,7 @@ mod tests {
 
         let logs = LogCapture::start();
         let error = Purge(std::io::Error::other("down"));
-        tracing::warn!(error = &error as &dyn std::error::Error, "run failed");
+        warn!(error = &error as &dyn std::error::Error, "run failed");
 
         check!(logs.events()[0].fields["error"] == "purge: down");
     }
@@ -281,11 +283,11 @@ mod tests {
     #[test]
     fn records_the_spans_outermost_first_with_their_fields() {
         let logs = LogCapture::start();
-        let request = tracing::info_span!("request", path = "/login", user = tracing::field::Empty);
+        let request = info_span!("request", path = "/login", user = tracing::field::Empty);
         let _request = request.enter();
         request.record("user", "uima");
-        let _query = tracing::debug_span!("query", table = "accounts").entered();
-        tracing::info!("signed in");
+        let _query = debug_span!("query", table = "accounts").entered();
+        info!("signed in");
 
         let events = logs.events();
         assert!(let [event] = events.as_slice());
@@ -307,9 +309,9 @@ mod tests {
     #[test]
     fn records_every_level_in_order() {
         let logs = LogCapture::start();
-        tracing::trace!("one");
-        tracing::debug!("two");
-        tracing::error!("three");
+        trace!("one");
+        debug!("two");
+        error!("three");
 
         let levels: Vec<Level> = logs.events().iter().map(|e| e.level).collect();
         check!(levels == [Level::TRACE, Level::DEBUG, Level::ERROR]);
@@ -318,9 +320,9 @@ mod tests {
     #[test]
     fn has_message_and_count_messages_match_the_level_and_part_of_the_message() {
         let logs = LogCapture::start();
-        tracing::info!("job 1 left queued");
-        tracing::info!("job 2 left queued");
-        tracing::warn!("job 3 left queued");
+        info!("job 1 left queued");
+        info!("job 2 left queued");
+        warn!("job 3 left queued");
 
         check!(logs.has_message(Level::WARN, "left queued"));
         check!(!logs.has_message(Level::ERROR, "left queued"));
@@ -332,8 +334,8 @@ mod tests {
     #[test]
     fn mentions_looks_in_messages_and_field_values() {
         let logs = LogCapture::start();
-        tracing::debug!(token = "s3cr3t", "refreshing");
-        tracing::info!("signed in as uima");
+        debug!(token = "s3cr3t", "refreshing");
+        info!("signed in as uima");
 
         check!(logs.mentions("s3cr3t"));
         check!(logs.mentions("uima"));
@@ -344,8 +346,8 @@ mod tests {
     #[test]
     fn mentions_looks_in_span_field_values() {
         let logs = LogCapture::start();
-        let _login = tracing::info_span!("login", password = "s3cr3t").entered();
-        tracing::info!("signed in");
+        let _login = info_span!("login", password = "s3cr3t").entered();
+        info!("signed in");
 
         check!(logs.mentions("s3cr3t"));
         check!(!logs.mentions("password"));
@@ -355,21 +357,21 @@ mod tests {
     #[test]
     fn span_fields_take_their_latest_value() {
         let logs = LogCapture::start();
-        let span = tracing::info_span!("request", user = "a", message = "c");
+        let span = info_span!("request", user = "a", message = "c");
         let _span = span.enter();
         span.record("user", "b");
         span.record("message", "d");
-        tracing::info!("signed in");
+        info!("signed in");
 
         check!(logs.events()[0].spans[0].fields == fields(&[("message", "d"), ("user", "b")]));
     }
 
     #[test]
     fn misses_spans_created_before_start() {
-        let login = tracing::info_span!("login", password = "s3cr3t");
+        let login = info_span!("login", password = "s3cr3t");
         let logs = LogCapture::start();
         let _login = login.enter();
-        tracing::info!("signed in");
+        info!("signed in");
 
         check!(logs.events()[0].spans.is_empty());
         check!(!logs.mentions("s3cr3t"));
@@ -380,7 +382,7 @@ mod tests {
         let outer = LogCapture::start();
         let inner = LogCapture::start();
         drop(outer);
-        tracing::info!("after");
+        info!("after");
 
         check!(inner.events().is_empty());
     }
@@ -388,8 +390,8 @@ mod tests {
     #[test]
     fn mentions_looks_in_a_span_message() {
         let logs = LogCapture::start();
-        let _span = tracing::info_span!("login", message = "s3cr3t").entered();
-        tracing::info!("signed in");
+        let _span = info_span!("login", message = "s3cr3t").entered();
+        info!("signed in");
 
         check!(logs.mentions("s3cr3t"));
     }
@@ -400,16 +402,14 @@ mod tests {
         let events = Arc::clone(&logs.events);
         drop(logs);
 
-        tracing::info!("after");
+        info!("after");
         check!(events.lock().unwrap().is_empty());
     }
 
     #[test]
     fn misses_events_from_other_threads() {
         let logs = LogCapture::start();
-        std::thread::spawn(|| tracing::info!("elsewhere"))
-            .join()
-            .unwrap();
+        std::thread::spawn(|| info!("elsewhere")).join().unwrap();
 
         check!(logs.events().is_empty());
     }
@@ -417,7 +417,7 @@ mod tests {
     #[test]
     fn records_an_event_another_thread_logged_first() {
         fn retrying() {
-            tracing::warn!("retrying later");
+            warn!("retrying later");
         }
         let logs = LogCapture::start();
         std::thread::spawn(retrying).join().unwrap();
@@ -430,9 +430,7 @@ mod tests {
     #[tokio::test]
     async fn records_tasks_of_a_tokio_test() {
         let logs = LogCapture::start();
-        tokio::spawn(async { tracing::info!("in a task") })
-            .await
-            .unwrap();
+        tokio::spawn(async { info!("in a task") }).await.unwrap();
 
         check!(logs.has_message(Level::INFO, "in a task"));
     }

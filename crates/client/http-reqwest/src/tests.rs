@@ -292,7 +292,7 @@ async fn a_request_that_times_out_may_be_sent() {
 async fn new_gives_up_after_its_timeout() {
     let peer = TestPeer::start().await;
     let http = HttpClient::new("payment").unwrap();
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
 
     let error = http
         .send("get", http.get(peer.url("/slower-than-the-timeout")))
@@ -309,7 +309,7 @@ async fn new_gives_up_after_its_timeout() {
 async fn a_request_gives_up_after_its_own_timeout() {
     let peer = TestPeer::start().await;
     let http = HttpClient::new("payment").unwrap();
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
 
     let request = http
         .get(peer.url("/slow"))
@@ -326,7 +326,7 @@ async fn new_gives_up_on_a_connection_after_its_connect_timeout() {
     let http = HttpClient::new("payment").unwrap();
     let metrics = MetricsCapture::new();
     let _recording = metrics.start();
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
 
     let error = http.send("get", http.get(peer.url())).await.unwrap_err();
 
