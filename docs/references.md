@@ -38,7 +38,6 @@ each crate's rustdoc says how.
 Background reading for writing Rust, and where some of the [rules](rules/README.md) come from; where
 they disagree with the rules, the rules win.
 
-- [Canonical's Rust best practices][canonical]
 - [Rust API guidelines][api-guidelines]. Its documentation chapter is where U-DOC-SECTIONS,
   U-DOC-LINKS and U-DOC-EXAMPLE come from.
 - [RFC 1574][rfc1574], API documentation conventions, such as the third person summary in
@@ -48,7 +47,6 @@ they disagree with the rules, the rules win.
 - [The std-dev-guide's "How to write documentation"][std-dev-docs], how std writes its own docs.
 
 [api-guidelines]: https://rust-lang.github.io/api-guidelines/about.html
-[canonical]: https://canonical.github.io/rust-best-practices/introduction.html
 [nist-800-63b]: https://pages.nist.gov/800-63-4/sp800-63b.html
 [owasp-password]: https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
 [rfc1574]: https://rust-lang.github.io/rfcs/1574-more-api-documentation-conventions.html
