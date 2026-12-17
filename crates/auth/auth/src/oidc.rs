@@ -50,9 +50,10 @@ pub trait OidcVerifier: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::Contract`](uima_core::PortError::Contract) of
-    /// [`InvalidIdToken`] when the token isn't one the provider issued for this service
-    /// or has expired, and with [`PortError::Failed`](uima_core::PortError::Failed)
-    /// when the check can't be made, such as when the provider's keys can't be fetched.
+    /// [`InvalidIdToken`] when the token isn't one the provider issued for this
+    /// service, or isn't valid at `now`, and with
+    /// [`PortError::Failed`](uima_core::PortError::Failed) when the check can't be
+    /// made, such as when the provider's keys can't be fetched.
     fn verify(
         &self,
         token: &str,

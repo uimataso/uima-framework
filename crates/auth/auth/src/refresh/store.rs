@@ -23,7 +23,8 @@ pub trait RefreshTokenStore: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails when the store does.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
+    /// can't be reached or refuses the operation.
     fn create(
         &self,
         family: &NewFamily,
@@ -35,7 +36,8 @@ pub trait RefreshTokenStore: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails when the store does.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
+    /// can't be reached or refuses the operation.
     fn find(&self, token: &TokenHash) -> impl Future<Output = PortResult<Option<Found>>> + Send;
 
     /// Moves the family to the generation after `rotation.from`, as of `rotation.at`,
@@ -47,7 +49,8 @@ pub trait RefreshTokenStore: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails when the store does.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
+    /// can't be reached or refuses the operation.
     fn rotate(&self, rotation: &Rotation) -> impl Future<Output = PortResult<Written>> + Send;
 
     /// Adds `token` to the family's `generation`, beside the token issued at it
@@ -58,7 +61,8 @@ pub trait RefreshTokenStore: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails when the store does.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
+    /// can't be reached or refuses the operation.
     fn add(
         &self,
         family: FamilyUid,
@@ -70,7 +74,8 @@ pub trait RefreshTokenStore: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails when the store does.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
+    /// can't be reached or refuses the operation.
     fn revoke(&self, family: FamilyUid) -> impl Future<Output = PortResult<()>> + Send;
 
     /// Deletes each of `subject`'s families with their tokens.
@@ -79,7 +84,8 @@ pub trait RefreshTokenStore: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails when the store does.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
+    /// can't be reached or refuses the operation.
     fn revoke_subject(&self, subject: &Subject) -> impl Future<Output = PortResult<u64>> + Send;
 
     /// Deletes a batch of the families that expired at or before `now`, with their
@@ -89,7 +95,8 @@ pub trait RefreshTokenStore: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails when the store does.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
+    /// can't be reached or refuses the operation.
     fn purge(&self, now: Timestamp) -> impl Future<Output = PortResult<u64>> + Send;
 }
 

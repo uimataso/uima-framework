@@ -21,7 +21,8 @@ pub trait LockProvider: Send + Sync + 'static {
     ///
     /// # Errors
     ///
-    /// Fails when the store does.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
+    /// can't be reached or refuses the operation.
     fn try_acquire(
         &self,
         key: &LockKey,
@@ -34,7 +35,8 @@ pub trait LockProvider: Send + Sync + 'static {
     ///
     /// # Errors
     ///
-    /// Fails when the store does.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
+    /// can't be reached or refuses the operation.
     fn extend(&self, leases: &[Lease]) -> impl Future<Output = PortResult<Vec<Extended>>> + Send;
 
     /// Lets the lease go.
@@ -43,7 +45,8 @@ pub trait LockProvider: Send + Sync + 'static {
     ///
     /// # Errors
     ///
-    /// Fails when the store does.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
+    /// can't be reached or refuses the operation.
     fn unlock(&self, lease: &Lease) -> impl Future<Output = PortResult<()>> + Send;
 }
 

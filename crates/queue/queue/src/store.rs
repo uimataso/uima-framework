@@ -26,8 +26,10 @@ pub trait TaskStore: Send + Sync + 'static {
     ///
     /// # Errors
     ///
-    /// Fails when the store does. If this call fails or its future is dropped, the
-    /// store may still have taken them, which then wait for the lease to end.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
+    /// can't be reached or refuses the operation. If this call fails or its future is
+    /// dropped, the store may still have taken them, which then wait for the lease to
+    /// end.
     fn claim(
         &self,
         kind: TaskKind,
@@ -39,7 +41,8 @@ pub trait TaskStore: Send + Sync + 'static {
     ///
     /// # Errors
     ///
-    /// Fails when the store does.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
+    /// can't be reached or refuses the operation.
     fn complete(&self, claim: &Claim) -> impl Future<Output = PortResult<Written>> + Send;
 
     /// Makes a task due again after `delay`, keeping `error`, what it failed with, in
@@ -47,7 +50,8 @@ pub trait TaskStore: Send + Sync + 'static {
     ///
     /// # Errors
     ///
-    /// Fails when the store does.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
+    /// can't be reached or refuses the operation.
     fn retry(
         &self,
         claim: &Claim,
@@ -60,7 +64,8 @@ pub trait TaskStore: Send + Sync + 'static {
     ///
     /// # Errors
     ///
-    /// Fails when the store does.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
+    /// can't be reached or refuses the operation.
     fn give_up(
         &self,
         claim: &Claim,
@@ -71,7 +76,8 @@ pub trait TaskStore: Send + Sync + 'static {
     ///
     /// # Errors
     ///
-    /// Fails when the store does.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
+    /// can't be reached or refuses the operation.
     fn stats(&self, kind: TaskKind) -> impl Future<Output = PortResult<TaskStats>> + Send;
 }
 

@@ -130,6 +130,8 @@ impl Sqlite {
     ///
     /// Fails when:
     ///
+    /// - the file can't be opened or created, or no connection comes within
+    ///   `acquire_timeout`;
     /// - the file's directory isn't there, as the app doesn't create it, so a volume
     ///   that isn't mounted fails here rather than leaving the database somewhere it
     ///   doesn't last;
