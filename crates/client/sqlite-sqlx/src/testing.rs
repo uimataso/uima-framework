@@ -39,7 +39,8 @@ impl TestSqlite {
     ///
     /// # Panics
     ///
-    /// If the directory can't be made or a migration fails.
+    /// If the directory can't be made or isn't UTF-8, the template database can't be
+    /// opened, or a migration fails.
     pub async fn new(migrator: &Migrator) -> Self {
         let dir = tempfile::Builder::new()
             .prefix("uima-test-sqlite")

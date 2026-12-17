@@ -111,7 +111,8 @@ impl<S: Source> Sqlite<S> {
     /// # Errors
     ///
     /// On the pool, fails with a [`Failure`](uima_core::Failure) when no connection
-    /// comes within `acquire_timeout`. In a transaction it fails as
+    /// comes within `acquire_timeout`, opening a new connection fails, or the pool was
+    /// closed through [`pool`](Sqlite::pool). In a transaction it fails as
     /// [`Other`](uima_core::FailureKind::Other), rather than waiting, while a
     /// connection taken before is still held, as one taken while calling another port
     /// of the same transaction would wait for itself.
