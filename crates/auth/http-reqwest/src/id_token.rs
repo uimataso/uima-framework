@@ -82,8 +82,12 @@ impl IdTokenVerifier {
 
     /// Why `claims` are refused at `now`, if they are.
     fn check(&self, claims: &Claims, now: Timestamp) -> Result<(), &'static str> {
-        let earliest = now - Self::CLOCK_SKEW;
-        let latest = now + Self::CLOCK_SKEW;
+        let (Ok(earliest), Ok(latest)) = (
+            now.checked_sub(Self::CLOCK_SKEW),
+            now.checked_add(Self::CLOCK_SKEW),
+        ) else {
+            return Err("is checked at a time too near the end of time");
+        };
         if claims.iss != self.issuer.as_str() {
             Err("is from another issuer")
         } else if claims.aud != self.audience {
