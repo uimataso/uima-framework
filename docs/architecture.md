@@ -115,11 +115,6 @@ group's name.
 
 U-FW-CRATE-NAME picks from these patterns, in order:
 
-- **Built around an edge library: `<purpose>-<library>`.** A crate is built around a library when
-  apps call it directly or the crate's public API is made of its types, as with
-  `log-tracing-subscriber` (apps set up `tracing-subscriber`) and `http-axum` (apps build axum
-  `Router`s). A library that only lends the crate a few types, as utoipa does `http-axum-api`, stays
-  out of the name. A replacement library gets its own crate beside the old one, `<purpose>-<new>`.
 - **A client: `<system>-<library>`** in `client/`, as `client/postgres-sqlx`.
 - **An impl: `<port>-<client>`**, in the port's group with its directory named for the client, as
   `job/postgres-sqlx`. An impl works with only one client, so a second client for the same system
@@ -128,6 +123,11 @@ U-FW-CRATE-NAME picks from these patterns, in order:
   `http-axum-api` is the JSON API layer of `http-axum`.
 - **A purpose built on another group's crate: `<purpose>-<that crate's directory>`**, in the
   purpose's group. `auth/axum-api` gives the handlers of `http/axum-api` the request's access token.
+- **Built around an edge library: `<purpose>-<library>`.** A crate is built around a library when
+  apps call it directly or the crate's public API is made of its types, as with
+  `log-tracing-subscriber` (apps set up `tracing-subscriber`) and `http-axum` (apps build axum
+  `Router`s). A library that only lends the crate a few types, as utoipa does `http-axum-api`, stays
+  out of the name. A replacement library gets its own crate beside the old one, `<purpose>-<new>`.
 - **Proc macros: `<name>-macro`**, named for the crate or concept whose items its macros generate
   code for.
 - **Otherwise a plain name** for what the crate does, also when it is built around a base library or
@@ -196,7 +196,8 @@ it in SQLite.
   - In SQLite the tables stay in the app's file, where the app's transaction writes them together
     with its own.
 - **How to check**: manual.
-  - Review: look for a table name in a migration or query without the schema or `{prefix}`.
+  - Review: look for a Postgres query naming a table without the schema, a Postgres migration naming
+    a schema, which `migrate_in` sets for it, and a SQLite migration or query without `{prefix}`.
 
 ### U-FW-MIGRATIONS-TABLE: A crate records its migrations in its own table
 
@@ -228,7 +229,7 @@ trait named for the port with `On` (`TaskQueueOn`, `RefreshTokenIssuerOn`). It l
 connection it borrows, and a blanket impl makes every type with it a port too.
 
 - The impl crate gives a type that holds the settings but no connection. Its `on(&client)` lends the
-  port on the client's connection.
+  port, or the store the port is built on, on the client's connection.
 - The app keeps those settings beside its client, and implements the `On` trait once. Its context
   and its transaction then both serve the port.
 - The framework forwards each of the port's methods, so a method added to the port changes nothing
@@ -241,4 +242,5 @@ crates take it as a dev-dependency, and a dependency back on one would build tha
 types that don't match.
 
 A helper tied to one crate goes behind that crate's `testing` feature. One tied to no crate but with
-a heavy dependency gets a crate of its own, as `uima-migrations-lock` does for sqlx.
+a heavy dependency gets a crate of its own, as `uima-migrations-lock` does for sqlx, so a crate
+using `uima-testing` doesn't build it.

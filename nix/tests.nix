@@ -230,6 +230,17 @@ let
         ];
       };
     };
+    # A dependency the role doesn't allow is reported with the rule it breaks.
+    testCrateRoleMessage = {
+      expr = findRoleViolations {
+        a = {
+          role = "inside";
+          dependencies.b = { };
+        };
+        b.role = "wiring";
+      };
+      expected = [ "U-FW-ROLE: a: inside must not depend on b, which is wiring" ];
+    };
     # A crate that doesn't say its role, or says one there isn't.
     testCrateRoleUnknown = {
       expr =
