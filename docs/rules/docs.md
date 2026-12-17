@@ -112,14 +112,16 @@ errors, edge cases, rejected values, and contracts like cancellation, retries or
 
 ### U-DOC-SECTIONS: Errors, panics and safety get their own sections
 
-A public function that can fail has an `# Errors` section saying when, one that can panic has a
-`# Panics` section, and an `unsafe` one has a `# Safety` section with what the caller must uphold.
+By default, a public function that can fail has an `# Errors` section saying when, one that can
+panic has a `# Panics` section, and an `unsafe` one has a `# Safety` section with what the caller
+must uphold.
 
-- **Level**: must.
+- **Level**: should.
 - **Why**:
   - A caller finds how an item fails in the same place on every item, as in std's docs.
-  - Clippy's `missing_errors_doc`, `missing_panics_doc` and `missing_safety_doc` can check it.
 - **How to check**: manual.
+  - Tool: clippy's `missing_errors_doc`, `missing_panics_doc` and `missing_safety_doc` find a
+    missing section, run by hand until they are turned on.
   - Review: look for a public function returning `Result`, calling something that panics, or marked
     `unsafe`, without its section.
 - **Exceptions**: a panic that only a bug in the crate itself can cause, such as an `expect` on an
