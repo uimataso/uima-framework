@@ -138,7 +138,8 @@ fn case_name<F>(_: &F) -> String {
     if name.contains("{{closure}}") {
         return "a closure".to_owned();
     }
-    // `type_name` erases lifetimes, so a pointer starts with `fn(` or its ABI.
+    // `type_name` drops a pointer's `for<...>` binder, so a pointer starts with `fn(`
+    // or its ABI.
     if name.starts_with("fn(") || name.starts_with("extern \"") {
         return "a function pointer".to_owned();
     }
@@ -368,11 +369,6 @@ mod tests {
         check!(case_name(&passes::<fn() -> u8>) == "passes");
         // A `>` in a char const generic must not panic, whatever the name.
         check!(case_name(&passes_with_char::<'>'>).starts_with("passes_with_char"));
-        let pointer: fn(&Ctx) -> Pin<Box<dyn Future<Output = ()>>> = |_| Box::pin(async {});
-        check!(case_name(&pointer) == "a function pointer");
-        extern "C" fn takes_a_byte(_: u8) {}
-        let c_pointer: extern "C" fn(u8) = takes_a_byte;
-        check!(case_name(&c_pointer) == "a function pointer");
         check!(case_name(&fails_a_check) == "fails_a_check");
     }
 
@@ -392,5 +388,14 @@ mod tests {
     #[test]
     fn a_closure_case_is_named_a_closure() {
         check!(case_name(&async |_: &Ctx| {}) == "a closure");
+    }
+
+    #[test]
+    fn a_function_pointer_case_is_named_a_function_pointer() {
+        let pointer: fn(&Ctx) -> Pin<Box<dyn Future<Output = ()>>> = |_| Box::pin(async {});
+        check!(case_name(&pointer) == "a function pointer");
+        extern "C" fn takes_a_byte(_: u8) {}
+        let c_pointer: extern "C" fn(u8) = takes_a_byte;
+        check!(case_name(&c_pointer) == "a function pointer");
     }
 }
