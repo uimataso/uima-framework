@@ -21,29 +21,40 @@ impl Invitation {
 
 By default, write a doc comment for the reader who uses the item, describing what they can observe
 in their terms. How the item works inside, such as its private helpers, constants and algorithms,
-stays in the code, in a `//` comment where it needs one.
+stays in the code, in a `//` comment where it needs one. Why the item was designed so goes in the
+commit message.
 
 - **Level**: should.
 - **Why**:
-  - The caller learns how to use the item without reading how it is built.
+  - The caller learns how to use the item without reading how it is built or how it came to be.
   - The doc doesn't change when the implementation does, so it doesn't go stale, and the
     implementation can change, as Go's `sort.Sort` can switch algorithms because its doc names none.
 - **How to check**: manual.
-  - Review: look for a doc that names a private item, or explains how the code works inside.
+  - Review: look for a doc that names a private item, explains how the code works inside, or says
+    why the design is so, often in a clause starting "so" or "since".
 - **Example**:
 
   ```rust
-  // Bad
-  /// Uses up one redemption of the invitation.
+  // Bad: how it works inside, and how far node clocks shift it
+  /// How long after a token was traded that it is taken again, within
+  /// [`RefreshGrace::MIN`]`..=`[`RefreshGrace::MAX`], none to a minute.
   ///
-  /// Calls `check_not_expired`, then decrements `uses_left` with `take_one_use`.
+  /// It runs from the time of the refresh that traded the token to the time of the
+  /// next, so it shifts by as much as the clocks of the nodes that refresh drift
+  /// apart. A longer one lets a stolen token traded within it go unnoticed.
 
   // Good
-  /// Uses up one redemption of the invitation.
+  /// How long after a token was traded that it is taken again, within
+  /// [`RefreshGrace::MIN`]`..=`[`RefreshGrace::MAX`], none to a minute.
   ///
-  /// # Errors
-  ///
-  /// Fails with `RedeemError::Expired` once the invitation has expired.
+  /// A longer one lets a stolen token traded within it go unnoticed.
+
+  // Bad: why it was designed so
+  /// A limit above the max is taken as the max, so lowering the max later doesn't
+  /// turn a client's request into an error.
+
+  // Good
+  /// A limit above the max is taken as the max.
   ```
 
 ### U-DOC-SUMMARY: Open with one sentence
