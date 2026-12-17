@@ -11,5 +11,6 @@
 # cargo-mutants output
 /mutants.out*
 
-# Claude Code session files
-/.claude/
+# Claude Code session files; its skills are committed
+/.claude/*
+!/.claude/skills/
