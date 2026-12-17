@@ -154,7 +154,8 @@ A point in time is a `jiff::Timestamp` and a length of time is a `std::time::Dur
 - **How to check**: partly automated.
   - Lint: clippy's `disallowed-types` in `clippy.toml` rejects `SystemTime`, `SignedDuration` and
     `Span`.
-  - Review: look for another time crate, or an integer that holds a time.
+  - Review: look for another time crate, an integer that holds a time, or a `Span` or
+    `SignedDuration` the code never names, such as from `5.seconds()` or `duration_until`.
 - **Exceptions**:
   - An integer where a time enters or leaves, such as a database column or a JSON field, or the
     argument of a test helper, such as `advance(5)` or `set(-3600)`.
@@ -192,9 +193,11 @@ The current time comes from a `Clock` in the context, through `HasClock`, never 
 - **Level**: must.
 - **Why**:
   - A test controls the time with a `SimulatedClock`.
-- **How to check**: automated.
-  - Lint: clippy's `disallowed-methods` in `clippy.toml` rejects `Timestamp::now()` and
-    `ZonedDateTime::now()`. Clippy doesn't lint a doc example.
+- **How to check**: partly automated.
+  - Lint: clippy's `disallowed-methods` in `clippy.toml` rejects `Timestamp::now()`,
+    `ZonedDateTime::now()`, and std's `SystemTime::now()` and `SystemTime::elapsed()`. Clippy
+    doesn't lint a doc example.
+  - Review: look for the current time read another way, such as another time crate's `now`.
 - **Exceptions**:
   - `SystemClock`, the `Clock` that reads it, and its tests.
   - A doc example, which shows how to use the item rather than testing it.
@@ -212,7 +215,8 @@ Measuring or waiting out a length of time, such as a timeout or a retry delay, a
 - **How to check**: partly automated.
   - Lint: clippy's `disallowed-types` and `disallowed-methods` in `clippy.toml` reject std's
     `Instant` and `thread::sleep`.
-  - Review: look for a length measured from two `Clock` readings.
+  - Review: look for a length measured from two `Clock` readings, or std's clock reached another
+    way, such as `into_std()` or a std `*_timeout` wait.
 - **Exceptions**: a test that has to block the runtime's thread, such as holding up a driver so its
   reply goes unread, uses `std::thread::sleep` on the real clock, which the paused clock can't do.
 

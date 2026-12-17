@@ -311,6 +311,8 @@ entries, and one that uses `uima-client-http-reqwest` the reqwest entries.
     # The current time comes from a Clock, and a wait from tokio's clock.
     { path = "jiff::Timestamp::now", reason = "U-CLOCK: read the time from a Clock" },
     { path = "jiff::ZonedDateTime::now", reason = "U-CLOCK: read the time from a Clock" },
+    { path = "std::time::SystemTime::now", reason = "U-CLOCK: read the time from a Clock" },
+    { path = "std::time::SystemTime::elapsed", reason = "U-CLOCK: read the time from a Clock" },
     { path = "std::thread::sleep", reason = "U-TOKIO-TIME: wait with tokio::time::sleep" },
     # With uima-client-http-reqwest: a request sent around HttpClient::send has no log or metrics,
     # and its errors hold the URL.
