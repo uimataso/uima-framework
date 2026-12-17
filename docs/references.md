@@ -2,7 +2,7 @@
 
 The standards the framework follows, for an app to read when it works on the same thing, and
 background reading for writing Rust. Each standard's entry says what the framework takes from it;
-the crate's rustdoc says how.
+each crate's rustdoc says how.
 
 ## Auth
 
@@ -16,8 +16,9 @@ the crate's rustdoc says how.
 - [RFC 7515][rfc7515], JSON Web Signature. Section 4.1.9 is why `application/at+jwt` counts as
   `at+jwt`.
 - [RFC 9700][rfc9700], OAuth 2.0 security best current practice. As section 4.14.2 recommends, a
-  refresh token rotates on each refresh, a spent one traded again past a short grace revokes its
-  whole sign-in, and a sign-in expires once it goes too long without a refresh.
+  refresh token rotates on each refresh, a spent one traded again revokes its whole sign-in, and a
+  sign-in expires once it goes too long without a refresh. The framework also takes the last spent
+  one again within a short grace, which the RFC doesn't have; `RefreshGrace::ZERO` turns it off.
 - [RFC 7009][rfc7009], token revocation. `RefreshTokenIssuer::revoke` gives `None`, not an error,
   for a token it doesn't know, so a sign-out endpoint can answer success for it, as section 2.2
   asks.
