@@ -37,8 +37,7 @@ declarations, never at the end where the inline suite was.
 
 - **Level**: must.
 - **Why**:
-  - Moving an inline suite to a file leaves its declaration at the end, apart from the file's other
-    submodules, which are listed in one place at the top.
+  - A file's submodules are listed in one place at the top, so a reader finds `tests` with the rest.
 - **How to check**: manual.
   - Review: when a suite moves to a file, look at where its `mod tests;` is.
 
@@ -117,6 +116,8 @@ Tests assert with `uima_testing::check!` and `uima_testing::assert!`, never `std
     `std::assert_ne!`.
   - Review: `std::assert!` stays allowed because code outside tests checks invariants with it, so
     look in `tests` modules for `assert!` without `use uima_testing::assert` in scope.
+- **Exceptions**: a doc example asserts with std's macros, which every reader knows, since it shows
+  how to use the item rather than testing it.
 - **Example**:
 
   ```rust
