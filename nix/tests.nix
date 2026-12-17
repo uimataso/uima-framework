@@ -851,7 +851,7 @@ in
         root = ./tests/warning;
       }).checks.clippy;
 
-  # rustdoc's warnings are errors, and the failure names the rule: a crate
+  # rustdoc's warnings are errors, and the failure names the rule. A crate
   # with a link that doesn't resolve fails the check.
   test-doc =
     failsWith "U-DOC-LINKS"

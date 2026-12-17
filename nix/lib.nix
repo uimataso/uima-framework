@@ -78,6 +78,19 @@ let
         }
       );
 
+      # The dependencies the doc check reads, without the dev-dependencies,
+      # which change some dependencies' features and so make cargo doc
+      # rebuild them over `cargoArtifacts`.
+      docArtifacts = craneLib.buildDepsOnly (
+        common
+        // {
+          # buildDepsOnly adds `-deps`.
+          pname = "${name}-doc";
+          cargoCheckExtraArgs = "--workspace --all-features";
+          doCheck = false;
+        }
+      );
+
       # The node flake.lock locks the `uima` input at, and the framework's
       # owner and rev when it is locked from github; a local override has no
       # rev to pin the actions to.
@@ -171,7 +184,7 @@ let
           doc = craneLib.cargoDoc (
             common
             // {
-              inherit cargoArtifacts;
+              cargoArtifacts = docArtifacts;
               RUSTDOCFLAGS = "-D warnings";
               # cargoDoc's own, with a failure that names the rule the check
               # enforces.
