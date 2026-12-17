@@ -34,14 +34,15 @@ A flake sees only files git tracks, so `git add` each new file before running a 
    parameters are in [`nix/lib.nix`](../../../nix/lib.nix), and place its parts with `eachSystem`,
    adding any other check or app with `//`, as this repo's [`flake.nix`](../../../flake.nix) does.
    Pass `extraSrc` for each file the build or a test reads besides Rust and Cargo files, such as
-   `migrations/` (U-MIGRATIONS-LOCK) or a fixture. Done when, with `flake.lock` tracked,
-   `nix flake show` lists `checks.<system>.actions` and `apps.<system>.sync-actions`, and
-   `nix build .#<service>` builds.
+   `migrations/` or a fixture. Done when, with `flake.lock` tracked, `nix flake show` lists
+   `checks.<system>.actions` and `apps.<system>.sync-actions`, and `nix build .#<service>` builds.
 3. **Copied files.** Copy from this repo, then adjust:
    - `.config/nextest.toml`, `.envrc` and `.gitignore`;
    - `[workspace.lints]` from `Cargo.toml`, with `[lints] workspace = true` in every crate
      (U-LINTS), and no `rust-version` (U-RUST-VERSION);
-   - `clippy.toml` from U-CLIPPY-TOML's example, with the lists for the crates the service uses;
+   - with migrations, a committed `migrations/migrations.lock` and a test calling
+     `uima_migrations_lock::check_migrations_lock` (U-MIGRATIONS-LOCK); \1, with the lists for the
+     crates the service uses;
    - the `justfile` recipes (U-RECIPES). Drop `test-nix` from `test` until the service has a
      `test-*` check, as it fails when there is none, drop `cargo test --doc` until a crate has a
      library target, and drop `mutants` unless `cargo-mutants` is in `devPackages`.
