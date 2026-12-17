@@ -100,7 +100,7 @@ impl TestPostgres {
     ///
     /// # Panics
     ///
-    /// If the database can't be created or connected to, or `config` is invalid.
+    /// If the database can't be created or connected to.
     pub async fn isolated_with(&self, config: &PostgresConfig) -> Postgres {
         let name = format!("case_{}", self.created.fetch_add(1, Ordering::Relaxed));
         // `name` and `TEMPLATE` are fixed identifiers, never input.

@@ -175,7 +175,7 @@ impl Postgres {
     ///
     /// # Errors
     ///
-    /// Fails when it can't connect, or a migration fails.
+    /// Fails when it can't connect within `acquire_timeout`, or a migration fails.
     pub async fn migrate(&self, migrator: &Migrator) -> anyhow::Result<()> {
         let pool = self.migrating(None).await?;
         let migrated = migrator.run(&pool).await;

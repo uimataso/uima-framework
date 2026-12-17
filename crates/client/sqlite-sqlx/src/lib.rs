@@ -184,7 +184,7 @@ impl Sqlite {
     ///
     /// # Errors
     ///
-    /// Fails when a migration fails.
+    /// Fails when no connection comes within `acquire_timeout`, or a migration fails.
     pub async fn migrate(&self, migrator: &Migrator) -> anyhow::Result<()> {
         migrator
             .run(self.pool())
@@ -202,9 +202,9 @@ impl Sqlite {
     ///
     /// # Errors
     ///
-    /// Fails when a migration fails, has no placeholder, or has what looks like a
-    /// misspelled one, such as `{prefx}`, since its names would then clash with another
-    /// prefix's.
+    /// Fails when no connection comes within `acquire_timeout`, or a migration fails,
+    /// has no placeholder, or has what looks like a misspelled one, such as `{prefx}`,
+    /// since its names would then clash with another prefix's.
     pub async fn migrate_in(
         &self,
         prefix: &TablePrefix,

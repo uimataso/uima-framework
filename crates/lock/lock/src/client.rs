@@ -27,9 +27,9 @@ pub trait Lock: Send + Sync {
     ///
     /// # Panics
     ///
-    /// When the store's provider panics minting the lease's token, as the Postgres and
-    /// SQLite ones do when the OS can't give random bytes or the system clock is before
-    /// 1970.
+    /// When the store's provider panics minting the lease's token, as each of the
+    /// framework's providers does when the OS can't give random bytes or the system
+    /// clock is before 1970.
     fn try_lock(&self, key: &LockKey, ttl: Ttl)
     -> impl Future<Output = PortResult<TryLock>> + Send;
 }
