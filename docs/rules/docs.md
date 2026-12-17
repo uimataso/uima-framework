@@ -429,9 +429,11 @@ Never use emoji in text.
 - **Why**:
   - Emoji are decoration, and add no meaning.
 - **How to check**: partly automated.
-  - CI: the `test-text-chars` flake check fails on an emoji in a Markdown file outside code, or in a
-    comment line of code, outside backticks.
-  - Review: look for emoji in a change's commit message and PR description.
+  - CI (this repo only): the `test-text-chars` flake check fails on an emoji in a Markdown file
+    outside code, or in a comment line of code or of another file commented with `#`, such as the
+    `justfile`, outside backticks.
+  - Review: look for emoji in a trailing or block comment, in a file the check doesn't read, and in
+    a change's commit message and PR description.
 - **Exceptions**: a value the code handles, such as test data.
 - **Example**:
 
@@ -448,11 +450,13 @@ Never use em or en dashes, or `--`, in a sentence.
 - **Why**:
   - A comma, semicolon or parentheses reads better.
 - **How to check**: partly automated.
-  - CI: the `test-text-chars` flake check fails on `—` or `–` in a Markdown file outside code, or in
-    a comment line of code, outside backticks.
-  - Review: look for `--` in a sentence, and for `—` or `–` in a change's commit message and PR
-    description.
-- **Exceptions**: `--` in code, such as a command's flag.
+  - CI (this repo only): the `test-text-chars` flake check fails on `—` or `–` in a Markdown file
+    outside code, or in a comment line of code or of another file commented with `#`, such as the
+    `justfile`, outside backticks.
+  - Review: look for `--` in a sentence, and for `—` or `–` in a trailing or block comment, in a
+    file the check doesn't read, and in a change's commit message and PR description.
+- **Exceptions**: `--` in code, such as a command's flag, and Chinese text, such as a `*.zh-TW.md`
+  file, which uses `——`, `……` and `“”` as its own punctuation.
 - **Example**:
 
   ```text
@@ -505,10 +509,13 @@ Always use straight quotes and `...`, never curly quotes or the ellipsis charact
   - Code needs straight quotes, and tools that turn them curly often get it wrong.
   - In review it's hard to see whether a mark is straight or curly.
 - **How to check**: partly automated.
-  - CI: the `test-text-chars` flake check fails on `‘`, `’`, `“`, `”` or `…` in a Markdown file
-    outside code, or in a comment line of code, outside backticks.
-  - Review: look for them in a change's commit message and PR description.
-- **Exceptions**: a value the code handles, such as the `…` a truncated text ends with.
+  - CI (this repo only): the `test-text-chars` flake check fails on `‘`, `’`, `“`, `”` or `…` in a
+    Markdown file outside code, or in a comment line of code or of another file commented with `#`,
+    such as the `justfile`, outside backticks.
+  - Review: look for them in a trailing or block comment, in a file the check doesn't read, and in a
+    change's commit message and PR description.
+- **Exceptions**: a value the code handles, such as the `…` a truncated text ends with, and Chinese
+  text, such as a `*.zh-TW.md` file, which uses `——`, `……` and `“”` as its own punctuation.
 - **Example**:
 
   ```text

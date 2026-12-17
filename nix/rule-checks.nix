@@ -30,15 +30,17 @@ writeShellApplication {
     }
 
     # U-NO-EMOJI, U-NO-DASH and U-ASCII-PUNCT, in Markdown outside code, and
-    # in the comment lines of code. docs/rules/docs.md is the rules' own text.
+    # in the comment lines of code and of the files commented with `#`.
+    # docs/rules/docs.md is the rules' own text.
     text() {
       # The program's `$` are awk's, not the shell's.
       # shellcheck disable=SC2016
       find . -type f \( -name '*.md' -o -name '*.rs' -o -name '*.nix' -o -name '*.toml' \
-        -o -name '*.sql' -o -name '*.yaml' -o -name '*.yml' \) ! -path ./docs/rules/docs.md \
+        -o -name '*.sql' -o -name '*.yaml' -o -name '*.yml' -o -name justfile -o -name .envrc \
+        -o -name .gitignore \) ! -path ./docs/rules/docs.md \
         -printf '%P\0' | sort -z | xargs -0 -r awk '
           BEGIN {
-            # Any character from U+1F000 up, U+FE0F, which shows the one
+            # Any character from U+1F000 to U+1FFFF, U+FE0F, which shows the one
             # before it as an emoji, and the characters below U+1F000 shown
             # as emoji without it (Emoji_Presentation), as UTF-8 bytes.
             emoji = "\xF0\x9F|\xEF\xB8\x8F|\xE2\x8C[\x9A\x9B]|\xE2\x8F[\xA9-\xAC\xB0\xB3]" \
@@ -62,7 +64,7 @@ writeShellApplication {
             sub(/^[ \t]*/, "", run)
             if (fence == "") {
               fence = run
-            } else if (substr(run, 1, 1) == substr(fence, 1, 1) && length(run) >= length(fence) && $0 ~ /^[ \t]*[`~]+[ \t]*$/) {
+            } else if (substr(run, 1, 1) == substr(fence, 1, 1) && length(run) >= length(fence) && $0 ~ /^[ \t]*[`~]+[ \t\r]*$/) {
               fence = ""
             }
             next
@@ -93,18 +95,23 @@ writeShellApplication {
         '
     }
 
-    # U-NO-TEST-PATH, for a `#[path]` attribute that starts its line, and
-    # U-TEST-ONLY-KEY.
+    # U-NO-TEST-PATH, for a `#[path]` attribute that starts its line, also
+    # in a `cfg_attr` on that line, and U-TEST-ONLY-KEY, for a private key in
+    # a crate's testdata/.
     test_files() {
-      matches -rnE --include='*.rs' '^[[:space:]]*#\[path' crates | sort -t: -k1,1 -k2,2n |
+      matches -rnE --include='*.rs' '^[[:space:]]*#\[(path|cfg_attr\(.*[(,][[:space:]]*path[[:space:]]*=)' crates | sort -t: -k1,1 -k2,2n |
         sed -E 's/^([^:]*:[0-9]*):.*/U-NO-TEST-PATH: \1: a #[path] attribute/'
       find . -type f \( -name '*_test.rs' -o -name '*_tests.rs' \) -printf '%P\n' | sort |
         sed 's/.*/U-NO-TEST-PATH: &: tests in a file named for a topic/'
-      matches -rlE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' crates | sort | while read -r file; do
-        if [[ ''${file##*/} != test-only-* ]]; then
-          echo "U-TEST-ONLY-KEY: $file: a private key not named test-only-*"
-        fi
-      done
+      mapfile -t testdata < <(find crates -mindepth 3 -maxdepth 3 -type d -name testdata)
+      if ((''${#testdata[@]} > 0)); then
+        matches -rlE -e '-----BEGIN [A-Z ]*PRIVATE KEY[A-Z ]*-----' "''${testdata[@]}" | sort |
+          while read -r file; do
+            if [[ ''${file##*/} != test-only-* ]]; then
+              echo "U-TEST-ONLY-KEY: $file: a private key not named test-only-*"
+            fi
+          done
+      fi
     }
 
     # U-FW-MIGRATIONS-TABLE, for each table name given as a literal.

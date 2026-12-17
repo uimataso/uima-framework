@@ -874,6 +874,7 @@ in
   # Emoji, em and en dashes, curly quotes and the ellipsis character are
   # fine in code, in backticks, in the rules' own text, and, all but emoji, in
   # Chinese, as are `--` and symbols that aren't emoji, such as a check mark.
+  # A fence with an info string doesn't close a block.
   test-rule-text-passes = ruleCheckPrints "test-rule-text-passes" "text" ''
     put docs/rules/docs.md '\xe2\x80\x94 \xe2\x80\xa6 \xf0\x9f\x8e\x89\n'
     put docs/a.md 'Run `a \xe2\x80\x94 b` with --all.\n\n````markdown\n```\n\xe2\x80\x9cx\xe2\x80\x9d\n```\n````\n\n~~~\n\xe2\x9c\x85\n~~~\n'
@@ -883,22 +884,30 @@ in
     put a.sql 'SELECT \x27\xe2\x80\x94\x27; -- a comment\n'
     put a.nix 'x = "\xe2\x80\x94"; # `\xe2\x80\x94`\n'
     put a.txt '\xe2\x80\x94\n'
+    put docs/nested.md '```\n```rust\n\xe2\x80\x9c\n```\n'
   '' "";
   # Each is found on its own line, in Markdown, in Markdown after a code
-  # block and in a comment line of each kind of code.
+  # block, also one whose fence ends in CRLF, and in a comment line of each
+  # kind of file read.
   test-rule-text-fails =
     ruleCheckPrints "test-rule-text-fails" "text"
       ''
-        put docs/a.md 'a \xe2\x80\x94 b\n```\nx\n```\n\xe2\x80\x9cquoted\xe2\x80\x9d `\xe2\x80\x94`\n\xe2\x9c\x85 done \xf0\x9f\x8e\x89\n'
+        put docs/a.md 'a \xe2\x80\x94 b\n```\nx\n```\n\xe2\x80\x9cquoted\xe2\x80\x9d `\xe2\x80\x94`\n\xe2\x9c\x85 done \xf0\x9f\x8e\x89\n\xe2\x80\x98\n\xe2\x80\x9c\n'
         put docs/b.zh-TW.md '\xf0\x9f\x8e\x89 \xe2\x80\x94\n'
+        put docs/crlf.md '```\r\nx\r\n```\r\n\xe2\x80\x94\r\n'
         put src/a.rs '// a \xe2\x80\x93 b\n    /// it\xe2\x80\x99s\n//! wait\xe2\x80\xa6\n'
         put a.nix '  # a \xe2\x80\x94 b\n'
         put a.toml '# a \xe2\x80\x94 b\n# \xe2\x9d\xa4\xef\xb8\x8f\n'
         put a.sql '-- a \xe2\x80\x94 b\n'
         put a.yaml '# \xe2\xad\x90 \xe2\x80\x94\n'
         put a.yml '# \xe2\x80\x9d\n'
+        put justfile '# a \xe2\x80\x94 b\n'
+        put .gitignore '# a \xe2\x80\x94 b\n'
+        put .envrc '# a \xe2\x80\x94 b\n'
       ''
       ''
+        U-NO-DASH: .envrc:1: an em or en dash
+        U-NO-DASH: .gitignore:1: an em or en dash
         U-NO-DASH: a.nix:1: an em or en dash
         U-NO-DASH: a.sql:1: an em or en dash
         U-NO-DASH: a.toml:1: an em or en dash
@@ -909,16 +918,23 @@ in
         U-NO-DASH: docs/a.md:1: an em or en dash
         U-ASCII-PUNCT: docs/a.md:5: a curly quote or the ellipsis character
         U-NO-EMOJI: docs/a.md:6: an emoji
+        U-ASCII-PUNCT: docs/a.md:7: a curly quote or the ellipsis character
+        U-ASCII-PUNCT: docs/a.md:8: a curly quote or the ellipsis character
         U-NO-EMOJI: docs/b.zh-TW.md:1: an emoji
+        U-NO-DASH: docs/crlf.md:4: an em or en dash
+        U-NO-DASH: justfile:1: an em or en dash
         U-NO-DASH: src/a.rs:1: an em or en dash
         U-ASCII-PUNCT: src/a.rs:2: a curly quote or the ellipsis character
         U-ASCII-PUNCT: src/a.rs:3: a curly quote or the ellipsis character
       '';
 
-  # Tests in the module's `tests`, and keys named `test-only-*`.
+  # Tests in the module's `tests`, and keys in testdata/ named `test-only-*`;
+  # a key outside testdata/, such as one in a doc, isn't one to rename.
   test-rule-test-files-passes = ruleCheckPrints "test-rule-test-files-passes" "test-files" ''
     put crates/a/b/src/tests.rs '#[test]\nfn a() {}\n'
-    put crates/a/b/src/lib.rs '#[cfg(test)]\nmod tests;\n// `#[path]` is never used.\n'
+    put crates/a/b/src/lib.rs '#[cfg(test)]\nmod tests;\n// `#[path]` is never used.\n#[cfg_attr(test, derive(Debug))]\nstruct A;\n'
+    put crates/a/b/src/keys.rs 'const KEY: &str = "-----BEGIN EC PRIVATE KEY-----";\n'
+    put crates/a/b/README.md 'A key starts with -----BEGIN PRIVATE KEY-----.\n'
     put crates/a/b/testdata/test-only-key.pem '-----BEGIN PRIVATE KEY-----\n'
     put crates/a/b/testdata/public.pem '-----BEGIN PUBLIC KEY-----\n'
     put crates/a/b/testdata/notes.txt 'BEGIN PRIVATE KEY\n'
@@ -926,21 +942,23 @@ in
   test-rule-test-files-fails =
     ruleCheckPrints "test-rule-test-files-fails" "test-files"
       ''
-        put crates/a/b/src/lib.rs '\n\n\n\n\n\n\n\n#[path = "x.rs"]\nmod a;\n#[path = "y.rs"]\nmod b;\n'
+        put crates/a/b/src/lib.rs '\n\n\n\n\n\n\n\n#[path = "x.rs"]\nmod a;\n#[path = "y.rs"]\nmod b;\n    #[path = "z.rs"]\nmod c;\n#[cfg_attr(test, path = "w.rs")]\nmod d;\n'
         put crates/a/b/src/parse_test.rs '\n'
         put crates/a/b/tests/store_tests.rs '\n'
         put nix/x_test.rs '\n'
         put crates/a/b/testdata/key.pem '-----BEGIN RSA PRIVATE KEY-----\n'
-        put crates/a/b/src/keys.rs 'const KEY: &str = "-----BEGIN EC PRIVATE KEY-----";\n'
+        put crates/a/b/testdata/key.asc '-----BEGIN PGP PRIVATE KEY BLOCK-----\n'
         put crates/a/b/testdata/only-test-key.pem '-----BEGIN PRIVATE KEY-----\n'
       ''
       ''
         U-NO-TEST-PATH: crates/a/b/src/lib.rs:9: a #[path] attribute
         U-NO-TEST-PATH: crates/a/b/src/lib.rs:11: a #[path] attribute
+        U-NO-TEST-PATH: crates/a/b/src/lib.rs:13: a #[path] attribute
+        U-NO-TEST-PATH: crates/a/b/src/lib.rs:15: a #[path] attribute
         U-NO-TEST-PATH: crates/a/b/src/parse_test.rs: tests in a file named for a topic
         U-NO-TEST-PATH: crates/a/b/tests/store_tests.rs: tests in a file named for a topic
         U-NO-TEST-PATH: nix/x_test.rs: tests in a file named for a topic
-        U-TEST-ONLY-KEY: crates/a/b/src/keys.rs: a private key not named test-only-*
+        U-TEST-ONLY-KEY: crates/a/b/testdata/key.asc: a private key not named test-only-*
         U-TEST-ONLY-KEY: crates/a/b/testdata/key.pem: a private key not named test-only-*
         U-TEST-ONLY-KEY: crates/a/b/testdata/only-test-key.pem: a private key not named test-only-*
       '';
