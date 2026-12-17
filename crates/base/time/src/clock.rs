@@ -1,5 +1,8 @@
 use jiff::{RoundMode, Timestamp, TimestampRound, Unit};
 
+#[cfg(feature = "testing")]
+pub mod contract;
+
 /// Where the app gets the current time.
 ///
 /// The app reads it from its context, so a test can set the time with a
@@ -68,6 +71,28 @@ mod tests {
 
         check!(now.subsec_nanosecond() % 1000 == 0);
         check!(now.duration_until(Timestamp::now()).as_secs() < 5);
+    }
+
+    #[cfg(feature = "testing")]
+    #[tokio::test]
+    async fn the_system_clock_passes_the_contract() {
+        contract::run_all(async || SystemClock).await;
+    }
+
+    #[cfg(feature = "testing")]
+    #[tokio::test]
+    async fn the_contract_fails_a_clock_finer_than_a_microsecond() {
+        struct Nanos;
+
+        impl Clock for Nanos {
+            fn now(&self) -> Timestamp {
+                Timestamp::now()
+            }
+        }
+
+        let ran = tokio::spawn(contract::run_all(async || Nanos)).await;
+
+        check!(ran.is_err_and(|error| error.is_panic()));
     }
 
     #[test]
