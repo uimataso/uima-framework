@@ -3,11 +3,13 @@
 ## Rustdoc
 
 A doc comment is the caller's contract, what they need to use the item correctly, most important
-first. The example below follows U-DOC-READER, U-DOC-SUMMARY and U-DOC-CONTRACT.
+first. The example below follows U-DOC-READER, U-DOC-SUMMARY, U-DOC-CONTRACT and U-DOC-SECTIONS.
 
 ```rust
 impl Invitation {
     /// Uses up one redemption of the invitation.
+    ///
+    /// # Errors
     ///
     /// Fails with `RedeemError::Expired` once the invitation has expired, and with
     /// `RedeemError::UsedUp` after `MAX_USES` redemptions.
@@ -38,18 +40,21 @@ stays in the code, in a `//` comment where it needs one.
   // Good
   /// Uses up one redemption of the invitation.
   ///
+  /// # Errors
+  ///
   /// Fails with `RedeemError::Expired` once the invitation has expired.
   ```
 
 ### U-DOC-SUMMARY: Open with one sentence
 
-By default, a doc comment opens with one sentence of what the item is or does. Many items need
-nothing more.
+By default, a doc comment opens with one sentence of what the item is or does, in the third person
+present ("Returns", not "Return"). Many items need nothing more.
 
 - **Level**: should.
 - **Why**:
   - rustdoc shows a doc's first paragraph as its summary in the module's item list and in search, so
     it has to stand alone.
+  - The third person reads as the item's description, as std's docs do.
 - **How to check**: manual.
   - Review: look for a doc whose first sentence doesn't say what the item is or does.
 - **Example**:
@@ -86,8 +91,40 @@ errors, edge cases, rejected values, and contracts like cancellation, retries or
   // Good
   /// Uses up one redemption of the invitation.
   ///
+  /// # Errors
+  ///
   /// Fails with `RedeemError::Expired` once the invitation has expired, and with
   /// `RedeemError::UsedUp` after `MAX_USES` redemptions.
+  ```
+
+### U-DOC-SECTIONS: Errors, panics and safety get their own sections
+
+A public function that can fail has an `# Errors` section saying when, one that can panic has a
+`# Panics` section, and an `unsafe` one has a `# Safety` section with what the caller must uphold.
+
+- **Level**: must.
+- **Why**:
+  - A caller finds how an item fails in the same place on every item, as in std's docs.
+  - Clippy's `missing_errors_doc`, `missing_panics_doc` and `missing_safety_doc` can check it.
+- **How to check**: manual.
+  - Review: look for a public function returning `Result`, calling something that panics, or marked
+    `unsafe`, without its section.
+- **Exceptions**: a panic that only a bug in the crate itself can cause, such as an `expect` on an
+  invariant the crate keeps.
+- **Example**:
+
+  ```rust
+  // Bad
+  /// Parses a cron expression. Fails with `CronError` on an unknown field.
+  pub fn parse(expr: &str) -> Result<Cron, CronError> { ... }
+
+  // Good
+  /// Parses a cron expression.
+  ///
+  /// # Errors
+  ///
+  /// Fails with `CronError` on an unknown field.
+  pub fn parse(expr: &str) -> Result<Cron, CronError> { ... }
   ```
 
 ### U-DOC-SIGNATURE: Let a long doc question the signature
@@ -107,7 +144,9 @@ narrower error type can carry it instead.
   // Bad
   /// Lists the users.
   ///
-  /// `limit` must be from 1 to 100, or this fails with `ListError::BadLimit`.
+  /// # Errors
+  ///
+  /// Fails with `ListError::BadLimit` unless `limit` is from 1 to 100.
   pub async fn list(&self, limit: u32) -> Result<Vec<User>, ListError> { ... }
 
   // Good
@@ -158,48 +197,53 @@ values.
 
   ```rust
   // Bad
+  /// # Errors
+  ///
   /// Returns an error if the time is off.
 
   // Good
+  /// # Errors
+  ///
   /// Fails with `ScheduleError::Drift` when the run starts more than `max_drift` late.
   ```
 
-### U-DOC-LINKS: Name and link only what the reader needs
+### U-DOC-LINKS: Link the items a doc mentions
 
-Consider naming a parameter only when its name leaves its meaning unclear. Link another item when
-the reader would be lost without it, or when it is where they would go next to explore the crate,
-such as the other half of a pair or the type to use instead; leave the other items unlinked.
+By default, link each item a doc mentions with an intra-doc link, such as ``[`SimulatedClock`]``,
+but not the item being documented.
 
-- **Level**: consider.
+- **Level**: should.
 - **Why**:
-  - Every name and link is one more thing to read, and the signature already shows the parameters
-    and links their types.
-  - A link to the next item lets the reader find what the crate offers without knowing its name.
+  - The reader can follow a mention to the item, and explore the crate from there without knowing
+    its names.
+  - rustdoc checks that an intra-doc link resolves, so a renamed item can't leave a stale name.
 - **How to check**: manual.
-  - Review: suggest cutting a parameter's name or a link the reader doesn't need, and adding one to
-    the item they would look for next.
+  - Review: look for an item named in backticks without a link.
 - **Example**:
 
   ```rust
-  // Bad: links what the signature already shows, and not the test clock
-  /// Reads the [`Timestamp`] from the system, as a [`Clock`].
+  // Bad
+  /// The `Clock` that reads the system's time. Tests use `SimulatedClock` instead.
   pub struct SystemClock;
 
   // Good
-  /// The `Clock` that reads the system's time. Tests use [`SimulatedClock`] instead.
+  /// The [`Clock`] that reads the system's time. Tests use [`SimulatedClock`] instead.
   pub struct SystemClock;
   ```
 
-### U-DOC-EXAMPLE: Add an example when it shows the use faster
+### U-DOC-EXAMPLE: Show a public item's use in a doctest
 
-Consider adding an example when it shows the use faster than prose can, such as how to call a macro
-or how types fit together.
+By default, a public module, type, trait, function and macro has an example that shows its use, or
+links one on another item. The example propagates errors with `?`, not `unwrap`.
 
-- **Level**: consider.
+- **Level**: should.
 - **Why**:
   - Examples run as doctests, so they stay correct.
+  - A reader copies an example as it is, and `?` is what their code should do.
 - **How to check**: manual.
-  - Review: suggest one where the prose explains how to call something.
+  - Review: look for a new public item without an example or a link to one, and for `unwrap` or
+    `expect` in an example.
+- **Exceptions**: an item whose use its signature and summary already show, such as a getter.
 - **Example**:
 
   ````rust
@@ -208,7 +252,8 @@ or how types fit together.
   /// ```
   /// uima_core::text!(pub DisplayName, len = 1..=32);
   ///
-  /// assert!(DisplayName::new("uima").is_ok());
+  /// let name = DisplayName::new("uima")?;
+  /// # Ok::<_, uima_core::Invalid<DisplayName>>(())
   /// ```
   ````
 
