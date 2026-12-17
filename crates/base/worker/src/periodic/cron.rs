@@ -45,7 +45,9 @@ impl CronSchedule {
     /// # Errors
     ///
     /// Fails with [`InvalidCronSchedule`] when `pattern` isn't a valid one of five
-    /// fields, such as one with seconds or a minute of 61.
+    /// fields, such as one with seconds or a minute of 61. A valid pattern that matches
+    /// no time, such as `0 0 30 2 *`, isn't an error here, but makes a
+    /// [`Runner`](crate::periodic::Runner) on it fail.
     pub fn new(pattern: &str, zone: NamedTimeZone) -> Result<Self, InvalidCronSchedule> {
         let cron = CronParser::builder()
             .seconds(Seconds::Disallowed)
