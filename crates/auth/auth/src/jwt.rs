@@ -322,10 +322,9 @@ fn is_access_typ(typ: &str) -> bool {
     subtype.eq_ignore_ascii_case(TYP)
 }
 
+/// What tests need, behind the `testing` feature.
 #[cfg(any(test, feature = "testing"))]
 pub mod testing {
-    //! A key for tests.
-
     use super::*;
 
     /// An [`Hs256AccessTokenKey`] with a fixed secret, issuer and TTL, for a test's
