@@ -1,6 +1,7 @@
 //! The cases an [`AccessTokenKey`] passes, run by each adapter.
 
 use std::collections::HashMap;
+use std::panic::AssertUnwindSafe;
 
 use serde_json::{Map, json};
 use uima_testing::{Cases, assert, check};
@@ -16,6 +17,10 @@ const MICRO: Duration = Duration::from_micros(1);
 const MONTH: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// Runs every case, each on its own key from `isolated`.
+///
+/// # Panics
+///
+/// When any case fails, once every case has run, listing each failed one.
 pub async fn run_all<C: HasAccessTokenKey>(isolated: impl AsyncFn() -> C) {
     let mut cases = Cases::new(&isolated);
     cases.run(a_signed_token_verifies_with_its_claims).await;
@@ -26,6 +31,7 @@ pub async fn run_all<C: HasAccessTokenKey>(isolated: impl AsyncFn() -> C) {
         .run(a_map_payload_holds_only_the_payload_s_fields)
         .await;
     cases.run(sign_refuses_what_a_token_can_t_hold).await;
+    cases.run(sign_panics_past_the_year_9999).await;
     cases.run(a_token_not_signed_by_the_key_is_invalid).await;
     cases.run(a_token_whose_payload_is_not_p_is_invalid).await;
 }
@@ -53,8 +59,13 @@ async fn a_token_s_times_are_whole_seconds_down<C: HasAccessTokenKey>(
 ) -> anyhow::Result<()> {
     let key = ctx.access_token_key();
 
-    // Before 1970 too, so a token isn't issued after its `now`.
-    for (now, second) in [(now(), NOW), (Timestamp::from_millisecond(-1500)?, -2)] {
+    // Down even just before the next second, and before 1970 too, so a token isn't
+    // issued after its `now`.
+    for (now, second) in [
+        (now(), NOW),
+        (Timestamp::from_millisecond(NOW * 1000 + 999)?, NOW),
+        (Timestamp::from_millisecond(-1500)?, -2),
+    ] {
         let issued = key.sign("user-7", &member(), now)?;
         let claims = key.verify::<Access>(issued.token.expose(), now)?;
 
@@ -126,6 +137,8 @@ async fn sign_refuses_what_a_token_can_t_hold<C: HasAccessTokenKey>(ctx: &C) {
     let key = ctx.access_token_key();
 
     check!(let Err(SignError::EmptySubject) = key.sign("", &member(), now()));
+    // Only an empty subject, as a blank one is kept as given.
+    check!(key.sign(" ", &member(), now()).is_ok());
     check!(let Err(SignError::NotAnObject) = key.sign("user-7", &7, now()));
     let unserializable = HashMap::from([((1, 2), 3)]);
     check!(let Err(SignError::Payload(_)) = key.sign("user-7", &unserializable, now()));
@@ -135,6 +148,16 @@ async fn sign_refuses_what_a_token_can_t_hold<C: HasAccessTokenKey>(ctx: &C) {
         check!(claim == name);
     }
     check!(key.sign("user-7", &json!({}), now()).is_ok());
+}
+
+async fn sign_panics_past_the_year_9999<C: HasAccessTokenKey>(ctx: &C) {
+    let key = ctx.access_token_key();
+
+    let signed = std::panic::catch_unwind(AssertUnwindSafe(|| {
+        key.sign("user-7", &member(), Timestamp::MAX)
+    }));
+
+    check!(signed.is_err());
 }
 
 async fn a_token_not_signed_by_the_key_is_invalid<C: HasAccessTokenKey>(

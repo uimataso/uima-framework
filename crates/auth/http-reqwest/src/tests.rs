@@ -42,6 +42,9 @@ async fn gives_the_user_a_token_was_issued_to() {
     check!(user.email.as_deref() == Some("amy@example.com"));
     check!(user.name.as_deref() == Some("Amy"));
     check!(user.provider == Some(SignInProvider::Google));
+    // Its subject as the token has it, whitespace included.
+    let spaced = user_of(&verifier, &with("sub", json!(" amy "))).await;
+    check!(spaced.subject.as_str() == " amy ");
 
     for (name, provider) in [
         ("apple.com", SignInProvider::Apple),

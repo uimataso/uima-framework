@@ -56,6 +56,10 @@ pub struct IssuedIdToken {
 }
 
 /// Runs every case, each on its own context from `isolated`.
+///
+/// # Panics
+///
+/// When any case fails, once every case has run, listing each failed one.
 pub async fn run_all<C: HasOidcVerifier + Provider>(isolated: impl AsyncFn() -> C) {
     let mut cases = Cases::new(&isolated);
     cases
@@ -98,6 +102,10 @@ pub mod expiry {
     }
 
     /// Runs every case, each on its own context from `isolated`.
+    ///
+    /// # Panics
+    ///
+    /// When any case fails, once every case has run, listing each failed one.
     pub async fn run_all<C: HasOidcVerifier + ExpiringProvider>(isolated: impl AsyncFn() -> C) {
         let mut cases = Cases::new(&isolated);
         cases.run(a_token_stays_valid_until_it_expires).await;

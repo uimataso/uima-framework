@@ -61,6 +61,10 @@ pub mod contract {
     const READS: usize = 100;
 
     /// Runs every case, each on its own clock from `isolated`.
+    ///
+    /// # Panics
+    ///
+    /// When any case fails, once every case has run, listing each failed one.
     pub async fn run_all<C: HasClock>(isolated: impl AsyncFn() -> C) {
         let mut cases = Cases::new(&isolated);
         cases.run(now_is_to_the_microsecond).await;

@@ -583,6 +583,14 @@ mod tests {
         check!(issued.expires_at == Timestamp::from_second(NOW + 2).unwrap());
         check!(claims.expires_at == issued.expires_at);
 
+        // Down even just before the next second.
+        let late = Timestamp::from_millisecond(NOW * 1000 + 999).unwrap();
+        let issued = key.sign("user-7", &member(), late).unwrap();
+        let claims = key.verify::<Access>(issued.token.expose(), late).unwrap();
+
+        check!(claims.issued_at == Timestamp::from_second(NOW).unwrap());
+        check!(issued.expires_at == Timestamp::from_second(NOW + 2).unwrap());
+
         // Rounded down before 1970 too, so a token isn't issued after its `now`.
         let before_1970 = Timestamp::from_millisecond(-1500).unwrap();
         let issued = key.sign("user-7", &member(), before_1970).unwrap();
