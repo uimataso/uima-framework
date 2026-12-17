@@ -11,9 +11,9 @@ with a feature on, is still settling.
 ### U-TESTS-MODULE: Tests live in the module's `tests` submodule
 
 By default, a module's tests live in its `tests` submodule, inline at the end of the file until the
-suite is too big, then in `tests.rs`, then in `tests/` with `mod.rs` and a file per topic, and a
-`mod tests;` is declared with the other `mod`s at the top of the file. Its `testing` and `contract`
-modules grow the same way.
+suite is too big, then in `tests.rs`, then in `tests/` with `mod.rs` and a file per topic. Once in a
+file, its `mod tests;` is declared with the other `mod`s at the top of the file. Its `testing` and
+`contract` modules grow the same way.
 
 | Layout                                | Module `foo`'s tests             |
 | ------------------------------------- | -------------------------------- |
@@ -344,8 +344,9 @@ port has no `#[has_port]`.
   - With `Has<Port>` bounds, adding a port to one case changes only that case.
 - **How to check**: manual.
   - Review: look for a new port without a `contract`, or a contract whose cases run some other way.
-- **Exceptions**: a port whose one implementation is generic over a port with a contract, such as
-  `Lock` over `LockProvider`, is tested in its own crate instead.
+- **Exceptions**: a port whose implementations all forward to one generic over a port with a
+  contract, such as `Lock` over `LockProvider`, has no contract of its own; its crate's tests cover
+  it.
 
 ### U-CONTRACT-RUN-ALL: Every adapter runs every case
 

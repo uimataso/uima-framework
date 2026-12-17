@@ -217,8 +217,9 @@ itself.
 ### U-CLOCK: The current time comes from a `Clock`
 
 The current time, as a time, comes from a `Clock`, such as the context's through `HasClock`, never
-`Timestamp::now()` or another read of the wall clock such as `SystemTime::now()`. An ID that orders
-by time, such as a UUID v7, isn't a time, so it doesn't take one.
+`Timestamp::now()` or another read of the instance's clock such as `SystemTime::now()`. A store's
+own clock, for a time every instance must agree on, isn't the instance's, and an ID that orders by
+time, such as a UUID v7, isn't a time, so neither takes a `Clock`.
 
 - **Level**: must.
 - **Why**:
