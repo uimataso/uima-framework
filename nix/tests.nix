@@ -872,9 +872,9 @@ in
       '';
 
   # Emoji, em and en dashes, curly quotes and the ellipsis character are
-  # fine in code, also in a file whose name holds `md`, in backticks, in the
-  # rules' own text, and, all but emoji, in Chinese, as are `--` and symbols
-  # that aren't emoji, such as a check mark.
+  # fine in code, also in a file whose name holds `md`, in test data, in
+  # backticks, in the rules' own text, and, all but emoji, in Chinese, as are
+  # `--` and symbols that aren't emoji, such as a check mark.
   # A fence with an info string doesn't close a block.
   test-rule-text-passes = ruleCheckPrints "test-rule-text-passes" "text" ''
     put docs/rules/docs.md '\xe2\x80\x94 \xe2\x80\xa6 \xf0\x9f\x8e\x89\n'
@@ -886,13 +886,15 @@ in
     put a.nix 'x = "\xe2\x80\x94"; # `\xe2\x80\x94`\n'
     put a.txt '\xe2\x80\x94\n'
     put src/cmd.rs 'let s = "\xe2\x80\x94";\n'
+    put crates/a/b/testdata/a.md '\xf0\x9f\x8e\x89 \xe2\x80\x94\n'
     put docs/nested.md '```\n```rust\n\xe2\x80\x9c\n```\n'
   '' "";
   # Each is found on its own line, in Markdown, in Markdown after a code
   # block, also one whose fence ends in CRLF, is indented in a list item or
   # holds a fence of the other character, in a file after one that ends in an
   # open block, in Markdown in a zh-TW/ dir, as only a `*.zh-TW.md` name is
-  # Chinese, and in a comment line of each kind of file read.
+  # Chinese, in a file whose name awk could take for an assignment, and in a
+  # comment line of each kind of file read.
   test-rule-text-fails =
     ruleCheckPrints "test-rule-text-fails" "text"
       ''
@@ -913,6 +915,7 @@ in
         put justfile '# a \xe2\x80\x94 b\n'
         put .gitignore '# a \xe2\x80\x94 b\n'
         put .envrc '# a \xe2\x80\x94 b\n'
+        put x=y.md '\xe2\x80\x94\n'
       ''
       ''
         U-NO-DASH: .envrc:1: an em or en dash
@@ -939,6 +942,7 @@ in
         U-NO-DASH: src/a.rs:1: an em or en dash
         U-ASCII-PUNCT: src/a.rs:2: a curly quote or the ellipsis character
         U-ASCII-PUNCT: src/a.rs:3: a curly quote or the ellipsis character
+        U-NO-DASH: x=y.md:1: an em or en dash
       '';
 
   # Tests in the module's `tests`, and keys in testdata/ named `test-only-*`;

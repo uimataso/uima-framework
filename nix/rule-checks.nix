@@ -35,14 +35,15 @@ writeShellApplication {
 
     # U-NO-EMOJI, U-NO-DASH and U-ASCII-PUNCT, in Markdown outside code, and
     # in the comment lines of code and of the files commented with `#`.
-    # docs/rules/docs.md is the rules' own text.
+    # docs/rules/docs.md is the rules' own text, and a testdata/ holds values
+    # the code handles.
     text() {
       # The program's `$` are awk's, not the shell's.
       # shellcheck disable=SC2016
       find . -type f \( -name '*.md' -o -name '*.rs' -o -name '*.nix' -o -name '*.toml' \
         -o -name '*.sql' -o -name '*.yaml' -o -name '*.yml' -o -name justfile -o -name .envrc \
-        -o -name .gitignore \) ! -path ./docs/rules/docs.md \
-        -printf '%P\0' | sort -z | xargs -0 -r awk '
+        -o -name .gitignore \) ! -path ./docs/rules/docs.md ! -path '*/testdata/*' \
+        -printf './%P\0' | sort -z | xargs -0 -r awk '
           BEGIN {
             # Any character from U+1F000 to U+1FFFF, U+FE0F, which shows the one
             # before it as an emoji, and the characters below U+1F000 shown
@@ -53,7 +54,10 @@ writeShellApplication {
               "|\xE2\x9C[\x85\x8A\x8B\xA8]|\xE2\x9D[\x8C\x8E\x93-\x95\x97]|\xE2\x9E[\x95-\x97\xB0\xBF]" \
               "|\xE2\xAC[\x9B\x9C]|\xE2\xAD[\x90\x95]"
           }
+          # A file is passed as ./<path>, as awk takes an argument such as x=y.md
+          # for an assignment.
           FNR == 1 {
+            file = substr(FILENAME, 3)
             fence = ""
             md = FILENAME ~ /\.md$/
             # Chinese has these dashes, quotes and ellipses as punctuation of
@@ -85,15 +89,15 @@ writeShellApplication {
             line = $0
             gsub(/`[^`]*`/, "", line)
             if (line ~ emoji) {
-              print "U-NO-EMOJI: " FILENAME ":" FNR ": an emoji"
+              print "U-NO-EMOJI: " file ":" FNR ": an emoji"
             }
             # U+2013 and U+2014.
             if (!zh && line ~ /\xE2\x80[\x93\x94]/) {
-              print "U-NO-DASH: " FILENAME ":" FNR ": an em or en dash"
+              print "U-NO-DASH: " file ":" FNR ": an em or en dash"
             }
             # U+2018, U+2019, U+201C, U+201D and U+2026.
             if (!zh && line ~ /\xE2\x80[\x98\x99\x9C\x9D\xA6]/) {
-              print "U-ASCII-PUNCT: " FILENAME ":" FNR ": a curly quote or the ellipsis character"
+              print "U-ASCII-PUNCT: " file ":" FNR ": a curly quote or the ellipsis character"
             }
           }
         '
