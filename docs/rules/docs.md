@@ -123,9 +123,10 @@ A public function that can fail has an `# Errors` section saying when, one that 
   - Lint: clippy's `missing_errors_doc`, `missing_panics_doc` and `missing_safety_doc` find a
     missing section.
   - Review: look for a section that doesn't say when the function fails or panics, for a function
-    the lints miss, such as one returning `impl Future<Output = Result<..>>` or one a `macro_rules!`
-    macro defines, and for a panic `missing_panics_doc` can't see, through a called function or
-    closure, indexing, or overflowing arithmetic such as `Timestamp + Duration`.
+    the lints miss, such as one returning `impl Future<Output = Result<..>>`, one a `macro_rules!`
+    macro defines, or an impl a derive generates, and for a panic `missing_panics_doc` can't see,
+    through a called function or closure, indexing, or overflowing arithmetic such as
+    `Timestamp + Duration`.
 - **Exceptions**: a panic that only a bug in the crate itself can cause, such as an `expect` on an
   invariant the crate keeps. Where the lint flags it, its site has
   `#[expect(clippy::missing_panics_doc, reason = "U-DOC-SECTIONS: ...")]` saying why only a bug can

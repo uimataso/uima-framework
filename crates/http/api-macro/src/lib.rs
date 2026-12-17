@@ -36,6 +36,12 @@ use proc_macro::TokenStream;
 /// - `crate = path` on the enum names `uima_http_api`, for an app that renames it.
 ///
 /// The derive also implements utoipa's `ToSchema`, from `uima_http_api::schema`.
+///
+/// # Panics
+///
+/// Its `ToSchema` panics, as `uima_http_api::schema` does, when a code comes twice
+/// with another status or `data`, such as an own variant's code that a
+/// `transparent` field's type also answers.
 #[proc_macro_derive(ApiError, attributes(api))]
 pub fn derive_api_error(input: TokenStream) -> TokenStream {
     derive::expand(input.into())
