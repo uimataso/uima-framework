@@ -34,9 +34,9 @@ Many items need nothing more.
     characters on a public module, type, function or other top-level item whose doc has a second
     paragraph.
   - Review: look for a first paragraph of more than one sentence that is short, or on a method, a
-    trait item, a field, a variant, a private item or a doc of one paragraph. Look for a first
-    sentence that doesn't say what the item is or does, isn't in the third person, or repeats the
-    item's name.
+    trait item, a field, a variant, a private item, a crate's `lib.rs` doc or a doc of one
+    paragraph. Look for a first sentence that doesn't say what the item is or does, isn't in the
+    third person, or repeats the item's name.
 - **Example**:
 
   ```rust
@@ -204,7 +204,7 @@ intra-doc link, such as ``[`SimulatedClock`]``, but not the item being documente
   - rustdoc warns when an intra-doc link doesn't resolve, so a renamed item shows up in `cargo doc`.
 - **How to check**: partly automated.
   - Lint: clippy's `doc_markdown` rejects a CamelCase or snake_case word outside backticks, unless
-    `doc-valid-idents` in `clippy.toml` lists it.
+    clippy's defaults or `doc-valid-idents` in `clippy.toml` name it.
   - Review: look for a value or another identifier without backticks, and for an item named in
     backticks without a link.
 - **Example**:
@@ -295,7 +295,7 @@ with a sentence of what it holds, and leaves the examples to its items.
 
 ### U-MD-ONCE: Say each thing once, and link it
 
-By default, a Markdown doc states the rule and links the file that holds the details, such as the
+By default, a Markdown doc states what holds and links the file that holds the details, such as the
 `justfile`, `Cargo.toml` or config, instead of copying it, and says each thing once, in the section
 it belongs to, linking it from elsewhere. It leaves out what will soon go stale or is more specific
 than the reader needs. Where repeating a thing helps the reader, such as a one-line summary of

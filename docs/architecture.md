@@ -143,8 +143,8 @@ gives, as serde does, and as `::uima_<crate>` without one.
 - **Why**:
   - An app that renames the dependency still uses the macros.
 - **How to check**: partly automated.
-  - Test: the expansion tests of `uima-http-axum-api-macro` and `uima-metrics-macro` expand with
-    `crate = <path>` and fail on the crate's own `uima_` path in the output.
+  - Test: a macro crate's expansion tests, where it has them, expand with `crate = <path>` and fail
+    on its own `uima_` path.
   - Test: the macros' tests derive through an alias (`use ... as` or `extern crate ... as`) with
     `crate = <path>`. They catch only a macro that refuses the attribute, since the test's crate can
     still name the `uima_` path.
