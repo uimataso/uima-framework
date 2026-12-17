@@ -27,9 +27,9 @@ pub trait TaskStore: Send + Sync + 'static {
     /// # Errors
     ///
     /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
-    /// can't be reached or refuses the operation. If this call fails or its future is
-    /// dropped, the store may still have taken them, which then wait for the lease to
-    /// end.
+    /// can't be reached, refuses the operation, or holds a row it can't read back. If
+    /// this call fails or its future is dropped, the store may still have taken them,
+    /// which then wait for the lease to end.
     fn claim(
         &self,
         kind: TaskKind,

@@ -37,7 +37,7 @@ pub trait RefreshTokenStore: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
-    /// can't be reached or refuses the operation.
+    /// can't be reached, refuses the operation, or holds a row it can't read back.
     fn find(&self, token: &TokenHash) -> impl Future<Output = PortResult<Option<Found>>> + Send;
 
     /// Moves the family to the generation after `rotation.from`, as of `rotation.at`,

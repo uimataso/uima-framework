@@ -27,6 +27,11 @@ use jiff::{RoundMode, Timestamp, TimestampRound, Unit};
 #[uima_port_macro::has_port]
 pub trait Clock: Send + Sync {
     /// The current time, to the microsecond.
+    ///
+    /// # Panics
+    ///
+    /// An implementation may panic, as [`SystemClock`] does for a system clock outside
+    /// jiff's range.
     fn now(&self) -> Timestamp;
 }
 

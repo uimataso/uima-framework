@@ -124,10 +124,10 @@ A public function that can fail has an `# Errors` section saying when, one that 
     missing section.
   - Review: look for a section that doesn't say when the function fails or panics. Look for a
     function the lints miss, such as a trait method declared `-> impl Future<Output = Result<..>>`,
-    one a `macro_rules!` macro from another crate defines, or an impl a derive generates. Look for a
-    panic in a trait's implementations, which the trait's section covers, or in a default method,
-    and for one `missing_panics_doc` can't see, through a called function, indexing,
-    `debug_assert!`, or overflowing arithmetic such as `Timestamp + Duration`.
+    one a `macro_rules!` macro defines (for `# Errors`, only one from another crate), or an impl a
+    derive generates. Look for a panic in a trait's implementations, which the trait's section
+    covers, or in a default method, and for one `missing_panics_doc` can't see, through a called
+    function, indexing, `debug_assert!`, or overflowing arithmetic such as `Timestamp + Duration`.
 - **Exceptions**: a panic that only a bug in the crate itself can cause, such as an `expect` on an
   invariant the crate keeps. Where the lint flags it, its site has
   `#[expect(clippy::missing_panics_doc, reason = "U-DOC-SECTIONS: ...")]` saying why only a bug can

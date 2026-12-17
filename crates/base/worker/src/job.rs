@@ -25,6 +25,12 @@ pub trait Job: Send {
     /// # Errors
     ///
     /// Fails when something went wrong in the run.
+    ///
+    /// # Panics
+    ///
+    /// An implementation may panic. [`periodic::Runner`](crate::periodic::Runner)
+    /// catches the panic, logs it and runs the job again when it is next due, or stops
+    /// with an error when the service is stopping.
     fn run_once(&mut self, cancel: &CancelToken)
     -> impl Future<Output = anyhow::Result<()>> + Send;
 }

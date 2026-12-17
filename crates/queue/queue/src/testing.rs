@@ -25,7 +25,11 @@ pub struct MemoryTaskStore {
 impl MemoryTaskStore {
     /// Runs `write` on the task of `claim`, unless the claim is lost.
     fn write(&self, claim: &Claim, write: impl FnOnce(&mut Vec<Kept>, usize)) -> Written {
-        let kept = &mut self.tasks.lock().unwrap().kept;
+        let kept = &mut self
+            .tasks
+            .lock()
+            .expect("a store's lock isn't poisoned")
+            .kept;
         let held = kept.iter().position(|task| {
             task.id == claim.id && task.attempt == claim.attempt && !task.given_up
         });
@@ -42,7 +46,7 @@ impl MemoryTaskStore {
 impl TaskQueue for MemoryTaskStore {
     async fn enqueue_after<T: Task>(&self, task: &T, delay: Duration) -> PortResult<()> {
         let payload = Payload::of(task)?;
-        let mut tasks = self.tasks.lock().unwrap();
+        let mut tasks = self.tasks.lock().expect("a store's lock isn't poisoned");
         tasks.added += 1;
         let now = Instant::now();
         let kept = Kept {
@@ -67,7 +71,7 @@ impl TaskStore for MemoryTaskStore {
         lease: Duration,
     ) -> PortResult<Vec<ClaimedTask>> {
         let now = Instant::now();
-        let mut tasks = self.tasks.lock().unwrap();
+        let mut tasks = self.tasks.lock().expect("a store's lock isn't poisoned");
         let mut due: Vec<&mut Kept> = tasks
             .kept
             .iter_mut()
@@ -118,7 +122,7 @@ impl TaskStore for MemoryTaskStore {
     }
 
     async fn stats(&self, kind: TaskKind) -> PortResult<TaskStats> {
-        let tasks = self.tasks.lock().unwrap();
+        let tasks = self.tasks.lock().expect("a store's lock isn't poisoned");
         let (given_up, pending): (Vec<&Kept>, Vec<&Kept>) = tasks
             .kept
             .iter()
