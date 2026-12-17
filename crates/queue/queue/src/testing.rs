@@ -40,7 +40,7 @@ impl MemoryTaskStore {
 }
 
 impl TaskQueue for MemoryTaskStore {
-    async fn enqueue<T: Task>(&self, task: &T) -> PortResult<()> {
+    async fn enqueue_after<T: Task>(&self, task: &T, delay: Duration) -> PortResult<()> {
         let payload = Payload::of(task)?;
         let mut tasks = self.tasks.lock().unwrap();
         tasks.added += 1;
@@ -51,7 +51,7 @@ impl TaskQueue for MemoryTaskStore {
             payload,
             attempt: 0,
             added_at: now,
-            due_at: now,
+            due_at: now + delay.min(CENTURY),
             given_up: false,
         };
         tasks.kept.push(kept);

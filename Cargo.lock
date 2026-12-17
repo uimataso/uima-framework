@@ -4441,6 +4441,7 @@ dependencies = [
  "uima-core",
  "uima-port-macro",
  "uima-testing",
+ "uima-time",
 ]
 
 [[package]]

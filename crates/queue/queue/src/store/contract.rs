@@ -37,6 +37,7 @@ pub async fn run_all<S: HasTaskQueue + TaskStore>(isolated: impl AsyncFn() -> S)
         .run(a_late_write_is_made_until_the_task_is_claimed_again)
         .await;
     cases.run(a_completed_task_is_gone).await;
+    cases.run(a_task_added_with_a_delay_is_due_after_it).await;
     cases.run(a_retried_task_is_due_after_the_delay).await;
     cases
         .run(a_retried_task_is_due_at_once_without_a_delay)
@@ -169,6 +170,24 @@ async fn a_completed_task_is_gone<S: HasTaskQueue + TaskStore>(store: &S) -> any
     Ok(())
 }
 
+async fn a_task_added_with_a_delay_is_due_after_it<S: HasTaskQueue + TaskStore>(
+    store: &S,
+) -> anyhow::Result<()> {
+    store
+        .task_queue()
+        .enqueue_after(&Note::new("later"), SHORT)
+        .await?;
+    store
+        .task_queue()
+        .enqueue_after(&Note::new("now"), Duration::ZERO)
+        .await?;
+
+    check!(claim_texts(store, 10).await? == ["now"]);
+    tokio::time::sleep(ENDED).await;
+    check!(claim_texts(store, 10).await? == ["later"]);
+    Ok(())
+}
+
 async fn a_retried_task_is_due_after_the_delay<S: HasTaskQueue + TaskStore>(
     store: &S,
 ) -> anyhow::Result<()> {
@@ -274,6 +293,12 @@ async fn the_longest_lease_and_delay_are_taken<S: HasTaskQueue + TaskStore>(
     check!(store.claim(Note::KIND, 10, LONG).await? == []);
 
     check!(store.retry(&claim, Duration::MAX, &failed()).await? == Written::Done);
+    check!(store.claim(Note::KIND, 10, LONG).await? == []);
+
+    store
+        .task_queue()
+        .enqueue_after(&Note::new("b"), Duration::MAX)
+        .await?;
     check!(store.claim(Note::KIND, 10, LONG).await? == []);
     Ok(())
 }

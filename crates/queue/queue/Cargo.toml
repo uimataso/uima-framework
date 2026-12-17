@@ -16,6 +16,7 @@ testing = ["dep:tokio", "dep:uima-testing"]
 # local crates
 uima-core = { workspace = true }
 uima-port-macro = { workspace = true }
+uima-time = { workspace = true }
 
 # workspace dependencies
 anyhow = { workspace = true }
@@ -29,6 +30,7 @@ uima-testing = { workspace = true, optional = true }
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 uima-testing = { workspace = true }
+uima-time = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true
