@@ -675,6 +675,7 @@ mod tests {
             Some("reset+jwt"),
             Some("at+jwt2"),
             Some("application/jwt"),
+            Some("xpplication/at+jwt"),
             Some(""),
         ];
         for typ in others {
