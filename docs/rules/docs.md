@@ -42,8 +42,8 @@ A doc under `docs/` states the rule and points at where the details live.
   file already holds. Link the `justfile`, `Cargo.toml` or config instead of copying it.
 - Say each thing once, in the section it belongs to, and link it from elsewhere.
 - Don't list the things a rule applies to, such as which services use a tool; the list goes stale.
-- Give a rule's reason when it helps apply the rule, in a clause. How a decision was reached goes
-  in the commit message.
+- Give a rule's reason when it helps apply the rule, in a clause. How a decision was reached goes in
+  the commit message.
 
 ## Text
 

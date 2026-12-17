@@ -1,8 +1,8 @@
 # Architecture
 
-How the crates in this repo are laid out and named. For how to write each crate's `Cargo.toml`
-and code, and how an app depends on them, see the [rules](rules/README.md). Rules here are written
-as [Rules](rules/README.md#rules) says.
+How the crates in this repo are laid out and named. For how to write each crate's `Cargo.toml` and
+code, and how an app depends on them, see the [rules](rules/README.md). Rules here are written as
+[Rules](rules/README.md#rules) says.
 
 ## Roles
 
@@ -23,14 +23,14 @@ flake check fails when a crate depends on one its role doesn't allow.
 Any crate may also depend on helpers, on the base libraries below, and on another library that its
 public API keeps hidden, as `cancel` does `tokio-util`.
 
-- **An inside crate connects to no outside system**, such as a database or a network service, so
-  it is light.
+- **An inside crate connects to no outside system**, such as a database or a network service, so it
+  is light.
 - **A port and its contract are inside; its implementations are impl crates**, each running the
   contract from the port crate's `testing` feature. An implementation that needs no library beyond
   what the port crate has stays in the port crate, as `SystemClock` does in `time`.
-- **A port knows no client, and a client implements only the ports for its system's own
-  concepts**, such as `Transaction` in `uima-core` for a database transaction; every other port's
-  implementation is an impl crate.
+- **A port knows no client, and a client implements only the ports for its system's own concepts**,
+  such as `Transaction` in `uima-core` for a database transaction; every other port's implementation
+  is an impl crate.
 
 **Base libraries** are the libraries the whole framework commits to, as it does to std: `tokio`,
 `serde`, `uuid`, `jiff`, `anyhow`, `tracing` and `metrics`. Any crate may use them in its public
@@ -69,9 +69,9 @@ crates/
 - **Built around an edge library: `<purpose>-<library>`.** A crate is built around a library when
   apps call it directly or the crate's public API is made of its types, as with
   `log-tracing-subscriber` (apps set up `tracing-subscriber`) and `http-axum` (apps build axum
-  `Router`s). A library that only lends the crate a few types, as utoipa does `http-axum-api`,
-  stays out of the name. A replacement library gets its own crate beside the old one,
-  `<purpose>-<new>`, so apps on the old one keep getting fixes.
+  `Router`s). A library that only lends the crate a few types, as utoipa does `http-axum-api`, stays
+  out of the name. A replacement library gets its own crate beside the old one, `<purpose>-<new>`,
+  so apps on the old one keep getting fixes.
 - **A client: `<system>-<library>`** in `client/`, as `client/postgres-sqlx`.
 - **An impl: `<port>-<client>`**, in the port's group with its directory named for the client, as
   `job/postgres-sqlx` (`uima-job-postgres-sqlx`). An impl works with only one client, so a second
@@ -82,11 +82,11 @@ crates/
   purpose's group. `auth/axum-api` gives the handlers of `http/axum-api` the request's access token.
 - **Proc macros: `<name>-macro`**, named for the crate or concept whose items the macros generate
   code for. Generated code names its crate as `::uima_<crate>` by default and takes a
-  `crate = <path>` attribute, as serde does, for an app that renames the dependency. What the
-  macro crates share, such as reading that attribute, is in `uima-macro-util`, which no app
-  depends on directly.
-- **Otherwise a plain name** for what the crate does, also when its public API hides the library
-  it uses, as `cancel` hides `tokio-util`.
+  `crate = <path>` attribute, as serde does, for an app that renames the dependency. What the macro
+  crates share, such as reading that attribute, is in `uima-macro-util`, which no app depends on
+  directly.
+- **Otherwise a plain name** for what the crate does, also when its public API hides the library it
+  uses, as `cancel` hides `tokio-util`.
 
 ## Light and heavy crates
 
@@ -99,18 +99,18 @@ Light crates keep an app that needs no database or OpenAPI from building them.
 ## Tables
 
 A crate that keeps tables in Postgres puts them in a schema the app gives it, so two stores of one
-crate, such as refresh tokens for users and for admins, each have tables of their own. The app
-gives the crate a `Schema` when it builds its store, and runs its migrator there with
+crate, such as refresh tokens for users and for admins, each have tables of their own. The app gives
+the crate a `Schema` when it builds its store, and runs its migrator there with
 `Postgres::migrate_in`.
 
 The migrator records what it ran in `_uima_<port>_migrations`, such as `_uima_lock_migrations`, so
 two crates can share a schema. Migrations use only Postgres' built-in types, and are locked as
 [a service's are](rules/project.md#tests).
 
-In SQLite, which has no schemas, the app gives a `TablePrefix` instead, and runs its
-migrator with `Sqlite::migrate_in`. Its migrations write `{prefix}` in front of every table
-and index name, which the client replaces, so the tables all stay in one file, where the app's
-transaction can write them together with its own.
+In SQLite, which has no schemas, the app gives a `TablePrefix` instead, and runs its migrator with
+`Sqlite::migrate_in`. Its migrations write `{prefix}` in front of every table and index name, which
+the client replaces, so the tables all stay in one file, where the app's transaction can write them
+together with its own.
 
 ## Transactions
 
@@ -126,9 +126,9 @@ the app.
 
 ## Test helpers
 
-`uima-testing` holds test helpers any crate can use, and depends on no other `uima-*` crate:
-crates use it as a dev-dependency, so a dependency back on one of them would build that crate
-twice with two incompatible copies of its types. Helpers tied to one crate go behind that crate's
-`testing` feature instead. A helper tied to no crate but with a heavy dependency gets a crate of
-its own, as `uima-migrations-lock` does for sqlx, so that a crate using `uima-testing` doesn't
-build that dependency too.
+`uima-testing` holds test helpers any crate can use, and depends on no other `uima-*` crate: crates
+use it as a dev-dependency, so a dependency back on one of them would build that crate twice with
+two incompatible copies of its types. Helpers tied to one crate go behind that crate's `testing`
+feature instead. A helper tied to no crate but with a heavy dependency gets a crate of its own, as
+`uima-migrations-lock` does for sqlx, so that a crate using `uima-testing` doesn't build that
+dependency too.
