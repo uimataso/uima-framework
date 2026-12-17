@@ -43,6 +43,9 @@ The level says what not following the rule takes:
 | should   | Allowed with the reason at the site, in `#[expect(lint, reason = "...")]` or a comment.                   |
 | consider | Allowed with no reason; review may suggest it.                                                            |
 
+A rule's own text, such as its bad example or the characters its check looks for, breaks the rule on
+purpose, so it never counts as a violation.
+
 The rule's wording matches its level. A must rule says "always" or "never", or states the rule
 plainly; a should rule says "prefer" or "by default"; a consider rule says "consider".
 

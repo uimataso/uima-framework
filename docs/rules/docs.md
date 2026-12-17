@@ -119,6 +119,7 @@ must uphold.
 - **Level**: should.
 - **Why**:
   - A caller finds how an item fails in the same place on every item, as in std's docs.
+  - Cost: a function whose failure fits in a sentence still gets a heading for it.
 - **How to check**: manual.
   - Tool: clippy's `missing_errors_doc`, `missing_panics_doc` and `missing_safety_doc` find a
     missing section, run by hand until they are turned on.
@@ -260,6 +261,8 @@ it. The example propagates errors with `?`, not `unwrap`.
 - **Why**:
   - Examples run as doctests, so they stay correct.
   - A reader copies an example as it is, and `?` is what their code should do.
+  - Cost: every public item gets an example to write and keep passing, or a reason at the site when
+    it has none.
 - **How to check**: manual.
   - Review: look for a new public item without an example or a link to one, and for `unwrap` or
     `expect` in an example.
@@ -427,9 +430,7 @@ Never use emoji in text.
   - Emoji are decoration, and add no meaning.
 - **How to check**: manual.
   - Review: look for emoji in a change's comments, docs, commit message and PR description.
-- **Exceptions**:
-  - A value the code handles, such as test data.
-  - A rule's bad example.
+- **Exceptions**: a value the code handles, such as test data.
 - **Example**:
 
   ```text
@@ -446,7 +447,7 @@ Never use em or en dashes, or `--`, in a sentence.
   - A comma, semicolon or parentheses reads better.
 - **How to check**: manual.
   - Review: look for `—`, `–` or `--` in a change's text.
-- **Exceptions**: a rule's bad example, and `--` in code, such as a command's flag.
+- **Exceptions**: `--` in code, such as a command's flag.
 - **Example**:
 
   ```text
@@ -500,9 +501,7 @@ Always use straight quotes and `...`, never curly quotes or the ellipsis charact
   - In review it's hard to see whether a mark is straight or curly.
 - **How to check**: manual.
   - Review: look for `‘`, `’`, `“`, `”` or `…` in a change's text.
-- **Exceptions**:
-  - A value the code handles, such as the `…` a truncated text ends with.
-  - A rule's bad example.
+- **Exceptions**: a value the code handles, such as the `…` a truncated text ends with.
 - **Example**:
 
   ```text
