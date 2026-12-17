@@ -153,6 +153,7 @@ the `Duration` between two timestamps comes from `TimestampExt`.
 - **Level**: must.
 - **Why**:
   - One type for each, so a time passes between crates and services without a conversion.
+  - The type carries the unit, so no code reads seconds as milliseconds.
 - **How to check**: manual.
   - Review: look for `SystemTime`, another time crate, `SignedDuration`, `Span`, or an integer that
     holds a time.
@@ -162,6 +163,15 @@ the `Duration` between two timestamps comes from `TimestampExt`.
   - A length that can be negative, such as how far a test sets a clock back, is a `SignedDuration`.
   - A conversion inside a function, for an API that takes only jiff's types, such as formatting a
     length in `uima-core`.
+- **Example**:
+
+  ```rust
+  // Bad
+  struct Session { token_ttl_secs: u64 }
+
+  // Good
+  struct Session { token_ttl: Duration }
+  ```
 
 ### U-JIFF-VIA-TIME: jiff comes from `uima-time`
 
@@ -202,17 +212,6 @@ Measuring or waiting out a length of time, such as a timeout or a retry delay, a
     `thread::sleep`.
 - **Exceptions**: a test that has to block the runtime's thread, such as holding up a driver so its
   reply goes unread, uses `std::thread::sleep` on the real clock, which the paused clock can't do.
-
-### U-DURATION-NAME: Name a length for what it is
-
-By default, name a length for what it is, `token_ttl: Duration`, not `token_ttl_secs: u64`, and turn
-it into a number of seconds only where it leaves, such as a JSON field or a provider's request.
-
-- **Level**: should.
-- **Why**:
-  - The type carries the unit, so no code reads seconds as milliseconds.
-- **How to check**: manual.
-  - Review: look for a name ending in a unit, such as `_secs` or `_ms`.
 
 ### U-CONFIG-DURATION: Parse lengths and time zones in config the same way
 
