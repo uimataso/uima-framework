@@ -285,13 +285,14 @@ bump on its own.
 ### U-DEP-BLOCKS: Group dependencies in blocks
 
 By default, each dependency table goes in blocks under a comment, in the order local crates,
-workspace dependencies, crate-local dependencies, then those behind the `testing` feature, or dev
-dependencies in the root `[workspace.dependencies]`. A table with one kind of dependency needs no
-comment.
+workspace dependencies, crate-local dependencies, then those behind the `testing` feature, with no
+comment needed when it has one kind. The root `[workspace.dependencies]` has local crates, workspace
+dependencies, then dev dependencies.
 
 - **Level**: should.
 - **Why**:
-  - A reader sees where each dependency's version is set without opening the root `Cargo.toml`.
+  - A reader takes in a crate's dependencies by kind at a glance, such as which local crates it
+    builds on.
 - **How to check**: manual.
   - Review: look for a dependency in the wrong block, or a table that mixes kinds without blocks.
 
