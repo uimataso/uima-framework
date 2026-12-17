@@ -112,7 +112,7 @@ async fn a_map_payload_holds_only_the_payload_s_fields<C: HasAccessTokenKey>(
 
     let claims = key.verify::<Map<String, Value>>(issued.token.expose(), now())?;
 
-    check!(Value::Object(claims.payload.clone()) == json!({ "role": "member" }));
+    check!(Value::Object(claims.payload.clone()) == json!({ "role": "member", "team": 7 }));
     // So it can be signed again.
     check!(key.sign("user-7", &claims.payload, now()).is_ok());
     Ok(())
@@ -183,6 +183,7 @@ async fn a_token_whose_payload_is_not_p_is_invalid<C: HasAccessTokenKey>(
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 struct Access {
     role: String,
+    team: u32,
 }
 
 /// 2026-12-05 10:00:00.5 UTC, half a second past, so a case sees a token's whole
@@ -194,6 +195,7 @@ fn now() -> Timestamp {
 fn member() -> Access {
     Access {
         role: "member".to_owned(),
+        team: 7,
     }
 }
 

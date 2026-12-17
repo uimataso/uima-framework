@@ -119,6 +119,8 @@ pub mod expiry {
     async fn an_expired_token_is_invalid<C: HasOidcVerifier + ExpiringProvider>(ctx: &C) {
         let issued = ctx.issued();
         let later = ctx.expires_at() + FAR_OUTSIDE;
+        // Valid first, so a verifier that keeps what it verified has it at hand.
+        user_of(ctx, &issued.token).await;
 
         let verified = verify(ctx, &issued.token, later).await;
         check!(let Err(PortError::Contract(InvalidIdToken)) = verified);
@@ -129,6 +131,8 @@ pub mod expiry {
     ) {
         let issued = ctx.issued();
         let earlier = ctx.issued_at() - FAR_OUTSIDE;
+        // Valid first, so a verifier that keeps what it verified has it at hand.
+        user_of(ctx, &issued.token).await;
 
         let verified = verify(ctx, &issued.token, earlier).await;
         check!(let Err(PortError::Contract(InvalidIdToken)) = verified);
@@ -155,7 +159,8 @@ async fn tokens_of_one_user_give_one_issuer_and_subject<C: HasOidcVerifier + Pro
 }
 
 async fn an_unverified_email_is_left_out<C: HasOidcVerifier + Provider>(ctx: &C) {
-    let user = ctx.issued().user;
+    // Verified first, so a verifier that keeps its users has this one at hand.
+    let user = user_of(ctx, &ctx.issued().token).await;
     assert!(
         user.email.is_some(),
         "the provider's user has a verified email"
