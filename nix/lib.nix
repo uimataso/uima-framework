@@ -193,7 +193,7 @@ let
               buildPhase = ''
                 runHook preBuild
                 cargoWithProfile doc --locked --workspace --all-features --no-deps || {
-                  echo "U-DOC-LINKS: fix the rustdoc warnings above, such as a link that doesn't resolve" >&2
+                  echo "U-DOC-LINKS: if the errors above are rustdoc's, such as a link that doesn't resolve, fix them" >&2
                   exit 1
                 }
                 runHook postBuild
