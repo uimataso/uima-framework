@@ -346,13 +346,13 @@ holds global state, is in the root `[workspace.dependencies]`, and each crate ta
 - **Why**:
   - Cargo builds one version for each semver-compatible range. Two crates on different majors build
     two copies, whose types don't match and whose state, such as `tracing`'s subscriber, is apart.
-  - Cost: a major bump of it moves every crate at once.
+  - Cost: a major bump of it moves every crate at once, where a crate-local one lets each crate bump
+    on its own.
 - **How to check**: manual.
   - Review: look for a crate-local dependency that another crate also takes, whose types appear in a
     `pub` item or that holds global state.
-- **Exceptions**: a dependency whose types and state stay inside each crate that takes it can go
-  either way. A workspace dependency keeps its version in one place, but a major bump then moves
-  every crate at once; a crate-local one lets each crate bump on its own.
+- **Exceptions**: a dependency whose types and state stay inside each crate that takes it, which can
+  be a workspace or a crate-local one.
 - **Example**:
 
   ```toml

@@ -81,8 +81,7 @@ is behind `cfg(test)`.
   - A crate's helpers stay out of what an app builds, unless the app asks for them.
 - **How to check**: partly automated.
   - Compiler: another crate can't see a `testing` behind `cfg(test)`, so using it fails to build.
-  - Review: look for a `testing` behind the feature that no other crate uses, and one behind
-    `cfg(test)` that an app's tests would need.
+  - Review: look for a `testing` behind the feature that no other crate uses.
 
 ### U-TESTDATA: Files a test reads go in `testdata/`
 
@@ -147,7 +146,8 @@ By default, check that a value matches a pattern with `assert!(let <pattern> = <
 - **Why**:
   - On failure it prints the value that didn't match, and its bindings stay usable after it.
 - **How to check**: manual.
-  - Review: look in tests for a `match` or `let ... else` whose other arm panics.
+  - Review: look in tests for a `match` or `let ... else` that only checks one pattern and panics
+    otherwise.
 - **Example**:
 
   ```rust
@@ -227,7 +227,8 @@ A test that needs a service running as its own process, such as Postgres, starts
 
 Each external service has one harness, in the crate for that service, such as `TestPostgres` in
 `uima-client-postgres-sqlx`. A crate that needs several composes theirs into a harness of its own,
-whose `start()` and `isolated()` build on theirs.
+which holds the harnesses it starts, and whose `start()` starts theirs and `isolated()` builds on
+theirs.
 
 - **Level**: must.
 - **Why**:
@@ -332,9 +333,9 @@ async fn contract() {
 ### U-CONTRACT: A port has a `contract` with `run_all`
 
 A port has a `pub mod contract` in the crate that defines it, behind the `testing` feature, whose
-`run_all` runs every case through `uima_testing::Cases`, each on its own value from `isolated`. A
-case takes the port through a `Has<Port>` bound, or takes the port itself when it has no
-`#[has_port]`.
+`run_all` runs every case in order through `uima_testing::Cases`, each on its own value from
+`isolated`. A case takes the port through a `Has<Port>` bound, or takes the port itself when the
+port has no `#[has_port]`.
 
 - **Level**: must.
 - **Why**:
