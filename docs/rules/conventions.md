@@ -56,7 +56,7 @@ before private ones, and high-level logic before the supporting types and functi
 
 By default, a constant that belongs to one type is an associated constant (`Invitation::MAX_USES`),
 at the top of its `impl` block; other constants (`INVITE_CODE_LEN`, `INVITE_CODE_CHARS`) go at the
-top of the file. Within either, the order is U-DECL-ORDER's.
+top of the file.
 
 - **Level**: should.
 - **Why**:
@@ -93,9 +93,8 @@ doesn't, such as an ID, a count that can't go negative, or a name with a length 
 
 ### U-NEWTYPE-MACRO: Define a newtype with a `uima-core` macro
 
-By default, define a newtype with a `uima-core` macro, `uid!` for an ID, `count!` for a count,
-`number!` for an integer within a range, `duration!` for a length of time within a range, `text!`
-for a string, and `secret!` for a string that must stay out of logs, such as a password or a token.
+By default, define a newtype with one of `uima-core`'s macros, such as `uid!` for an ID or `text!`
+for a string; `uima-core`'s docs list the others.
 
 - **Level**: should.
 - **Why**:
@@ -146,8 +145,7 @@ fn time_left(now: Timestamp, issued_at: Timestamp, ttl: Duration) -> Duration {
 ### U-TIME-TYPES: `Timestamp` for a point, `Duration` for a length
 
 A point in time is a `jiff::Timestamp` and a length of time is a `std::time::Duration`, never jiff's
-`SignedDuration` or `Span`. A timestamp plus or minus a `Duration` uses jiff's own operators, and
-the `Duration` between two timestamps comes from `TimestampExt`.
+`SignedDuration` or `Span`.
 
 - **Level**: must.
 - **Why**:
@@ -174,13 +172,16 @@ the `Duration` between two timestamps comes from `TimestampExt`.
 
 ### U-JIFF-VIA-TIME: jiff comes from `uima-time`
 
-jiff comes from `uima-time`, which re-exports it; a crate never depends on jiff itself.
+By default, a crate takes jiff from `uima-time`, which re-exports it, rather than depending on jiff
+itself.
 
-- **Level**: must.
+- **Level**: should.
 - **Why**:
-  - Every app has the same jiff version as the framework.
+  - A crate keeps no jiff version or features of its own, and moves to a new jiff with the
+    framework. An app still on its own `jiff = "1"` after the framework moves to jiff 2 builds two
+    jiffs, whose types don't match.
 - **How to check**: manual.
-  - Review: look for `jiff` in a `Cargo.toml`.
+  - Review: look for `jiff` in a `Cargo.toml`, and for a comment there saying why.
 - **Exceptions**: `uima-time` itself, and `uima-core`, which `uima-time` depends on.
 
 ### U-CLOCK: The current time comes from a `Clock`
