@@ -101,8 +101,7 @@ for a string, and `secret!` for a string that must stay out of logs, such as a p
 - **Why**:
   - The field is private and the only way in is a constructor that checks the rule, so every value
     of the type is valid.
-  - The constructor's error is `Invalid<InviteCode>`, whose message names the type and states the
-    rule.
+  - The constructor's error is `Invalid<T>`, whose message names the type and states the rule.
 - **How to check**: manual.
   - Review: look for a hand-written struct with one field of a primitive type.
 
@@ -159,7 +158,7 @@ the `Duration` between two timestamps comes from `TimestampExt`.
     holds a time.
 - **Exceptions**:
   - An integer where a time enters or leaves, such as a database column or a JSON field, or the
-    argument of a test helper that builds a `Timestamp`.
+    argument of a test helper, such as `advance(5)` or `set(-3600)`.
   - A length that can be negative, such as how far a test sets a clock back, is a `SignedDuration`.
   - A conversion inside a function, for an API that takes only jiff's types, such as formatting a
     length in `uima-core`.
@@ -194,7 +193,7 @@ The current time comes from a `Clock` in the context, through `HasClock`, never 
 - **How to check**: manual.
   - Review: look for `Timestamp::now()`.
 - **Exceptions**:
-  - `SystemClock`, the `Clock` that reads it.
+  - `SystemClock`, the `Clock` that reads it, and its tests.
   - A doc example, which shows how to use the item rather than testing it.
 
 ### U-TOKIO-TIME: Measure and wait with tokio's clock
