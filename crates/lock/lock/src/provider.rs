@@ -23,6 +23,12 @@ pub trait LockProvider: Send + Sync + 'static {
     ///
     /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
     /// can't be reached or refuses the operation.
+    ///
+    /// # Panics
+    ///
+    /// An implementation may panic minting the lease's token, as the Postgres and
+    /// SQLite ones do when the OS can't give random bytes or the system clock is before
+    /// 1970.
     fn try_acquire(
         &self,
         key: &LockKey,

@@ -31,6 +31,11 @@ pub trait Clock: Send + Sync {
 }
 
 /// The system's clock.
+///
+/// # Panics
+///
+/// Its `now` panics when the system clock is set outside jiff's range, past the
+/// year 9999.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemClock;
 

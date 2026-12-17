@@ -73,6 +73,11 @@ impl<T> OffsetPage<T> {
     /// assert!(page.has_more);
     /// # Ok::<_, uima_core::InvalidPage>(())
     /// ```
+    ///
+    /// # Panics
+    ///
+    /// In a build with `debug_assertions`, when `rows` has more than
+    /// `query.fetch_limit()` rows.
     pub fn from_rows(mut rows: Vec<T>, query: OffsetQuery) -> Self {
         let limit = usize::try_from(query.limit).unwrap_or(usize::MAX);
 
