@@ -163,10 +163,10 @@ depends on directly.
 
 ## Light and heavy crates
 
-### U-FW-LIGHT: Inside and common wiring crates stay light
+### U-FW-LIGHT: Crates stay light unless their purpose is heavy
 
-Inside crates, and wiring crates every service uses, are light. A light crate pulls in no database
-driver, OpenAPI or containers, and depends only on other light crates.
+Inside crates are light, and so is a wiring crate whose purpose isn't a database, OpenAPI or
+containers. A light crate pulls in none of them, and depends only on other light crates.
 
 - **Level**: must.
 - **Why**:
@@ -175,7 +175,7 @@ driver, OpenAPI or containers, and depends only on other light crates.
 - **How to check**: partly automated.
   - CI: `test-crate-roles` fails on an inside crate depending on `sqlx`, `utoipa` or
     `testcontainers` directly.
-  - Review: look for a heavy dependency in a common wiring crate, and for one reaching a light crate
+  - Review: look for a heavy dependency in a light wiring crate, and for one reaching a light crate
     through another crate, such as a helper like `uima-migrations-lock`.
 
 ## Database tables
@@ -211,16 +211,6 @@ A crate's migrator records what it ran in `_uima_<port>_migrations`, such as
   - Two crates can share a schema without their migrations colliding.
 - **How to check**: manual.
   - Review: look for a migrations table with another name.
-
-### U-FW-MIGRATIONS-TYPES: Migrations use only built-in types
-
-A crate's migrations use only the database's built-in types.
-
-- **Level**: must.
-- **Why**:
-  - A built-in type needs nothing installed in the app's database first.
-- **How to check**: manual.
-  - Review: look for `CREATE TYPE`, `CREATE DOMAIN` or `CREATE EXTENSION` in a migration.
 
 ## Transactions
 
