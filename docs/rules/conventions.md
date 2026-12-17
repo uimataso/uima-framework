@@ -140,13 +140,20 @@ fn time_left(now: Timestamp, issued_at: Timestamp, ttl: Duration) -> Duration {
 
 ### U-TIME-TYPES: `Timestamp` for a point, `Duration` for a length
 
-A point in time is a `jiff::Timestamp` and a length of time is a `std::time::Duration`.
+A point in time is a `jiff::Timestamp` and a length of time is a `std::time::Duration`, never jiff's
+`SignedDuration` or `Span`. A timestamp plus or minus a `Duration` uses jiff's own operators, and
+the `Duration` between two timestamps comes from `TimestampExt`.
 
 - **Level**: must.
 - **Why**:
   - One type for each, so a time passes between crates and services without a conversion.
 - **How to check**: manual.
-  - Review: look for `SystemTime`, another time crate, or an integer that holds a time.
+  - Review: look for `SystemTime`, another time crate, `SignedDuration`, `Span`, or an integer that
+    holds a time.
+- **Exceptions**:
+  - A length that can be negative, such as how far a test sets a clock back, is a `SignedDuration`.
+  - A conversion inside a function, for an API that takes only jiff's types, such as formatting a
+    length in `uima-core`.
 
 ### U-JIFF-VIA-TIME: jiff comes from `uima-time`
 
@@ -175,27 +182,16 @@ The current time comes from a `Clock` in the context, through `HasClock`, never 
 ### U-TOKIO-TIME: Measure and wait with tokio's clock
 
 Measuring or waiting out a length of time, such as a timeout or a retry delay, always uses tokio's
-`Instant` and `sleep`, not a `Clock`.
+`Instant` and `sleep`, never a `Clock` or std's.
 
 - **Level**: must.
 - **Why**:
   - The wall clock can jump, and tokio's clock can't.
-  - A test controls tokio's clock with `#[tokio::test(start_paused = true)]`.
+  - A test controls tokio's clock with `#[tokio::test(start_paused = true)]`. std's `Instant`
+    doesn't follow it, so a paused test would measure nothing.
 - **How to check**: manual.
   - Review: look for a length measured from two `Clock` readings, or for std's `Instant` or
     `thread::sleep`.
-
-### U-NO-SIGNED-DURATION: Keep `SignedDuration` out of app code
-
-By default, add a `Duration` to or subtract one from a timestamp with jiff's own operators, and get
-the `Duration` between two timestamps from `TimestampExt`, so `SignedDuration` stays out of app
-code.
-
-- **Level**: should.
-- **Why**:
-  - App code has one type for a length, as U-TIME-TYPES says.
-- **How to check**: manual.
-  - Review: look for `SignedDuration` in app code.
 
 ### U-DURATION-NAME: Name a length for what it is
 
