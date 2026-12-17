@@ -78,6 +78,9 @@ written out; one rule says to run the tool.
 
 ### Retired rules
 
-| ID         | Retired | Why, or what replaced it |
-| ---------- | ------- | ------------------------ |
-| (none yet) |         |                          |
+| ID                | Retired    | Why, or what replaced it                                                          |
+| ----------------- | ---------- | --------------------------------------------------------------------------------- |
+| U-DOC-READER      | 2026-12-18 | Merged into U-DOC-CONTRACT, which now also leaves out how the item works and why. |
+| U-DOC-TERMS       | 2026-12-18 | Its backticks moved to U-DOC-LINKS; "precise terms" was too vague to review.      |
+| U-MD-LINK         | 2026-12-18 | Merged into U-MD-ONCE, as linking a file is saying a thing once.                  |
+| U-FW-CLIENT-PORTS | 2026-12-18 | Merged into U-FW-PORT-SPLIT, which says where each implementation goes.           |

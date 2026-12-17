@@ -1,5 +1,5 @@
-//! Pagination: a [`PageRule`] checks a request's limit, and each kind of page has a
-//! query to read and a page that holds what the read returns.
+//! Pagination, where a [`PageRule`] checks a request's limit, and each kind of page
+//! has a query to read and a page that holds what the read returns.
 
 mod offset;
 
@@ -8,7 +8,7 @@ use std::fmt;
 
 pub use offset::{CountedPage, OffsetPage, OffsetQuery};
 
-/// How a list pages: the limit when a request gives none, and the largest it may
+/// How a list pages, as the limit when a request gives none and the largest it may
 /// ask for. Every kind of page takes its limit from one.
 ///
 /// ```

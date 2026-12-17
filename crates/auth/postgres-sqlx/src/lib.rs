@@ -779,8 +779,8 @@ mod tests {
         }
     }
 
-    /// Why a refresh goes on the pool: the revoke of a reuse found on a transaction
-    /// that is then dropped rolls back, keeping the thief's sign-in.
+    /// Shows why a refresh goes on the pool. The revoke of a reuse found on a
+    /// transaction that is then dropped rolls back, keeping the thief's sign-in.
     async fn a_reuse_found_on_a_transaction_rolls_back_with_it(postgres: &TestPostgres) {
         let (postgres, store) = isolated(postgres).await;
         let now = Timestamp::from_second(1_798_761_600).unwrap();

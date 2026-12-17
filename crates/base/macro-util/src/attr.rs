@@ -56,8 +56,8 @@ fn expected(keys: &[&str]) -> String {
     }
 }
 
-/// The path to the crate a derive's code goes through: what
-/// `#[<attr>(crate = path)]` on `input` gives, or `default`, such as
+/// The path to the crate a derive's code goes through, which is what
+/// `#[<attr>(crate = path)]` on `input` gives, or else `default`, such as
 /// `::uima_metrics`.
 ///
 /// `crate` is the only key `attr` takes on the type itself.

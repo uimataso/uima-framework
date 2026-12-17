@@ -53,8 +53,8 @@ use proc_macro::TokenStream;
 ///   giving itself;
 /// - `Arc<T>` of a type `T` that implements `Has<Port>`, giving what `T` gives.
 ///
-/// So an `Arc` gets the port through what it holds: an `impl Port for Arc<P>` of
-/// your own conflicts with these impls when `P` provides the port too.
+/// So an `Arc` gets the port through what it holds, and an `impl Port for Arc<P>`
+/// of your own conflicts with these impls when `P` provides the port too.
 ///
 /// The port trait can't be generic, can't have a method named like the getter, and
 /// its getter can't be a keyword. A supertrait's method named like the getter isn't
@@ -67,9 +67,9 @@ pub fn has_port(args: TokenStream, item: TokenStream) -> TokenStream {
 /// Implements `Has<Port>` for a struct with named fields, from the field marked
 /// `#[has_port(<Port>, ...)]`.
 ///
-/// The field's type must implement `Has<Port>` itself: an adapter, an `Arc` of one,
-/// or another context, owned. A borrowed field such as `&'a Adapter` doesn't serve
-/// a port, and is reported only where the context is used.
+/// The field's type must implement `Has<Port>` itself, as an adapter, an `Arc` of
+/// one, or another context does, owned. A borrowed field such as `&'a Adapter`
+/// doesn't serve a port, and is reported only where the context is used.
 ///
 /// A port can be served by only one field. The check compares how the ports are
 /// written, so the same port written two ways, such as `UserRepo` and

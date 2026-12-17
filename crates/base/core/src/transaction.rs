@@ -5,9 +5,11 @@ use std::ops::Deref;
 
 use crate::Failure;
 
-/// Several writes to one resource, through one context's ports, that commit or roll
-/// back together, such as a database transaction. Writes to other systems can't
-/// join one; record them as tasks in it instead.
+/// Several writes to one resource that commit or roll back together, such as a
+/// database transaction.
+///
+/// The writes go through one context's ports. Writes to other systems can't join
+/// one; record them as tasks in it instead.
 ///
 /// Implementations roll back when dropped without [`commit`](Self::commit), so a
 /// usecase that returns early with `?` leaves nothing behind.
@@ -253,9 +255,10 @@ pub mod contract {
         }
     }
 
-    /// Cases that write outside a transaction, or in a second one, while one is open,
-    /// which only an adapter whose transactions lock no more than the data they write
-    /// passes, such as Postgres with its row locks.
+    /// Cases that write outside a transaction, or in a second one, while one is open.
+    ///
+    /// Only an adapter whose transactions lock no more than the data they write passes
+    /// them, such as Postgres with its row locks.
     pub mod concurrent_writes {
         use uima_testing::{Cases, check};
 
