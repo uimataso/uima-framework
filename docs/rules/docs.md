@@ -166,24 +166,28 @@ values.
 
 ### U-DOC-LINKS: Name and link only what the reader needs
 
-Consider naming a parameter only when its name leaves its meaning unclear, and linking another item
-only when the reader would be lost without it.
+Consider naming a parameter only when its name leaves its meaning unclear. Link another item when
+the reader would be lost without it, or when it is where they would go next to explore the crate,
+such as the other half of a pair or the type to use instead; leave the other items unlinked.
 
 - **Level**: consider.
 - **Why**:
-  - Every name and link is one more thing to read, and the signature already shows the parameters.
+  - Every name and link is one more thing to read, and the signature already shows the parameters
+    and links their types.
+  - A link to the next item lets the reader find what the crate offers without knowing its name.
 - **How to check**: manual.
-  - Review: suggest cutting a parameter's name or a link the reader doesn't need.
+  - Review: suggest cutting a parameter's name or a link the reader doesn't need, and adding one to
+    the item they would look for next.
 - **Example**:
 
   ```rust
-  // Bad
-  /// Hashes the `password` with the [`PasswordHasher`]'s settings, see [`Argon2`].
-  pub async fn hash(&self, password: &Password) -> HashedPassword { ... }
+  // Bad: links what the signature already shows, and not the test clock
+  /// Reads the [`Timestamp`] from the system, as a [`Clock`].
+  pub struct SystemClock;
 
   // Good
-  /// Hashes the password.
-  pub async fn hash(&self, password: &Password) -> HashedPassword { ... }
+  /// The `Clock` that reads the system's time. Tests use [`SimulatedClock`] instead.
+  pub struct SystemClock;
   ```
 
 ### U-DOC-EXAMPLE: Add an example when it shows the use faster
