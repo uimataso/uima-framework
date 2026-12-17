@@ -40,16 +40,15 @@ A flake sees only files git tracks, so `git add` each new file before running a 
    - `.config/nextest.toml`, `.envrc` and `.gitignore`;
    - `[workspace.lints]` from `Cargo.toml`, with `[lints] workspace = true` in every crate
      (U-LINTS), and no `rust-version` (U-RUST-VERSION);
-   - with migrations, a committed `migrations/migrations.lock` and a test calling
-     `uima_migrations_lock::check_migrations_lock` (U-MIGRATIONS-LOCK); \1, with the lists for the
-     crates the service uses;
+   - `clippy.toml` from U-CLIPPY-TOML's example, with the lists for the crates the service uses;
    - the `justfile` recipes (U-RECIPES). Drop `test-nix` from `test` until the service has a
      `test-*` check, as it fails when there is none, drop `cargo test --doc` until a crate has a
      library target, and drop `mutants` unless `cargo-mutants` is in `devPackages`.
 
-   In an existing repo, format everything in a commit of its own, list its full sha in
-   `.git-blame-ignore-revs`, and run `git config blame.ignoreRevsFile .git-blame-ignore-revs`. Done
-   when `just check test` passes.
+   A service with migrations commits `migrations/migrations.lock` and a test calling
+   `uima_migrations_lock::check_migrations_lock` (U-MIGRATIONS-LOCK). In an existing repo, format
+   everything in a commit of its own, list its full sha in `.git-blame-ignore-revs`, and run
+   `git config blame.ignoreRevsFile .git-blame-ignore-revs`. Done when `just check test` passes.
 
 4. **Framework crates.** List the `uima-*` crates the service uses, at the rev `flake.lock` locks
    `uima` at (U-SAME-REV), so the crates and the framework's actions are one commit. Done when every
