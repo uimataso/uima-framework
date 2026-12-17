@@ -236,17 +236,16 @@ let
         map
           (
             crate:
-            lib.length (findRoleViolations {
+            findRoleViolations {
               a = crate;
-            })
+            }
           )
           [
             { }
             { role = "outside"; }
           ];
-      expected = [
-        1
-        1
+      expected = lib.replicate 2 [
+        "U-FW-ROLE: a: package.metadata.uima.role must be one of client, helper, impl, inside, wiring"
       ];
     };
     # An impl is of one client.

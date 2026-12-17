@@ -53,14 +53,17 @@ An inside crate connects to no outside system, such as a database or a network s
 
 ### U-FW-PORT-SPLIT: A port is inside, its implementations are impl crates
 
-A port and its contract are in an inside crate, and each implementation is an impl crate, which runs
-the contract as U-CONTRACT-RUN-ALL in [Testing](rules/testing.md#contract) says. An implementation
-that needs no library beyond what the port crate has stays in the port crate, as `SystemClock` does
-in `time`.
+A port and its contract are in an inside crate, and each implementation is an impl crate, which
+depends on exactly one client and runs the contract as U-CONTRACT-RUN-ALL in
+[Testing](rules/testing.md#contract) says. An implementation that needs no library beyond what the
+port crate has stays in the port crate, as `SystemClock` does in `time`.
 
 - **Level**: must.
 - **Why**:
-  - An app picks an implementation by its dependencies, and builds only the one it picks.
+  - An app picks an implementation by its dependencies, and builds only the one it picks, with only
+    its client.
+  - A second client for the same system gets impl crates of its own, so an app moves to it one port
+    at a time.
 - **How to check**: partly automated.
   - CI: `test-crate-roles` fails on an impl crate that doesn't depend on exactly one client.
   - Review: look for an implementation with a library of its own in the port crate, or a port
@@ -109,15 +112,16 @@ group's name.
   - `crates/*/*` makes every directory at that depth a workspace member, so `crates/` holds only
     groups and a group only crates.
 - **How to check**: partly automated.
-  - Compiler: a crate at another depth isn't a workspace member, so nothing builds it.
-  - Review: look for a package name that doesn't follow from its directory.
+  - Compiler: cargo fails on a directory at `crates/*/*` that has no `Cargo.toml`.
+  - Review: look for a package name that doesn't follow from its directory, and for a crate at
+    another depth, which cargo leaves out of the workspace without a word.
 - **Example**: a port `job` is `job/job` (`uima-job`), and its impl on `client/postgres-sqlx` is
   `job/postgres-sqlx` (`uima-job-postgres-sqlx`). A directory doesn't repeat the `uima-` prefix
   (`crates/base/core`, not `crates/base/uima-core`).
 
 ## Naming
 
-A crate's directory follows the first of these patterns that fits it:
+U-FW-CRATE-NAME picks from these patterns, in order:
 
 - **Built around an edge library: `<purpose>-<library>`.** A crate is built around a library when
   apps call it directly or the crate's public API is made of its types, as with
@@ -176,9 +180,11 @@ driver, OpenAPI or containers, and depends only on other light crates.
 - **Why**:
   - An app that needs no database or OpenAPI doesn't build them, even through another crate.
   - Cost: a heavy part gets a crate of its own.
-- **How to check**: manual.
-  - Review: look for `sqlx`, `utoipa` or `testcontainers` in a light crate's dependencies, direct or
-    through another crate.
+- **How to check**: partly automated.
+  - CI: `test-crate-roles` fails on an inside crate depending on `sqlx`, `utoipa` or
+    `testcontainers` directly.
+  - Review: look for a heavy dependency in a common wiring crate, and for one reaching a light crate
+    through another crate, such as a helper like `uima-migrations-lock`.
 
 ## Tables
 
@@ -205,15 +211,23 @@ it in SQLite.
 ### U-FW-MIGRATIONS-TABLE: A crate records its migrations in its own table
 
 A crate's migrator records what it ran in `_uima_<port>_migrations`, such as
-`_uima_lock_migrations`, and its migrations use only the database's built-in types.
+`_uima_lock_migrations`.
 
 - **Level**: must.
 - **Why**:
   - Two crates can share a schema without their migrations colliding.
+- **How to check**: manual.
+  - Review: look for a migrations table with another name.
+
+### U-FW-MIGRATIONS-TYPES: Migrations use only built-in types
+
+A crate's migrations use only the database's built-in types.
+
+- **Level**: must.
+- **Why**:
   - A built-in type needs nothing installed in the app's database first.
 - **How to check**: manual.
-  - Review: look for a migrations table with another name, and for `CREATE TYPE`, `CREATE DOMAIN` or
-    `CREATE EXTENSION` in a migration.
+  - Review: look for `CREATE TYPE`, `CREATE DOMAIN` or `CREATE EXTENSION` in a migration.
 
 ## Transactions
 
