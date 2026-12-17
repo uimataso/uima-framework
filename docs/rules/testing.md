@@ -12,8 +12,14 @@ with a feature on, is still settling.
 ### U-TESTS-MODULE: Tests live in the module's `tests` submodule
 
 By default, a module's tests live in its `tests` submodule, inline at the end of the file until the
-suite is too big, then in `tests.rs`, then in `tests/` with `mod.rs` and a file per topic. A
+suite is too big, then in `tests.rs`, then in `tests/` with `mod.rs` and a file per topic, and a
 `mod tests;` is declared with the other `mod`s at the top of the file.
+
+| Layout                                | Module `foo`'s tests             |
+| ------------------------------------- | -------------------------------- |
+| Inline `mod tests { ... }`            | `mod tests` in `src/foo.rs`      |
+| `tests.rs`                            | `src/foo/tests.rs`               |
+| `tests/` (`mod.rs` plus `<topic>.rs`) | `src/foo/tests/{mod,<topic>}.rs` |
 
 - **Level**: should.
 - **Why**:
@@ -27,11 +33,19 @@ suite is too big, then in `tests.rs`, then in `tests/` with `mod.rs` and a file 
   has to compile, sits beside `tests` at the end of the file.
 - **Example**:
 
-  | Layout                                | Module `foo`'s tests             |
-  | ------------------------------------- | -------------------------------- |
-  | Inline `mod tests { ... }`            | `mod tests` in `src/foo.rs`      |
-  | `tests.rs`                            | `src/foo/tests.rs`               |
-  | `tests/` (`mod.rs` plus `<topic>.rs`) | `src/foo/tests/{mod,<topic>}.rs` |
+  ```rust
+  // Bad: the suite moved to a file, declared where the inline one was
+  pub fn parse(input: &str) -> Result<Config, ParseError> { ... }
+
+  #[cfg(test)]
+  mod tests;
+
+  // Good
+  #[cfg(test)]
+  mod tests;
+
+  pub fn parse(input: &str) -> Result<Config, ParseError> { ... }
+  ```
 
 ### U-TESTS-PARENT: Tests that span modules go in their common parent
 
@@ -157,6 +171,18 @@ per case.
 - **Example**:
 
   ```rust
+  // Bad
+  #[test]
+  fn new_rejects_an_empty_issuer() {
+      check!(OidcIssuer::new("").is_err());
+  }
+
+  #[test]
+  fn new_rejects_an_issuer_with_a_space() {
+      check!(OidcIssuer::new("https://a b").is_err());
+  }
+
+  // Good
   #[test]
   fn new_rejects_invalid_input() {
       for invalid in ["", " https://a", "https://a b"] {
@@ -168,13 +194,8 @@ per case.
 ## Test harness
 
 A harness sets up the systems the code under test connects to, such as a database in a container or
-an HTTP server, and gives the test what reaches them, such as a client or a URL, through methods. It
-lives in a `testing` module. Its fields are private, so it can change how it runs a service without
-changing the tests.
-
-When each case needs a resource of its own, the harness's `isolated()` returns one, such as a client
-on a new database, so cases can run at once without seeing each other's data. One that clears a
-shared resource instead says so in its doc, since cases on it have to run one after another.
+an HTTP server, and gives the test what reaches them, such as a client or a URL. It lives in a
+`testing` module.
 
 ```rust
 #[tokio::test]
@@ -226,15 +247,13 @@ for a composed one (`TestServices`, `TestApp`), never `<Service>TestContext` or
 ### U-HARNESS-START: Set up a harness with `start()` or `new()`
 
 By default, a harness is set up once at the top of a test function with `start()`, which starts a
-service that runs for the rest of the test, or with `new()` when nothing runs, such as over fakes;
-either panics on failure, as does `isolated()`. Each takes what most tests need, such as
-`start(&migrator)`, and a variant for a rarer setup is the same name with a suffix for what it
-takes, such as `isolated_with(&config)`.
+service that runs for the rest of the test, or with `new()` when nothing runs, such as over fakes.
+Each takes what most tests need, such as `start(&migrator)`, and a variant for a rarer setup is the
+same name with a suffix for what it takes, such as `isolated_with(&config)`.
 
 - **Level**: should.
 - **Why**:
   - Every harness starts the same way, so a test reads the same whichever service it uses.
-  - A panic fails the test at the line that couldn't set up, with no `Result` to unwrap.
   - The common call stays short, and a variant is found by the name of the call it varies.
   - One service per test function, not per case, keeps the suite fast.
 - **How to check**: manual.
@@ -251,6 +270,32 @@ takes, such as `isolated_with(&config)`.
   let postgres = TestPostgres::start(&MIGRATOR).await;
   let db = postgres.isolated_with(&config).await;
   ```
+
+### U-HARNESS-ISOLATED: `isolated()` gives a case its own resource
+
+A harness's `start()`, `new()` and `isolated()` panic on failure. `isolated()` returns a resource of
+the case's own, such as a client on a new database, or, when it clears a shared one instead, says so
+in its doc.
+
+- **Level**: must.
+- **Why**:
+  - A panic fails the test at the line that couldn't set up, with no `Result` to unwrap.
+  - Cases on their own resource can run at once without seeing each other's data; cases on a cleared
+    shared one have to run one after another, which the caller learns only from the doc.
+- **How to check**: manual.
+  - Review: look at what a new harness's setup methods return, and at the doc of an `isolated()`
+    that clears.
+
+### U-HARNESS-PRIVATE: A harness's fields are private
+
+A harness's fields are always private; it exposes what tests need through methods such as `client()`
+and `url()`.
+
+- **Level**: must.
+- **Why**:
+  - The harness can change how it runs the service without changing the tests.
+- **How to check**: manual.
+  - Review: look for `pub` fields on a harness.
 
 ## Contract
 
@@ -326,7 +371,10 @@ its own `run_all`. An adapter calls the `run_all` of each capability it has.
 - **Example**:
 
   ```rust
-  // in an adapter that has real concurrency
+  // Bad: in `run_all`, a case only some adapters pass, commented out for all of them
+  // cases.run(concurrent_writes_both_land).await;
+
+  // Good: in an adapter with real concurrency, the case runs from `contract::concurrency`
   contract::run_all(isolated).await;
   contract::concurrency::run_all(isolated).await;
   ```
