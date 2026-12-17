@@ -41,8 +41,8 @@ async fn a_signed_token_verifies_with_its_claims<C: HasAccessTokenKey>(
     check!(claims.payload == member());
     check!(claims.expires_at == issued.expires_at);
     check!(claims.issued_at < claims.expires_at);
-    // Its claims stay the same however often it is verified.
-    let again = key.verify::<Access>(issued.token.expose(), now())?;
+    // Its claims stay the same however often, and whenever, it is verified.
+    let again = key.verify::<Access>(issued.token.expose(), issued.expires_at - MICRO)?;
     check!((again.subject, again.issued_at) == (claims.subject, claims.issued_at));
     Ok(())
 }

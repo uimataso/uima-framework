@@ -21,65 +21,6 @@ use crate::FirebaseOidcVerifier;
 use crate::keys::Keys;
 use crate::testing::{PROJECT, TestIssuer, at, claims, public_key, sign, token};
 
-/// A verifier beside the tokens of its issuer.
-#[derive(uima_port_macro::HasPort)]
-struct Firebase {
-    #[has_port(OidcVerifier)]
-    verifier: FirebaseOidcVerifier,
-}
-
-impl Provider for Firebase {
-    fn now(&self) -> Timestamp {
-        at(0)
-    }
-
-    fn issued(&self) -> IssuedIdToken {
-        IssuedIdToken {
-            token: token(&claims()),
-            user: VerifiedUser {
-                issuer: OidcIssuer::new(format!("https://securetoken.google.com/{PROJECT}"))
-                    .unwrap(),
-                subject: OidcSubject::new("amy").unwrap(),
-                email: Some("amy@example.com".to_owned()),
-                name: Some("Amy".to_owned()),
-                provider: Some(SignInProvider::Google),
-            },
-        }
-    }
-
-    fn issued_again(&self) -> String {
-        with("iat", json!(at(-30).as_second()))
-    }
-
-    fn issued_to_another_user(&self) -> String {
-        with("sub", json!("bob"))
-    }
-
-    fn with_an_unverified_email(&self) -> String {
-        with("email_verified", json!(false))
-    }
-
-    /// Only its audience is another project's, so the issuer alone doesn't give it
-    /// away.
-    fn for_another_service(&self) -> String {
-        with("aud", json!("other"))
-    }
-
-    fn forged(&self) -> String {
-        sign(&claims(), "b", Some("a"))
-    }
-}
-
-impl ExpiringProvider for Firebase {
-    fn issued_at(&self) -> Timestamp {
-        at(-60)
-    }
-
-    fn expires_at(&self) -> Timestamp {
-        at(3600)
-    }
-}
-
 #[tokio::test]
 async fn passes_the_contract() {
     let issuer = TestIssuer::start().await;
@@ -151,9 +92,13 @@ async fn refuses_a_token_that_isnt_the_issuers_for_this_project() {
         with("iss", json!("https://securetoken.google.com/other")),
         with(
             "iss",
+            json!(format!("https://securetoken.google.com/{PROJECT}-2")),
+        ),
+        with(
+            "iss",
             json!(["https://securetoken.google.com/demo-project"]),
         ),
-        with("aud", json!("other")),
+        with("aud", json!(format!("{PROJECT}-2"))),
         with("sub", json!("")),
         with("sub", json!("a".repeat(256))),
         without("iss"),
@@ -352,6 +297,65 @@ async fn is_invalid(verifier: &FirebaseOidcVerifier, token: &str, now: Timestamp
 async fn failure(verifier: &FirebaseOidcVerifier, token: &str) -> FailureKind {
     assert!(let Err(PortError::Failed(failure)) = verifier.verify(token, at(0)).await);
     failure.kind()
+}
+
+/// A verifier beside the tokens of its issuer.
+#[derive(uima_port_macro::HasPort)]
+struct Firebase {
+    #[has_port(OidcVerifier)]
+    verifier: FirebaseOidcVerifier,
+}
+
+impl Provider for Firebase {
+    fn now(&self) -> Timestamp {
+        at(0)
+    }
+
+    fn issued(&self) -> IssuedIdToken {
+        IssuedIdToken {
+            token: token(&claims()),
+            user: VerifiedUser {
+                issuer: OidcIssuer::new(format!("https://securetoken.google.com/{PROJECT}"))
+                    .unwrap(),
+                subject: OidcSubject::new("amy").unwrap(),
+                email: Some("amy@example.com".to_owned()),
+                name: Some("Amy".to_owned()),
+                provider: Some(SignInProvider::Google),
+            },
+        }
+    }
+
+    fn issued_again(&self) -> String {
+        with("iat", json!(at(-30).as_second()))
+    }
+
+    fn issued_to_another_user(&self) -> String {
+        with("sub", json!("bob"))
+    }
+
+    fn with_an_unverified_email(&self) -> String {
+        with("email_verified", json!(false))
+    }
+
+    /// Only its audience is another project's, one whose id starts with this one's, so
+    /// neither the issuer nor a prefix of the audience gives it away.
+    fn for_another_service(&self) -> String {
+        with("aud", json!(format!("{PROJECT}-2")))
+    }
+
+    fn forged(&self) -> String {
+        sign(&claims(), "b", Some("a"))
+    }
+}
+
+impl ExpiringProvider for Firebase {
+    fn issued_at(&self) -> Timestamp {
+        at(-60)
+    }
+
+    fn expires_at(&self) -> Timestamp {
+        at(3600)
+    }
 }
 
 /// Moves tokio's clock on by `seconds`.
