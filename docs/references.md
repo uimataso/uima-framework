@@ -1,7 +1,8 @@
 # References
 
-The standards the framework follows, for an app to read when it works on the same thing. Each entry
-says what the framework takes from it; the crate's rustdoc says how.
+The standards the framework follows, for an app to read when it works on the same thing, and
+background reading for writing Rust. Each standard's entry says what the framework takes from it;
+the crate's rustdoc says how.
 
 ## Auth
 
@@ -28,6 +29,16 @@ says what the framework takes from it; the crate's rustdoc says how.
 - [RFC 7396][rfc7396], JSON Merge Patch. A PATCH request leaves out a field to keep it, gives it to
   set it, and gives `null` to remove it, with `Patch` and `PatchOption` in `uima-http-api`.
 
+## Rust
+
+General background reading, not specific to the [rules](rules/README.md); where they disagree with
+them, the rules win.
+
+- [Canonical's Rust best practices][canonical]
+- [Rust API guidelines][api-guidelines]
+
+[api-guidelines]: https://rust-lang.github.io/api-guidelines/about.html
+[canonical]: https://canonical.github.io/rust-best-practices/introduction.html
 [nist-800-63b]: https://pages.nist.gov/800-63-4/sp800-63b.html
 [owasp-password]: https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
 [rfc6750]: https://www.rfc-editor.org/rfc/rfc6750

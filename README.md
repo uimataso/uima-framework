@@ -5,7 +5,7 @@ build with.
 
 - Rules for code and project setup: [docs/rules/](docs/rules/README.md)
 - Architecture of the crates: [docs/architecture.md](docs/architecture.md)
-- Standards the framework follows: [docs/references.md](docs/references.md)
+- Standards the framework follows, and background reading: [docs/references.md](docs/references.md)
 - Agent and contributor rules: [AGENTS.md](AGENTS.md)
 
 ## Development
