@@ -103,6 +103,7 @@ it names an exact release, not `stable`.
 - **How to check**: manual.
   - Review: look for a `channel` that isn't a version, and for a toolchain pinned anywhere else. A
     library's `rust-version` is its minimum, not a pin.
+- **Exceptions**: a test fixture's own project, such as those under `nix/tests/`.
 
 ### U-RUST-VERSION: A library sets `rust-version`, a service doesn't
 
@@ -125,12 +126,12 @@ only the Rust sources and Cargo files, so a project passes any other file it rea
 `migrations/`, through `extraSrc`. Tests don't run in the build.
 
 The build sets `BUILD_SHA` to the commit's first 12 hex digits, with `-dirty` added for uncommitted
-changes. The image tag uses the same 12 digits.
+changes. The image tag uses the same 12 digits. An app reads it with `option_env!("BUILD_SHA")`,
+falling back to `"unknown"` for a build outside nix.
 
 ### U-BUILD-SHA: A framework crate never reads `BUILD_SHA`
 
-An app reads `option_env!("BUILD_SHA")`, falling back to `"unknown"`, and a framework crate never
-reads it, but takes the sha as a value from the app.
+A framework crate never reads `BUILD_SHA`, but takes the sha as a value from the app.
 
 - **Level**: must.
 - **Why**:

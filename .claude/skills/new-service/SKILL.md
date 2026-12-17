@@ -43,8 +43,8 @@ A flake sees only files git tracks, so `git add` each new file before running a 
      (U-LINTS), and no `rust-version` (U-RUST-VERSION);
    - `clippy.toml` from U-CLIPPY-TOML's example, with the lists for the crates the service uses;
    - the `justfile` recipes (U-RECIPES). Drop `test-nix` from `test` until the service has a
-     `test-*` check, as it fails when there is none, and drop `mutants` unless `cargo-mutants` is in
-     `devPackages`.
+     `test-*` check, as it fails when there is none, drop `cargo test --doc` until a crate has a
+     library target, and drop `mutants` unless `cargo-mutants` is in `devPackages`.
 
    In an existing repo, format everything in a commit of its own, list its full sha in
    `.git-blame-ignore-revs`, and run `git config blame.ignoreRevsFile .git-blame-ignore-revs`. Done
@@ -97,7 +97,8 @@ A flake sees only files git tracks, so `git add` each new file before running a 
   bump to that commit. Done when `just ci` passes.
 - **Framework bump.** Set every `uima-*` `rev`, and lock `uima` at the same commit with
   `nix flake lock --override-input uima github:uimataso/uima-framework/<rev>`, then run
-  `nix run .#sync-actions`. Done when `just ci` passes.
+  `cargo update -p <a uima-* crate>` so `Cargo.lock` takes the rev, and `nix run .#sync-actions`.
+  Done when `just ci` passes.
 - **Release.** Push the tag (`v1.2.3`) once main's run has published the commit, and while the
   registry still keeps that image. A tag pushed earlier fails, and a re-run tags it. A release
   already on another image is refused, and so is a pre-release tag. Done when the registry shows

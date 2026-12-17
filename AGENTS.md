@@ -6,8 +6,8 @@ uima-framework is the framework my services are built on, so a service writes on
 and its vendor integrations. It holds the Rust crates, rules, CI and nix setup for sowah, nova-el,
 techo and genkan.
 
-- How to write the code, and what a project's repo has around it and how to set it up:
-  `docs/rules/`.
+- How to write the code, and what a project's repo has around it: `docs/rules/`. How to set up or
+  maintain a service's repo: the `new-service` skill, `.claude/skills/new-service/SKILL.md`.
 - How this repo's crates are laid out, named and split into light and heavy: `docs/architecture.md`.
 - The standards the framework follows, for an app working on the same thing: `docs/references.md`.
 - The plan and its decisions: `docs/plan.md`, a local file that isn't committed; read it, when
