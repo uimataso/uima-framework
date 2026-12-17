@@ -62,18 +62,18 @@ depends on exactly one client and runs the contract as U-CONTRACT-RUN-ALL in
 - **Exceptions**: an implementation that needs no library beyond what the port crate has stays in
   the port crate, as `SystemClock` does in `time`.
 
-### U-FW-PORT-NO-CLIENT: A port knows no client
+### U-FW-CLIENT-PORTS: A client implements only its own system's ports
 
-A port knows no client, and a client implements only the ports for its system's own concepts, such
-as `Transaction` in `uima-core` for a database transaction. Every other port's implementation is an
-impl crate.
+A client implements only the ports for its system's own concepts, such as `Transaction` in
+`uima-core` for a database transaction. Every other port's implementation is an impl crate. A port
+knows no client already, as U-FW-ROLE keeps an inside crate from depending on one.
 
 - **Level**: must.
 - **Why**:
   - A client stays usable for any purpose, and a port gets a new implementation without the client
     changing.
 - **How to check**: manual.
-  - Review: look for a port implemented in a client crate, and for a port naming a client's types.
+  - Review: look for a port implemented in a client crate.
 
 ## Directory and package name
 
@@ -130,9 +130,9 @@ U-FW-CRATE-NAME picks from these patterns for a package name after `uima-`, in o
   `Router`s). A library that only lends the crate a few types, as utoipa does `http-axum-api`, stays
   out of the name. A replacement library gets its own crate beside the old one, `<purpose>-<new>`.
 - **Proc macros: `<name>-macro`**, named for the crate or concept whose items its macros generate
-  code for.
-- **Otherwise a plain name** for what the crate does, also when it is built around a base library or
-  its public API hides the library it uses, as `cancel` hides `tokio-util`.
+  code for, as `port-macro` for ports.
+- **Otherwise a plain name** for what the crate does, as `queue` and `time`, also when it is built
+  around a base library or its public API hides the library it uses, as `cancel` hides `tokio-util`.
 
 ### U-FW-CRATE-NAME: Name a crate by its pattern
 
