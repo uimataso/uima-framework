@@ -1,14 +1,13 @@
 # uima-framework
 
-The common base for my services: shared crates, one style guide, and the nix and CI setup they
+The common base for my services: shared crates, one set of rules, and the nix and CI setup they
 all build with.
 
-- Style guide: [docs/style-guide/](docs/style-guide/README.md)
-- Crate layout: [docs/crates.md](docs/crates.md)
-- Project setup: [docs/project-setup.md](docs/project-setup.md)
+- Rules for code and project setup: [docs/rules/](docs/rules/README.md)
+- Architecture of the crates: [docs/architecture.md](docs/architecture.md)
 - Agent and contributor rules: [AGENTS.md](AGENTS.md)
 
 ## Development
 
 Enter the dev shell with `nix develop` (or `direnv allow`), then run the
-[recipes](docs/project-setup.md#recipes).
+[recipes](docs/rules/project.md#recipes).

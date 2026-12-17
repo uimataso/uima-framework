@@ -1,4 +1,4 @@
-# Every formatter for the repo; see docs/project-setup.md#formatting.
+# Every formatter for the repo; see docs/rules/project.md#formatting.
 # Programs are in alphabetical order.
 { ... }:
 {

@@ -1,5 +1,5 @@
 # The flake functions a project's flake.nix builds on. What they set up, and
-# why, is in docs/project-setup.md.
+# why, is in docs/rules/project.md.
 {
   nixpkgs,
   crane,
