@@ -105,7 +105,7 @@ async fn the_pool_takes_its_size_and_acquire_timeout(sqlite: &TestSqlite) {
         .unwrap();
 
     let _held = client.conn().await.unwrap();
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     let waited = tokio::time::timeout(Duration::from_secs(10), client.conn())
         .await
         .expect("the acquire gives up before 10s");

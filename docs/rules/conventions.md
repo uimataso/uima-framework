@@ -2,6 +2,8 @@
 
 ## Declaration order
 
+The example below follows U-DECL-ORDER and U-ASSOC-CONST.
+
 ```rust
 /// Length of an invite code.
 pub const INVITE_CODE_LEN: usize = 8;
@@ -54,7 +56,7 @@ before private ones, and high-level logic before the supporting types and functi
 
 By default, a constant that belongs to one type is an associated constant (`Invitation::MAX_USES`),
 at the top of its `impl` block; other constants (`INVITE_CODE_LEN`, `INVITE_CODE_CHARS`) go at the
-top of the file. Either way, constants come before anything else in their block, public ones first.
+top of the file. Within either, the order is U-DECL-ORDER's.
 
 - **Level**: should.
 - **Why**:
@@ -63,6 +65,8 @@ top of the file. Either way, constants come before anything else in their block,
   - Review: look for a file-level constant used only with one type.
 
 ## Newtypes
+
+The example below defines a newtype as U-NEWTYPE-MACRO says.
 
 ```rust
 uima_core::text!(
@@ -126,6 +130,8 @@ A newtype never implements `Deref` to the primitive it wraps.
 
 ## Time
 
+The example below follows U-TIME-TYPES.
+
 ```rust
 use std::time::Duration;
 
@@ -151,6 +157,8 @@ the `Duration` between two timestamps comes from `TimestampExt`.
   - Review: look for `SystemTime`, another time crate, `SignedDuration`, `Span`, or an integer that
     holds a time.
 - **Exceptions**:
+  - An integer where a time enters or leaves, such as a database column or a JSON field, or the
+    argument of a test helper that builds a `Timestamp`.
   - A length that can be negative, such as how far a test sets a clock back, is a `SignedDuration`.
   - A conversion inside a function, for an API that takes only jiff's types, such as formatting a
     length in `uima-core`.
@@ -192,6 +200,8 @@ Measuring or waiting out a length of time, such as a timeout or a retry delay, a
 - **How to check**: manual.
   - Review: look for a length measured from two `Clock` readings, or for std's `Instant` or
     `thread::sleep`.
+- **Exceptions**: a test that has to block the runtime's thread, such as holding up a driver so its
+  reply goes unread, uses `std::thread::sleep` on the real clock, which the paused clock can't do.
 
 ### U-DURATION-NAME: Name a length for what it is
 
@@ -216,6 +226,8 @@ a time zone with `NamedTimeZone`.
   - Review: look at the type and parser of a new length or time zone in a config struct.
 
 ## Logging
+
+The example below follows U-TRACING-IMPORT.
 
 ```rust
 use tracing::{info, warn};
