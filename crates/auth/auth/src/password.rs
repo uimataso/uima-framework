@@ -98,6 +98,10 @@ impl PasswordHasher {
     }
 
     /// The hash of `password`, with a new random salt.
+    ///
+    /// # Panics
+    ///
+    /// When the OS can't give a random salt.
     pub async fn hash(&self, password: &Password) -> HashedPassword {
         let password = password.clone();
 
@@ -115,6 +119,10 @@ impl PasswordHasher {
     /// hash of its own and returns [`Verified::Mismatch`], taking as long as a wrong
     /// password against a hash at the hasher's parameters, so the time doesn't tell a
     /// caller whether the user exists.
+    ///
+    /// # Panics
+    ///
+    /// When it rehashes `password` and the OS can't give a random salt.
     pub async fn verify(&self, password: &Password, hash: Option<&HashedPassword>) -> Verified {
         let password = password.clone();
         let found = hash.is_some();
