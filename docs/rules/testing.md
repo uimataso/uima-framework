@@ -11,9 +11,9 @@ with a feature on, is still settling.
 ### U-TESTS-MODULE: Tests live in the module's `tests` submodule
 
 By default, a module's tests live in its `tests` submodule, inline at the end of the file until the
-suite is too big, then in `tests.rs`, then in `tests/` with `mod.rs` and a file per topic. Once in a
-file of its own, its `mod tests;` is declared with the other `mod`s at the top of the file. Its
-`testing` and `contract` modules grow the same way.
+suite is too big, then in `tests.rs`, then in `tests/` with `mod.rs` and a file per topic. Once the
+suite is in a file of its own, the module declares `mod tests;` with the other `mod`s at the top of
+the file. Its `testing` and `contract` modules grow the same way.
 
 | Layout                                | Module `foo`'s tests             |
 | ------------------------------------- | -------------------------------- |
