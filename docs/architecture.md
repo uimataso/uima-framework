@@ -104,8 +104,10 @@ group's name.
     groups and a group only crates.
 - **How to check**: partly automated.
   - Compiler: cargo fails on a directory at `crates/*/*` that has no `Cargo.toml`.
-  - Review: look for a package name that doesn't follow from its directory, and for a crate at
-    another depth, which cargo leaves out of the workspace without a word.
+  - CI: the `test-crate-dirs` flake check fails on a `Cargo.toml` in `crates/` at another depth,
+    which cargo leaves out of the workspace without a word, or a package name that doesn't follow
+    from its directory.
+  - Review: look for a crate in a group other than its purpose's.
 - **Example**: a port `job` is `job/job` (`uima-job`), and its impl on `client/postgres-sqlx` is
   `job/postgres-sqlx` (`uima-job-postgres-sqlx`). A directory doesn't repeat the `uima-` prefix
   (`crates/base/core`, not `crates/base/uima-core`).
@@ -207,8 +209,11 @@ A crate's migrator records what it ran in `_uima_<port>_migrations`, such as
 - **Level**: must.
 - **Why**:
   - Two crates can share a schema without their migrations colliding.
-- **How to check**: manual.
-  - Review: look for a migrations table with another name.
+- **How to check**: partly automated.
+  - CI: the `test-migrations-tables` flake check fails on a `dangerous_set_table_name("...")` in
+    `crates/<group>/` naming a table other than `_uima_<group>_migrations`.
+  - Review: look for a migrator that keeps sqlx's `_sqlx_migrations`, or names its table other than
+    with a literal.
 
 ## Transactions
 

@@ -59,6 +59,37 @@ let
         }
       ) crates
     );
+  # The U-FW-CRATE-DIR violations of crates given as `{ <dir> = <package name>; }`.
+  findDirViolations =
+    crates:
+    import ./crate-dirs.nix { inherit lib; } (
+      lib.mapAttrsToList (dir: name: {
+        inherit dir;
+        toml.package = lib.optionalAttrs (name != null) { inherit name; };
+      }) crates
+    );
+
+  # `rule-checks <check>`, run where `setup` writes its fixture, prints
+  # `expected`, and fails when it prints anything. `put <path> <text>` writes
+  # a file, with the text's `\x` escapes as bytes, so this file stays ASCII.
+  ruleCheckPrints =
+    name: check: setup: expected:
+    pkgs.runCommand name { } ''
+      put() {
+        mkdir -p "$(dirname "$1")"
+        printf '%b' "$2" > "$1"
+      }
+      mkdir fixture
+      cd fixture
+      ${setup}
+      status=0
+      ${lib.getExe (pkgs.callPackage ./rule-checks.nix { })} ${check} > ../out || status=$?
+      printf '%s' ${lib.escapeShellArg expected} > ../expected
+      diff ../expected ../out
+      [[ $status == ${if expected == "" then "0" else "1"} ]]
+      touch $out
+    '';
+
   # One crate of each role.
   oneOfEach = lib.genAttrs [ "inside" "client" "impl" "wiring" "helper" ] (
     role: { inherit role; } // lib.optionalAttrs (role == "impl") { dependencies.client = { }; }
@@ -376,6 +407,35 @@ let
       expected = [
         1
         1
+      ];
+    };
+    # A crate at crates/<group>/<dir> is named for both, and for the group
+    # alone when the two are the same; one in base/ for its directory alone.
+    testCrateDirs = {
+      expr = findDirViolations {
+        "crates/auth/auth" = "uima-auth";
+        "crates/auth/postgres-sqlx" = "uima-auth-postgres-sqlx";
+        "crates/base/core" = "uima-core";
+        "crates/client/http-reqwest" = "uima-client-http-reqwest";
+      };
+      expected = [ ];
+    };
+    testCrateDirMessages = {
+      expr = findDirViolations {
+        "crates/auth/auth" = "uima-auth-auth";
+        "crates/auth/postgres-sqlx" = "uima-postgres-sqlx";
+        "crates/base/core" = "uima-base-core";
+        "crates/lock/lock" = null;
+        "crates/queue" = "uima-queue";
+        "crates/queue/queue/inner" = "uima-queue-inner";
+      };
+      expected = [
+        "U-FW-CRATE-DIR: crates/auth/auth: package must be uima-auth, not uima-auth-auth"
+        "U-FW-CRATE-DIR: crates/auth/postgres-sqlx: package must be uima-auth-postgres-sqlx, not uima-postgres-sqlx"
+        "U-FW-CRATE-DIR: crates/base/core: package must be uima-core, not uima-base-core"
+        "U-FW-CRATE-DIR: crates/lock/lock: package must be uima-lock, not none"
+        "U-FW-CRATE-DIR: crates/queue: a crate must be at crates/<group>/<dir>"
+        "U-FW-CRATE-DIR: crates/queue/queue/inner: a crate must be at crates/<group>/<dir>"
       ];
     };
     testAppsHaveDescriptions = {
@@ -809,6 +869,100 @@ in
         done
 
         touch $out
+      '';
+
+  # Emoji, em and en dashes, curly quotes and the ellipsis character are
+  # fine in code, in backticks, in the rules' own text, and, all but emoji, in
+  # Chinese, as are `--` and symbols that aren't emoji, such as a check mark.
+  test-rule-text-passes = ruleCheckPrints "test-rule-text-passes" "text" ''
+    put docs/rules/docs.md '\xe2\x80\x94 \xe2\x80\xa6 \xf0\x9f\x8e\x89\n'
+    put docs/a.md 'Run `a \xe2\x80\x94 b` with --all.\n\n````markdown\n```\n\xe2\x80\x9cx\xe2\x80\x9d\n```\n````\n\n~~~\n\xe2\x9c\x85\n~~~\n'
+    put docs/tree.md 'crates/\n\xe2\x94\x94\xe2\x94\x80\xe2\x94\x80 base/ \xe2\x86\x92 \xe2\x9c\x93 \xe2\x98\x85\n'
+    put docs/a.zh-TW.md '\xe7\x94\xa8\xe2\x80\x94\xe2\x80\x94\xe3\x80\x8c\xe2\x80\x9cx\xe2\x80\x9d\xe2\x80\xa6\xe2\x80\xa6\n'
+    put src/a.rs 'let s = "\xe2\x80\x94 \xf0\x9f\xa6\x80";\nlet c = \x27\xe2\x80\xa6\x27; // ends with `\xe2\x80\xa6`\n/// `\xe2\x80\x98`\n'
+    put a.sql 'SELECT \x27\xe2\x80\x94\x27; -- a comment\n'
+    put a.nix 'x = "\xe2\x80\x94"; # `\xe2\x80\x94`\n'
+    put a.txt '\xe2\x80\x94\n'
+  '' "";
+  # Each is found on its own line, in Markdown, in Markdown after a code
+  # block and in a comment line of each kind of code.
+  test-rule-text-fails =
+    ruleCheckPrints "test-rule-text-fails" "text"
+      ''
+        put docs/a.md 'a \xe2\x80\x94 b\n```\nx\n```\n\xe2\x80\x9cquoted\xe2\x80\x9d `\xe2\x80\x94`\n\xe2\x9c\x85 done \xf0\x9f\x8e\x89\n'
+        put docs/b.zh-TW.md '\xf0\x9f\x8e\x89 \xe2\x80\x94\n'
+        put src/a.rs '// a \xe2\x80\x93 b\n    /// it\xe2\x80\x99s\n//! wait\xe2\x80\xa6\n'
+        put a.nix '  # a \xe2\x80\x94 b\n'
+        put a.toml '# a \xe2\x80\x94 b\n# \xe2\x9d\xa4\xef\xb8\x8f\n'
+        put a.sql '-- a \xe2\x80\x94 b\n'
+        put a.yaml '# \xe2\xad\x90 \xe2\x80\x94\n'
+        put a.yml '# \xe2\x80\x9d\n'
+      ''
+      ''
+        U-NO-DASH: a.nix:1: an em or en dash
+        U-NO-DASH: a.sql:1: an em or en dash
+        U-NO-DASH: a.toml:1: an em or en dash
+        U-NO-EMOJI: a.toml:2: an emoji
+        U-NO-EMOJI: a.yaml:1: an emoji
+        U-NO-DASH: a.yaml:1: an em or en dash
+        U-ASCII-PUNCT: a.yml:1: a curly quote or the ellipsis character
+        U-NO-DASH: docs/a.md:1: an em or en dash
+        U-ASCII-PUNCT: docs/a.md:5: a curly quote or the ellipsis character
+        U-NO-EMOJI: docs/a.md:6: an emoji
+        U-NO-EMOJI: docs/b.zh-TW.md:1: an emoji
+        U-NO-DASH: src/a.rs:1: an em or en dash
+        U-ASCII-PUNCT: src/a.rs:2: a curly quote or the ellipsis character
+        U-ASCII-PUNCT: src/a.rs:3: a curly quote or the ellipsis character
+      '';
+
+  # Tests in the module's `tests`, and keys named `test-only-*`.
+  test-rule-test-files-passes = ruleCheckPrints "test-rule-test-files-passes" "test-files" ''
+    put crates/a/b/src/tests.rs '#[test]\nfn a() {}\n'
+    put crates/a/b/src/lib.rs '#[cfg(test)]\nmod tests;\n// `#[path]` is never used.\n'
+    put crates/a/b/testdata/test-only-key.pem '-----BEGIN PRIVATE KEY-----\n'
+    put crates/a/b/testdata/public.pem '-----BEGIN PUBLIC KEY-----\n'
+    put crates/a/b/testdata/notes.txt 'BEGIN PRIVATE KEY\n'
+  '' "";
+  test-rule-test-files-fails =
+    ruleCheckPrints "test-rule-test-files-fails" "test-files"
+      ''
+        put crates/a/b/src/lib.rs '\n\n\n\n\n\n\n\n#[path = "x.rs"]\nmod a;\n#[path = "y.rs"]\nmod b;\n'
+        put crates/a/b/src/parse_test.rs '\n'
+        put crates/a/b/tests/store_tests.rs '\n'
+        put nix/x_test.rs '\n'
+        put crates/a/b/testdata/key.pem '-----BEGIN RSA PRIVATE KEY-----\n'
+        put crates/a/b/src/keys.rs 'const KEY: &str = "-----BEGIN EC PRIVATE KEY-----";\n'
+        put crates/a/b/testdata/only-test-key.pem '-----BEGIN PRIVATE KEY-----\n'
+      ''
+      ''
+        U-NO-TEST-PATH: crates/a/b/src/lib.rs:9: a #[path] attribute
+        U-NO-TEST-PATH: crates/a/b/src/lib.rs:11: a #[path] attribute
+        U-NO-TEST-PATH: crates/a/b/src/parse_test.rs: tests in a file named for a topic
+        U-NO-TEST-PATH: crates/a/b/tests/store_tests.rs: tests in a file named for a topic
+        U-NO-TEST-PATH: nix/x_test.rs: tests in a file named for a topic
+        U-TEST-ONLY-KEY: crates/a/b/src/keys.rs: a private key not named test-only-*
+        U-TEST-ONLY-KEY: crates/a/b/testdata/key.pem: a private key not named test-only-*
+        U-TEST-ONLY-KEY: crates/a/b/testdata/only-test-key.pem: a private key not named test-only-*
+      '';
+
+  # A crate in crates/<group>/ records its migrations in
+  # `_uima_<group>_migrations`; a name built at run time isn't checked.
+  test-rule-migrations-tables-passes =
+    ruleCheckPrints "test-rule-migrations-tables-passes" "migrations-tables"
+      ''
+        put crates/lock/postgres-sqlx/src/lib.rs 'm.dangerous_set_table_name("_uima_lock_migrations");\n'
+        put crates/client/sqlite-sqlx/src/lib.rs 'm.dangerous_set_table_name(format!("{p}_{}", t));\n'
+      ''
+      "";
+  test-rule-migrations-tables-fails =
+    ruleCheckPrints "test-rule-migrations-tables-fails" "migrations-tables"
+      ''
+        put crates/lock/postgres-sqlx/src/lib.rs '\nm.dangerous_set_table_name("_uima_locks_migrations");\n'
+        put crates/queue/queue/src/lib.rs 'm.dangerous_set_table_name("_sqlx_migrations");\n'
+      ''
+      ''
+        U-FW-MIGRATIONS-TABLE: crates/lock/postgres-sqlx/src/lib.rs:2: _uima_locks_migrations, not _uima_lock_migrations
+        U-FW-MIGRATIONS-TABLE: crates/queue/queue/src/lib.rs:1: _sqlx_migrations, not _uima_queue_migrations
       '';
 
   # An `images` key that isn't a binary fails the image build.

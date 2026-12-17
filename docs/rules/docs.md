@@ -428,8 +428,10 @@ Never use emoji in text.
 - **Level**: must.
 - **Why**:
   - Emoji are decoration, and add no meaning.
-- **How to check**: manual.
-  - Review: look for emoji in a change's comments, docs, commit message and PR description.
+- **How to check**: partly automated.
+  - CI: the `test-text-chars` flake check fails on an emoji in a Markdown file outside code, or in a
+    comment line of code, outside backticks.
+  - Review: look for emoji in a change's commit message and PR description.
 - **Exceptions**: a value the code handles, such as test data.
 - **Example**:
 
@@ -445,8 +447,11 @@ Never use em or en dashes, or `--`, in a sentence.
 - **Level**: must.
 - **Why**:
   - A comma, semicolon or parentheses reads better.
-- **How to check**: manual.
-  - Review: look for `—`, `–` or `--` in a change's text.
+- **How to check**: partly automated.
+  - CI: the `test-text-chars` flake check fails on `—` or `–` in a Markdown file outside code, or in
+    a comment line of code, outside backticks.
+  - Review: look for `--` in a sentence, and for `—` or `–` in a change's commit message and PR
+    description.
 - **Exceptions**: `--` in code, such as a command's flag.
 - **Example**:
 
@@ -499,8 +504,10 @@ Always use straight quotes and `...`, never curly quotes or the ellipsis charact
 - **Why**:
   - Code needs straight quotes, and tools that turn them curly often get it wrong.
   - In review it's hard to see whether a mark is straight or curly.
-- **How to check**: manual.
-  - Review: look for `‘`, `’`, `“`, `”` or `…` in a change's text.
+- **How to check**: partly automated.
+  - CI: the `test-text-chars` flake check fails on `‘`, `’`, `“`, `”` or `…` in a Markdown file
+    outside code, or in a comment line of code, outside backticks.
+  - Review: look for them in a change's commit message and PR description.
 - **Exceptions**: a value the code handles, such as the `…` a truncated text ends with.
 - **Example**:
 

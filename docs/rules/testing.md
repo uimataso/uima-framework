@@ -61,8 +61,10 @@ Never place tests in sibling files named by topic (`<topic>_test.rs`) or with `#
 - **Level**: must.
 - **Why**:
   - Tests are found only through a module's `tests`, so a reader never searches for them.
-- **How to check**: manual.
-  - Review: look for a new `_test.rs` file or a `#[path` attribute.
+- **How to check**: partly automated.
+  - CI: the `test-test-files` flake check fails on a file named `*_test.rs` or `*_tests.rs`, or a
+    `#[path` attribute in `crates/`.
+  - Review: look for a new file of tests named for a topic some other way.
 
 ### U-TESTING-GATE: Gate `testing` by who uses it
 
@@ -94,8 +96,11 @@ A key or credential in `testdata/` is named `test-only-*`.
 - **Level**: must.
 - **Why**:
   - It reads as one no service trusts.
-- **How to check**: manual.
-  - Review: look at the name of a new key or credential file in `testdata/`.
+- **How to check**: partly automated.
+  - CI: the `test-test-files` flake check fails on a file in `crates/` holding a PEM private key
+    whose name doesn't start with `test-only-`.
+  - Review: look at the name of a new key or credential file in `testdata/` in another format, such
+    as a JWK or a token.
 
 ## Assertions
 
