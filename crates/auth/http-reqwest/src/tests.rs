@@ -71,6 +71,10 @@ impl Provider for Firebase {
 }
 
 impl ExpiringProvider for Firebase {
+    fn issued_at(&self) -> Timestamp {
+        at(-60)
+    }
+
     fn expires_at(&self) -> Timestamp {
         at(3600)
     }

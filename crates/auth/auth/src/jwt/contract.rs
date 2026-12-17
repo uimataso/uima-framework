@@ -7,11 +7,13 @@ use uima_testing::{Cases, assert, check};
 
 use super::*;
 
-/// The payload the cases sign.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-struct Access {
-    role: String,
-}
+/// [`now`] in whole seconds.
+const NOW: i64 = 1_796_464_800;
+
+const MICRO: Duration = Duration::from_micros(1);
+
+/// Longer than any access token lasts.
+const MONTH: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// Runs every case, each on its own key from `isolated`.
 pub async fn run_all<C: HasAccessTokenKey>(isolated: impl AsyncFn() -> C) {
@@ -138,8 +140,18 @@ async fn a_token_not_signed_by_the_key_is_invalid<C: HasAccessTokenKey>(
     let issued = key.sign("user-7", &member(), now())?;
     let token = issued.token.expose().as_str();
     let tampered = tamper(token);
+    // Its own header and claims, with a signature tampered with, or with none.
+    let (signed, signature) = token.rsplit_once('.').expect("a JWT");
+    let resigned = format!("{signed}.{}", tamper(signature));
+    let unsigned = format!("{signed}.");
 
-    for token in [tampered.as_str(), "not-a-token", ""] {
+    for token in [
+        tampered.as_str(),
+        resigned.as_str(),
+        unsigned.as_str(),
+        "not-a-token",
+        "",
+    ] {
         for at in [now(), issued.expires_at + MONTH] {
             let result = key.verify::<Access>(token, at);
             check!(let Err(VerifyError::Invalid) = result, "{token} at {at}");
@@ -167,13 +179,11 @@ async fn a_token_whose_payload_is_not_p_is_invalid<C: HasAccessTokenKey>(
     Ok(())
 }
 
-/// [`now`] in whole seconds.
-const NOW: i64 = 1_796_464_800;
-
-const MICRO: Duration = Duration::from_micros(1);
-
-/// Longer than any access token lasts.
-const MONTH: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// The payload the cases sign.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct Access {
+    role: String,
+}
 
 /// 2026-12-05 10:00:00.5 UTC, half a second past, so a case sees a token's whole
 /// seconds.
@@ -187,9 +197,9 @@ fn member() -> Access {
     }
 }
 
-/// `token` with the character in its middle changed, as a forger would.
-fn tamper(token: &str) -> String {
-    let mut chars: Vec<char> = token.chars().collect();
+/// `text` with the character in its middle changed, as a forger would.
+fn tamper(text: &str) -> String {
+    let mut chars: Vec<char> = text.chars().collect();
     let middle = chars.len() / 2;
     chars[middle] = if chars[middle] == 'A' { 'B' } else { 'A' };
     chars.into_iter().collect()

@@ -1,7 +1,29 @@
 //! The cases an [`OidcVerifier`] passes, run by each adapter.
 //!
 //! A verifier only checks tokens, so a case takes the ones it checks from its
-//! context, which plays the provider through [`Provider`].
+//! context, which plays the provider through [`Provider`]. An adapter also runs
+//! [`expiry`] when its verifier checks a token's times, with its context also
+//! implementing [`ExpiringProvider`](expiry::ExpiringProvider).
+//!
+//! ```ignore
+//! #[derive(uima_port_macro::HasPort)]
+//! struct Firebase {
+//!     #[has_port(OidcVerifier)]
+//!     verifier: FirebaseOidcVerifier,
+//! }
+//!
+//! impl Provider for Firebase { /* the tokens a test issuer signs */ }
+//! impl ExpiringProvider for Firebase { /* when the issued token's times are */ }
+//!
+//! #[tokio::test]
+//! async fn passes_the_contract() {
+//!     let issuer = TestIssuer::start().await;
+//!     let firebase = async || Firebase { verifier: issuer.verifier() };
+//!
+//!     contract::run_all(firebase).await;
+//!     expiry::run_all(firebase).await;
+//! }
+//! ```
 
 use std::time::Duration;
 
@@ -13,7 +35,7 @@ use super::*;
 /// The provider's side of a case, which gives the tokens it issued for the verifier
 /// in the same context.
 pub trait Provider {
-    /// A time every token below is valid at.
+    /// A time the issued tokens are valid at.
     fn now(&self) -> Timestamp;
 
     /// A token the provider issued for this service, and the user the verifier gives
@@ -42,7 +64,9 @@ pub trait Provider {
 /// A token a [`Provider`] issued, and the user a verifier gives for it.
 #[derive(Debug, Clone)]
 pub struct IssuedIdToken {
+    /// The token, as the app sends it to the service.
     pub token: String,
+    /// The user the verifier gives for the token.
     pub user: VerifiedUser,
 }
 
@@ -128,21 +152,25 @@ pub mod expiry {
 
     use super::*;
 
+    /// How far outside a token's lifetime a case takes it to be invalid, past any
+    /// allowance a verifier makes for the provider's clock.
+    const FAR_OUTSIDE: Duration = Duration::from_secs(5 * 60);
+
     /// A [`Provider`] whose tokens expire.
     pub trait ExpiringProvider: Provider {
+        /// When the token of [`issued`](Provider::issued) was issued.
+        fn issued_at(&self) -> Timestamp;
+
         /// When the token of [`issued`](Provider::issued) expires.
         fn expires_at(&self) -> Timestamp;
     }
-
-    /// How long past a token's expiry a case takes it to be invalid, past any allowance
-    /// a verifier makes for the provider's clock.
-    const LONG_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
     /// Runs every case, each on its own context from `isolated`.
     pub async fn run_all<C: HasOidcVerifier + ExpiringProvider>(isolated: impl AsyncFn() -> C) {
         let mut cases = Cases::new(&isolated);
         cases.run(a_token_stays_valid_until_it_expires).await;
         cases.run(an_expired_token_is_invalid).await;
+        cases.run(a_token_is_invalid_before_it_is_issued).await;
     }
 
     async fn a_token_stays_valid_until_it_expires<C: HasOidcVerifier + ExpiringProvider>(ctx: &C) {
@@ -158,9 +186,19 @@ pub mod expiry {
 
     async fn an_expired_token_is_invalid<C: HasOidcVerifier + ExpiringProvider>(ctx: &C) {
         let issued = ctx.issued();
-        let later = ctx.expires_at() + LONG_AFTER;
+        let later = ctx.expires_at() + FAR_OUTSIDE;
 
         let verified = verify(ctx, &issued.token, later).await;
+        check!(let Err(PortError::Contract(InvalidIdToken)) = verified);
+    }
+
+    async fn a_token_is_invalid_before_it_is_issued<C: HasOidcVerifier + ExpiringProvider>(
+        ctx: &C,
+    ) {
+        let issued = ctx.issued();
+        let earlier = ctx.issued_at() - FAR_OUTSIDE;
+
+        let verified = verify(ctx, &issued.token, earlier).await;
         check!(let Err(PortError::Contract(InvalidIdToken)) = verified);
     }
 }
