@@ -177,7 +177,7 @@ async fn saves_and_finds_a_user() {
 
 ### U-TESTCONTAINERS: A test starts the services it needs
 
-A test that needs a service, such as Postgres, starts it with
+A test that needs a service running as its own process, such as Postgres, starts it with
 [testcontainers](https://github.com/testcontainers/testcontainers-rs) through its harness.
 
 - **Level**: must.

@@ -71,7 +71,8 @@ committed, and neither is the `Cargo.lock` it rewrites.
 - **Level**: must.
 - **Why**:
   - A committed patch path doesn't exist in CI or on another machine, so the build fails there.
-  - `nix build` sees only committed files, so it still builds the `rev` the app names, as CI does.
+  - `nix build` ignores the untracked `.cargo/config.toml`, so once `Cargo.lock` is restored it
+    builds the `rev` the app names, as CI does.
 - **How to check**: manual.
   - Review: look for a committed `.cargo/config.toml` with a `[patch]`, or a `Cargo.lock` pointing
     at a path.
@@ -91,15 +92,16 @@ dev shell, so CI gets the same release. An app's toolchain is at least the frame
 
 ### U-TOOLCHAIN: Pin an exact release in `rust-toolchain.toml`
 
-`rust-toolchain.toml` at the repo root is the only place the toolchain release is written, and it
-names an exact release, not `stable`.
+`rust-toolchain.toml` at the repo root is the only place the toolchain's `channel` is written, and
+it names an exact release, not `stable`.
 
 - **Level**: must.
 - **Why**:
   - A new release's lints can't break a build that passed, and the build, the checks and the dev
     shell use one release.
 - **How to check**: manual.
-  - Review: look for a `channel` that isn't a version, and for a release written anywhere else.
+  - Review: look for a `channel` that isn't a version, and for a toolchain pinned anywhere else. A
+    library's `rust-version` is its minimum, not a pin.
 
 ### U-RUST-VERSION: A library sets `rust-version`, a service doesn't
 
@@ -159,6 +161,7 @@ and never debugging tools.
 - **Level**: must.
 - **Why**:
   - A smaller image has less to patch and less for an attacker to use.
+  - Cost: a running container has no shell or tools; debug it from another container.
 - **How to check**: manual.
   - Review: look for a package in an image's `contents` the binary doesn't call.
 
@@ -193,14 +196,16 @@ the rev `flake.lock` locks the framework at.
 
 ### U-PUBLISH-JOBS: Only main and release tags publish
 
-Publish jobs run only for main and release tags, and only they can read the registry credentials.
+Publish jobs run only for main and release tags, and only those refs can get the registry
+credentials.
 
 - **Level**: must.
 - **Why**:
   - A branch can't push an image that main's tags or a release could then point at.
 - **How to check**: manual.
-  - Review: look for a publish job another ref can trigger, and for registry credentials outside a
-    GitHub environment limited to main and release tags.
+  - Review: look for a publish job another ref can trigger, such as through `workflow_dispatch`, and
+    for registry credentials not limited to main and release tags, by a GitHub environment or an
+    OIDC provider's condition.
 - **Exceptions**: on Forgejo, which can't scope a secret to refs, the credentials are readable by
   anyone who can push.
 
@@ -229,8 +234,9 @@ Every job in a workflow has a timeout.
 ## Formatting
 
 Every file in the repo is formatted, not only Rust, with [treefmt] through [treefmt-nix], from the
-formatters `treefmt.nix` lists. The flake functions turn it into `nix fmt`, a `formatting` check and
-a `treefmt` in the dev shell, and add a `cargo-sort` program for it to enable.
+formatters `treefmt.nix` lists. rustfmt runs with its defaults, with no `rustfmt.toml`. The flake
+functions turn it into `nix fmt`, a `formatting` check and a `treefmt` in the dev shell, and add a
+`cargo-sort` program for it to enable.
 
 ## Lints
 

@@ -9,18 +9,23 @@ description:
 # New service
 
 Run this from a checkout of uima-framework; the service's repo is the path the user names. The rules
-in [`docs/rules/project.md`](../../../docs/rules/project.md) are the spec. Each step names the rules
-it meets, and the setup is done when every U- rule there holds for the service's repo.
+in [`docs/rules/project.md`](../../../docs/rules/project.md) are the spec, and each step names the
+rules it meets.
 
-This repo is the example for the flake and the copied files. For the parts only a service has, such
-as the image and the publish jobs, the example is [sowah](https://github.com/uimataso/sowah) on
-GitHub, or [techo](https://git.uimataso.com/uima/techo) on Forgejo.
+This repo is the example for the flake and the copied files. For the parts only a service has, the
+examples are [techo](https://git.uimataso.com/uima/techo)'s image, whose `contents` is a CLI it
+calls, and the workflows of [sowah](https://github.com/uimataso/sowah) on GitHub or techo on
+Forgejo. sowah's image still holds debugging tools, which U-IMAGE-CONTENTS rules out.
 
 ## Setting up
 
 A flake sees only files git tracks, so `git add` each new file before running a nix command.
 
-1. **Flake.** Add the framework as the input named `uima`
+1. **Workspace.** In a new repo, create the Cargo workspace with the service's crate. Copy this
+   repo's `rust-toolchain.toml`, components included (U-TOOLCHAIN), and `treefmt.nix`, adding a
+   formatter for each other kind of file the repo has. Done when `Cargo.toml`, `rust-toolchain.toml`
+   and `treefmt.nix` are at the root and tracked.
+2. **Flake.** Add the framework as the input named `uima`
    (`inputs.uima.url = "github:uimataso/uima-framework"`); the `actions` check and the
    `sync-actions` app find it by that name. Write `flake.nix` calling `mkRustService`, whose
    parameters are in [`nix/lib.nix`](../../../nix/lib.nix), and place its parts with `eachSystem`,
@@ -28,13 +33,10 @@ A flake sees only files git tracks, so `git add` each new file before running a 
    Pass `extraSrc` for each file the build or a test reads besides Rust and Cargo files, such as
    `migrations/` (U-MIGRATIONS-LOCK) or a fixture. Done when `nix flake show` lists
    `checks.<system>.actions` and `apps.<system>.sync-actions`, and `nix build .#<service>` builds.
-2. **Copied files.** Copy from this repo, then adjust:
-   - `rust-toolchain.toml`, components included (U-TOOLCHAIN), and leave `rust-version` out of
-     `Cargo.toml` (U-RUST-VERSION);
-   - `treefmt.nix`, adding a formatter for each other kind of file the repo has;
+3. **Copied files.** Copy from this repo, then adjust:
    - `.config/nextest.toml`, `.envrc` and `.gitignore`;
    - `[workspace.lints]` from `Cargo.toml`, with `[lints] workspace = true` in every crate
-     (U-LINTS);
+     (U-LINTS), and no `rust-version` (U-RUST-VERSION);
    - `clippy.toml` from U-CLIPPY-TOML's example, with the lists for the crates the service uses;
    - the `justfile` recipes (U-RECIPES). Drop `test-nix` from `test` until the service has a
      `test-*` check, as it fails when there is none, and drop `mutants` unless `cargo-mutants` is in
@@ -44,20 +46,21 @@ A flake sees only files git tracks, so `git add` each new file before running a 
    `.git-blame-ignore-revs`, and run `git config blame.ignoreRevsFile .git-blame-ignore-revs`. Done
    when `just check test` passes.
 
-3. **Framework crates.** List the `uima-*` crates the service uses (U-SAME-REV). Done when every
+4. **Framework crates.** List the `uima-*` crates the service uses (U-SAME-REV). Done when every
    `uima-*` package in `Cargo.lock` has the same rev, and it is the rev `flake.lock` locks `uima`
    at.
-4. **Build sha.** Report the build sha as U-BUILD-SHA says. Done when the healthcheck of a binary
-   from `nix build .#<service>` returns the `sha` that `nix run .#build-sha` prints.
 5. **Image.** Pass `registry`, `source` and `images.<binary> = { ports; env; contents; uid; }` to
    `mkRustService` (U-IMAGE-CONTENTS). Done when `nix build .#<binary>-image` builds.
-6. **Workflows.** Copy the example service's workflows for the host, then adjust names, registry and
+6. **Build sha.** Report the build sha as U-BUILD-SHA says. Done when the healthcheck of a binary
+   from `nix build .#<service>` returns the `sha` that `nix run .#build-sha` prints.
+7. **Workflows.** Copy the example service's workflows for the host, then adjust names, registry and
    deploy steps (U-ACTIONS-PIN, U-PUBLISH-JOBS, U-TAG-CONCURRENCY, U-CI-TIMEOUT):
    - trigger on `push` and `workflow_dispatch`, with main's run skipping a push that changes no file
      the images are built from, through `paths-ignore`;
    - give publish jobs an `origin` they can read, as `is-tip`, `move-tag` and `wait-for-build` run
      `git ls-remote origin`;
-   - on GitHub, create the environment that holds the registry credentials;
+   - on GitHub, limit the registry credentials to main and release tags, through an environment or
+     the condition of the OIDC provider the registry trusts, as sowah's does;
    - on Forgejo, check out and log in with this repo's [`actions/`](../../../actions), and give push
      access only to maintainers;
    - cache the nix store for the gate (`cache-nix-action` on GitHub, a volume on the Forgejo
@@ -67,10 +70,11 @@ A flake sees only files git tracks, so `git add` each new file before running a 
 
    Done when a push runs `just ci` and passes, and main's first run publishes the images.
 
-7. **Registry cleanup.** Set the registry's cleanup rules to keep every release tag, the images the
-   moving tags point at, and the most recent few images with only a build sha tag. Done when the
-   registry lists those three rules.
-8. **Pointer.** Add a line to the service's `AGENTS.md` naming this skill
+8. **Registry cleanup.** Keep every release tag, the images the moving tags point at, and the most
+   recent few images with only a build sha tag, through the registry's cleanup rules, or a scheduled
+   workflow on a registry without them, such as ghcr.io. Done when the registry, or that workflow,
+   has those three.
+9. **Pointer.** Add a line to the service's `AGENTS.md` naming this skill
    (`https://github.com/uimataso/uima-framework/blob/main/.claude/skills/new-service/SKILL.md`) for
    bumps and releases, since a session in the service's repo doesn't load it. Done when every U-
    rule in `docs/rules/project.md` holds for the service's repo.
@@ -85,5 +89,7 @@ A flake sees only files git tracks, so `git add` each new file before running a 
   `nix run .#sync-actions`. Done when `just ci` passes.
 - **Release.** Push the tag (`v1.2.3`) once main's run has published the commit, and while the
   registry still keeps that image. A tag pushed earlier fails, and a re-run tags it. A release
-  already on another image is refused, and so is a pre-release tag.
-- **Local framework checkout.** U-LOCAL-PATCH.
+  already on another image is refused, and so is a pre-release tag. Done when the registry shows
+  `1.2.3` on the image main published for that commit.
+- **Local framework checkout.** Patch as U-LOCAL-PATCH says. Done when `git status` shows neither
+  `.cargo/config.toml` nor a changed `Cargo.lock` once you're back on the `rev`.

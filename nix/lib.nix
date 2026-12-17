@@ -1,5 +1,5 @@
-# The flake functions a project's flake.nix builds on. What they set up, and
-# why, is in docs/rules/project.md.
+# The flake functions a project's flake.nix builds on. The rules a project
+# follows around them are in docs/rules/project.md.
 {
   nixpkgs,
   crane,
@@ -221,7 +221,8 @@ let
   # per binary, and the apps that publish them.
   #
   # `images.<binary>` takes `ports` (TCP), `env`, `contents` (`pkgs: [ ... ]`)
-  # and `uid`, all optional. `registry` is where the images go, such as
+  # and `uid`, all optional. A single-binary service passes `mainProgram`, so
+  # `nix run .#<service>` runs it. `registry` is where the images go, such as
   # `ghcr.io/<owner>`; `source` is the repo URL for the image label.
   mkRustService =
     {
