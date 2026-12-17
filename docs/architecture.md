@@ -221,20 +221,24 @@ A crate's migrations use only the database's built-in types.
 
 ## Transactions
 
-This design is still settling, so it isn't a rule yet. A port whose writes go with the app's
-database transaction, such as a queue's tasks, has a second trait in its crate, named for the port
-with `On`, which lends the port on a connection it borrows, with a blanket impl of the port for
-every type that has it. Its impl crate gives a type that holds the settings and no connection, whose
-`on(&client)` lends the port, or the store the port is built on, on the client's connection
-(`TaskQueueOn`, `RefreshTokenIssuerOn`). The app keeps the settings beside its client in a type
-generic over where the client's connection comes from, and implements the `On` trait once for it, so
-its context and its transaction both serve the port. The forwarding to each of the port's methods is
-the framework's, so a method added to the port changes nothing in the app.
+This design is still settling, so it isn't a rule yet.
+
+A port whose writes go with the app's database transaction, such as a queue's tasks, has a second
+trait named for the port with `On` (`TaskQueueOn`, `RefreshTokenIssuerOn`). It lends the port on a
+connection it borrows, and a blanket impl makes every type with it a port too.
+
+- The impl crate gives a type that holds the settings but no connection. Its `on(&client)` lends the
+  port on the client's connection.
+- The app keeps those settings beside its client, and implements the `On` trait once. Its context
+  and its transaction then both serve the port.
+- The framework forwards each of the port's methods, so a method added to the port changes nothing
+  in the app.
 
 ## Test helpers
 
-`uima-testing` holds test helpers any crate can use, and depends on no other `uima-*` crate. Crates
-use it as a dev-dependency, so a dependency back on one of them would build that crate twice, with
-two copies of its types that don't match. A helper tied to one crate goes behind that crate's
-`testing` feature. A helper tied to no crate but with a heavy dependency gets a crate of its own, as
-`uima-migrations-lock` does for sqlx, so a crate using `uima-testing` doesn't build that dependency.
+`uima-testing` holds test helpers any crate can use. It depends on no other `uima-*` crate, since
+crates take it as a dev-dependency, and a dependency back on one would build that crate twice, with
+types that don't match.
+
+A helper tied to one crate goes behind that crate's `testing` feature. One tied to no crate but with
+a heavy dependency gets a crate of its own, as `uima-migrations-lock` does for sqlx.
