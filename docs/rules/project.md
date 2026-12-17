@@ -55,7 +55,9 @@ uima-log-tracing-subscriber = { git = "https://github.com/uimataso/uima-framewor
 
 ### U-SAME-REV: Take every framework crate at one `rev`
 
-An app takes every `uima-*` crate at the same `rev`, listed once, as U-DEP-SHARED says.
+An app takes every `uima-*` crate at the same `rev`, listing each once, in the root
+`[workspace.dependencies]` with its crates using `workspace = true`, or in `[dependencies]` for a
+single-crate app.
 
 - **Level**: must.
 - **Why**:
