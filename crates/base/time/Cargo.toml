@@ -25,10 +25,13 @@ jiff = { workspace = true, features = ["default"] }
 serde = { workspace = true, optional = true }
 
 [dev-dependencies]
+# local crates
+uima-testing = { workspace = true }
+
+# workspace dependencies
 proptest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-uima-testing = { workspace = true }
 
 [lints]
 workspace = true

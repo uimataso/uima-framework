@@ -21,8 +21,11 @@ tracing-subscriber = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
+# local crates
 uima-testing = { workspace = true }
+
+# workspace dependencies
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

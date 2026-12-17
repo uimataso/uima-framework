@@ -24,9 +24,14 @@ proc-macro2 = "1"
 quote = "1"
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
-trybuild = "1"
+# local crates
 uima-testing = { workspace = true }
+
+# workspace dependencies
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+# crate-local dependencies
+trybuild = "1"
 
 [lints]
 workspace = true

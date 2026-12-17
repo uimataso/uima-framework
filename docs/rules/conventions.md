@@ -284,17 +284,16 @@ bump on its own.
 
 ### U-DEP-BLOCKS: Group dependencies in blocks
 
-By default, a crate's `[dependencies]` goes in blocks separated by blank lines, each under its
-comment, in this order: local crates, workspace dependencies, crate-local dependencies, then those
-behind the `testing` feature. The root `[workspace.dependencies]` has local crates, then workspace
-dependencies, then dev dependencies. A table with one kind of dependency needs no comment.
+By default, each dependency table goes in blocks under a comment, in the order local crates,
+workspace dependencies, crate-local dependencies, then those behind the `testing` feature, or dev
+dependencies in the root `[workspace.dependencies]`. A table with one kind of dependency needs no
+comment.
 
 - **Level**: should.
 - **Why**:
   - A reader sees where each dependency's version is set without opening the root `Cargo.toml`.
 - **How to check**: manual.
-  - Tool: `just fmt` sorts each block, but keeps the blocks and their order.
-  - Review: look for a dependency in the wrong block.
+  - Review: look for a dependency in the wrong block, or a table that mixes kinds without blocks.
 
 ### U-DEP-SHARED: Share a dependency whose types or state cross crates
 

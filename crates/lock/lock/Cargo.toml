@@ -28,8 +28,11 @@ tracing = { workspace = true }
 uima-testing = { workspace = true, optional = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
+# local crates
 uima-testing = { workspace = true }
+
+# workspace dependencies
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 
 [lints]
 workspace = true

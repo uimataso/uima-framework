@@ -25,13 +25,16 @@ tracing = { workspace = true }
 metrics-exporter-prometheus = { version = "0.19", default-features = false }
 
 [dev-dependencies]
+# local crates
+uima-testing = { workspace = true }
+
+# workspace dependencies
 tokio = { workspace = true, features = [
   "io-util",
   "macros",
   "rt",
   "test-util",
 ] }
-uima-testing = { workspace = true }
 
 [lints]
 workspace = true

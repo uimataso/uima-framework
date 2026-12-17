@@ -31,9 +31,12 @@ tracing = { workspace = true }
 tempfile = { version = "3", optional = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt", "time"] }
+# local crates
 uima-core = { workspace = true, features = ["testing"] }
 uima-testing = { workspace = true }
+
+# workspace dependencies
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
 
 [lints]
 workspace = true

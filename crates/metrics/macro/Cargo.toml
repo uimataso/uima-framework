@@ -24,9 +24,12 @@ proc-macro2 = "1"
 quote = "1"
 
 [dev-dependencies]
-trybuild = "1"
+# local crates
 uima-metrics = { workspace = true, features = ["testing"] }
 uima-testing = { workspace = true }
+
+# crate-local dependencies
+trybuild = "1"
 
 [lints]
 workspace = true

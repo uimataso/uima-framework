@@ -35,6 +35,11 @@ url = "2"
 testcontainers = { version = "0.29", optional = true }
 
 [dev-dependencies]
+# local crates
+uima-core = { workspace = true, features = ["testing"] }
+uima-testing = { workspace = true }
+
+# workspace dependencies
 proptest = { workspace = true }
 tokio = { workspace = true, features = [
   "io-util",
@@ -43,8 +48,6 @@ tokio = { workspace = true, features = [
   "rt",
   "time",
 ] }
-uima-core = { workspace = true, features = ["testing"] }
-uima-testing = { workspace = true }
 
 [lints]
 workspace = true
