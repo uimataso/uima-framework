@@ -8,8 +8,9 @@ description:
 
 # New service
 
-Run this from a checkout of uima-framework; the service's repo is the path the user names. The rules
-in [`docs/rules/project.md`](../../../docs/rules/project.md) are the spec, and each step names the
+Set up a service from a checkout of uima-framework, where the service's repo is the path the user
+names; maintain it from the service's repo, whose `AGENTS.md` links this skill. The rules in
+[`docs/rules/project.md`](../../../docs/rules/project.md) are the spec, and each step names the
 rules it meets.
 
 This repo is the example for the flake and the copied files. For the parts only a service has, the
@@ -22,17 +23,20 @@ Forgejo. sowah's image still holds debugging tools, which U-IMAGE-CONTENTS rules
 A flake sees only files git tracks, so `git add` each new file before running a nix command.
 
 1. **Workspace.** In a new repo, create the Cargo workspace with the service's crate. Copy this
-   repo's `rust-toolchain.toml`, components included (U-TOOLCHAIN), and `treefmt.nix`, adding a
-   formatter for each other kind of file the repo has. Done when `Cargo.toml`, `rust-toolchain.toml`
-   and `treefmt.nix` are at the root and tracked.
+   repo's `rust-toolchain.toml`, components included (U-TOOLCHAIN), with its comment linking this
+   repo's `docs/rules/project.md` by URL, and `treefmt.nix`, adding a formatter for each other kind
+   of file the repo has. Run
+   `nix develop github:uimataso/uima-framework -c cargo generate-lockfile`. Done when `Cargo.toml`,
+   `Cargo.lock`, `rust-toolchain.toml` and `treefmt.nix` are at the root and tracked.
 2. **Flake.** Add the framework as the input named `uima`
    (`inputs.uima.url = "github:uimataso/uima-framework"`); the `actions` check and the
    `sync-actions` app find it by that name. Write `flake.nix` calling `mkRustService`, whose
    parameters are in [`nix/lib.nix`](../../../nix/lib.nix), and place its parts with `eachSystem`,
    adding any other check or app with `//`, as this repo's [`flake.nix`](../../../flake.nix) does.
    Pass `extraSrc` for each file the build or a test reads besides Rust and Cargo files, such as
-   `migrations/` (U-MIGRATIONS-LOCK) or a fixture. Done when `nix flake show` lists
-   `checks.<system>.actions` and `apps.<system>.sync-actions`, and `nix build .#<service>` builds.
+   `migrations/` (U-MIGRATIONS-LOCK) or a fixture. Done when, with `flake.lock` tracked,
+   `nix flake show` lists `checks.<system>.actions` and `apps.<system>.sync-actions`, and
+   `nix build .#<service>` builds.
 3. **Copied files.** Copy from this repo, then adjust:
    - `.config/nextest.toml`, `.envrc` and `.gitignore`;
    - `[workspace.lints]` from `Cargo.toml`, with `[lints] workspace = true` in every crate
@@ -51,14 +55,18 @@ A flake sees only files git tracks, so `git add` each new file before running a 
    at.
 5. **Image.** Pass `registry`, `source` and `images.<binary> = { ports; env; contents; uid; }` to
    `mkRustService` (U-IMAGE-CONTENTS). Done when `nix build .#<binary>-image` builds.
-6. **Build sha.** Report the build sha as U-BUILD-SHA says. Done when the healthcheck of a binary
-   from `nix build .#<service>` returns the `sha` that `nix run .#build-sha` prints.
+6. **Build sha.** Read the build sha as U-BUILD-SHA says, and report it in the healthcheck's JSON
+   field `sha`, which `wait-for-build` polls, or in a log line at startup for a service with no HTTP
+   server. Done when a binary from `nix build .#<service>` reports the sha that
+   `nix run .#build-sha` prints.
 7. **Workflows.** Copy the example service's workflows for the host, then adjust names, registry and
    deploy steps (U-ACTIONS-PIN, U-PUBLISH-JOBS, U-TAG-CONCURRENCY, U-CI-TIMEOUT):
    - trigger on `push` and `workflow_dispatch`, with main's run skipping a push that changes no file
      the images are built from, through `paths-ignore`;
-   - give publish jobs an `origin` they can read, as `is-tip`, `move-tag` and `wait-for-build` run
-     `git ls-remote origin`;
+   - run the publish and tag jobs only on main or a release tag, with an `if:` on the ref, as
+     `workflow_dispatch` can start a run on any branch (U-PUBLISH-JOBS);
+   - give the tag and deploy jobs an `origin` they can read, as `is-tip`, `move-tag` and
+     `wait-for-build` run `git ls-remote origin`;
    - on GitHub, limit the registry credentials to main and release tags, through an environment or
      the condition of the OIDC provider the registry trusts, as sowah's does;
    - on Forgejo, check out and log in with this repo's [`actions/`](../../../actions), and give push
@@ -67,6 +75,9 @@ A flake sees only files git tracks, so `git add` each new file before running a 
      runner), but not for deploy jobs that only run the apps, and cache cargo's downloads and
      `target/`, restoring `target/` only from the same `rust-toolchain.toml`;
    - protect `v*` tags, so only maintainers can push a release.
+
+   sowah and techo don't guard their publish jobs by ref yet, and sowah's release job restores the
+   nix store cache; write those parts as this step says.
 
    Done when a push runs `just ci` and passes, and main's first run publishes the images.
 

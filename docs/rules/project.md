@@ -99,6 +99,7 @@ it names an exact release, not `stable`.
 - **Why**:
   - A new release's lints can't break a build that passed, and the build, the checks and the dev
     shell use one release.
+  - Cost: each new release is a bump by hand.
 - **How to check**: manual.
   - Review: look for a `channel` that isn't a version, and for a toolchain pinned anywhere else. A
     library's `rust-version` is its minimum, not a pin.
@@ -126,17 +127,16 @@ only the Rust sources and Cargo files, so a project passes any other file it rea
 The build sets `BUILD_SHA` to the commit's first 12 hex digits, with `-dirty` added for uncommitted
 changes. The image tag uses the same 12 digits.
 
-### U-BUILD-SHA: Only the app's `main` reads `BUILD_SHA`
+### U-BUILD-SHA: A framework crate never reads `BUILD_SHA`
 
-An app's `main` reads `option_env!("BUILD_SHA")`, falling back to `"unknown"`, and hands it to what
-reports it, such as the healthcheck's JSON field `sha` that `wait-for-build` polls. A framework
-crate never reads it.
+An app reads `option_env!("BUILD_SHA")`, falling back to `"unknown"`, and a framework crate never
+reads it, but takes the sha as a value from the app.
 
 - **Level**: must.
 - **Why**:
   - A framework crate is built with the dependencies, so its value would be fixed then.
 - **How to check**: manual.
-  - Review: look for `BUILD_SHA` outside an app's `main`.
+  - Review: look for `BUILD_SHA` in a framework crate.
 
 ### U-RUSTLS: TLS is rustls
 
@@ -183,8 +183,8 @@ defined in [`nix/lib.nix`](../../nix/lib.nix).
 
 ### U-ACTIONS-PIN: Pin every action
 
-A GitHub action is pinned to a commit sha, with its version in a comment, and a framework action to
-the rev `flake.lock` locks the framework at.
+A third-party action is pinned to a commit sha, with its version in a comment, and a framework
+action to the rev `flake.lock` locks the framework at.
 
 - **Level**: must.
 - **Why**:
@@ -192,7 +192,7 @@ the rev `flake.lock` locks the framework at.
   - A framework action runs the same code as the framework the project builds with.
 - **How to check**: partly automated.
   - CI: the `actions` flake check fails on a framework action at another rev.
-  - Review: look for a GitHub action pinned to a tag or branch.
+  - Review: look for a third-party action pinned to a tag or branch.
 
 ### U-PUBLISH-JOBS: Only main and release tags publish
 
@@ -230,13 +230,15 @@ Every job in a workflow has a timeout.
   - A hung job fails instead of holding a runner until the host's limit.
 - **How to check**: manual.
   - Review: look for a job without `timeout-minutes`.
+- **Exceptions**: a job that calls a reusable workflow, which can't set a timeout; the called
+  workflow's jobs have theirs.
 
 ## Formatting
 
 Every file in the repo is formatted, not only Rust, with [treefmt] through [treefmt-nix], from the
-formatters `treefmt.nix` lists. rustfmt runs with its defaults, with no `rustfmt.toml`. The flake
-functions turn it into `nix fmt`, a `formatting` check and a `treefmt` in the dev shell, and add a
-`cargo-sort` program for it to enable.
+formatters `treefmt.nix` lists. This repo's rustfmt runs with its defaults. The flake functions turn
+it into `nix fmt`, a `formatting` check and a `treefmt` in the dev shell, and add a `cargo-sort`
+program for it to enable.
 
 ## Lints
 

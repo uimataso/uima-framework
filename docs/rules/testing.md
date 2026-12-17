@@ -183,6 +183,7 @@ A test that needs a service running as its own process, such as Postgres, starts
 - **Level**: must.
 - **Why**:
   - A test runs the same on every machine and in CI, with nothing to start by hand.
+  - Cost: the tests need Docker, and each run waits for the containers to start.
 - **How to check**: manual.
   - Review: look for a test reading a service's address from the environment, or a service in a
     compose file the tests need.
