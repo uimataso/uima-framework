@@ -2,8 +2,7 @@
 
 ## Where tests live
 
-A module's tests sit in the module, where they can reach its private items. Its `testing` and
-`contract` modules grow from inline to a file the same way its `tests` do.
+A module's tests sit in the module, where they can reach its private items.
 
 Code a crate can't test from inside, such as a proc macro's expansion, is tested in `tests/` at the
 crate root. Which other tests go there, such as one that uses a crate as an app does or builds it
@@ -13,7 +12,8 @@ with a feature on, is still settling.
 
 By default, a module's tests live in its `tests` submodule, inline at the end of the file until the
 suite is too big, then in `tests.rs`, then in `tests/` with `mod.rs` and a file per topic, and a
-`mod tests;` is declared with the other `mod`s at the top of the file.
+`mod tests;` is declared with the other `mod`s at the top of the file. Its `testing` and `contract`
+modules grow the same way.
 
 | Layout                                | Module `foo`'s tests             |
 | ------------------------------------- | -------------------------------- |
@@ -27,8 +27,9 @@ suite is too big, then in `tests.rs`, then in `tests/` with `mod.rs` and a file 
   - A file's submodules are listed in one place, so a reader finds `tests` with the rest.
   - Cost: moving a suite to a file as it grows is a change of its own.
 - **How to check**: manual.
-  - Review: look for tests outside the module they test, a suite moved to a file while still small
-    enough to stay inline, a `tests/` with no `mod.rs`, and a `mod tests;` below the file's items.
+  - Review: look for tests outside the module they test, a suite, `testing` or `contract` moved to a
+    file while still small enough to stay inline, a `tests/` with no `mod.rs`, and a `mod tests;`
+    below the file's items.
 - **Exceptions**: another kind of test, such as proptest's `props` or a `shadowed` module that only
   has to compile, sits beside `tests` at the end of the file.
 - **Example**:
@@ -151,10 +152,12 @@ By default, check that a value matches a pattern with `assert!(let <pattern> = <
 
   ```rust
   // Bad
-  let Err(VerifyError::Expired) = error else { panic!("expected Expired") };
+  let Err(VerifyError::Expired) = key.verify::<Access>(token, later) else {
+      panic!("expected Expired");
+  };
 
   // Good
-  assert!(let Err(VerifyError::Expired) = error);
+  assert!(let Err(VerifyError::Expired) = key.verify::<Access>(token, later));
   ```
 
 ### U-GROUP-CASES: Group related cases in one test
@@ -223,7 +226,8 @@ A test that needs a service running as its own process, such as Postgres, starts
 ### U-HARNESS-ONE: One harness per external service
 
 Each external service has one harness, in the crate for that service, such as `TestPostgres` in
-`uima-client-postgres-sqlx`. A crate that needs several composes theirs into a harness of its own.
+`uima-client-postgres-sqlx`. A crate that needs several composes theirs into a harness of its own,
+whose `start()` and `isolated()` build on theirs.
 
 - **Level**: must.
 - **Why**:
@@ -248,8 +252,9 @@ for a composed one (`TestServices`, `TestApp`), never `<Service>TestContext` or
 
 By default, a harness is set up once at the top of a test function with `start()`, which starts a
 service that runs for the rest of the test, or with `new()` when nothing runs, such as over fakes.
-Each takes what most tests need, such as `start(&migrator)`, and a variant for a rarer setup is the
-same name with a suffix for what it takes, such as `isolated_with(&config)`.
+`start()`, `new()` and `isolated()` each take what most tests need, such as `start(&migrator)`, and
+a variant for a rarer setup is the same name with a suffix for what it takes, such as
+`isolated_with(&config)`.
 
 - **Level**: should.
 - **Why**:
@@ -257,21 +262,21 @@ same name with a suffix for what it takes, such as `isolated_with(&config)`.
   - The common call stays short, and a variant is found by the name of the call it varies.
   - One service per test function, not per case, keeps the suite fast.
 - **How to check**: manual.
-  - Review: look at the names and arguments of a new harness's constructors and of the methods that
-    vary them, and at where tests call them.
+  - Review: look at the names and arguments of a new harness's `start()`, `new()` and `isolated()`
+    and of the methods that vary them, and at where tests call them.
 - **Example**:
 
   ```rust
   // Bad
-  let postgres = TestPostgres::with_migrations(&MIGRATOR).await?;
-  let db = postgres.new_db_configured(&config).await?;
+  let postgres = TestPostgres::with_migrations(&MIGRATOR).await;
+  let db = postgres.new_db_configured(&config).await;
 
   // Good
   let postgres = TestPostgres::start(&MIGRATOR).await;
   let db = postgres.isolated_with(&config).await;
   ```
 
-### U-HARNESS-ISOLATED: `isolated()` gives a case its own resource
+### U-HARNESS-ISOLATED: Setup panics; `isolated()` gives a case its own resource
 
 A harness's `start()`, `new()` and `isolated()` panic on failure. `isolated()` returns a resource of
 the case's own, such as a client on a new database, or, when it clears a shared one instead, says so
@@ -375,6 +380,6 @@ its own `run_all`. An adapter calls the `run_all` of each capability it has.
   // cases.run(concurrent_writes_both_land).await;
 
   // Good: in an adapter with real concurrency, the case runs from `contract::concurrency`
-  contract::run_all(isolated).await;
-  contract::concurrency::run_all(isolated).await;
+  contract::run_all(async || isolated(&sqlite).await.1).await;
+  contract::concurrency::run_all(async || isolated(&sqlite).await.1).await;
   ```
