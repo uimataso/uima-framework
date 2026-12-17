@@ -230,23 +230,33 @@ let
         ];
       };
     };
+    # A dependency the role doesn't allow is reported with the rule it breaks.
+    testCrateRoleMessage = {
+      expr = findRoleViolations {
+        a = {
+          role = "inside";
+          dependencies.b = { };
+        };
+        b.role = "wiring";
+      };
+      expected = [ "U-FW-ROLE: a: inside must not depend on b, which is wiring" ];
+    };
     # A crate that doesn't say its role, or says one there isn't.
     testCrateRoleUnknown = {
       expr =
         map
           (
             crate:
-            lib.length (findRoleViolations {
+            findRoleViolations {
               a = crate;
-            })
+            }
           )
           [
             { }
             { role = "outside"; }
           ];
-      expected = [
-        1
-        1
+      expected = lib.replicate 2 [
+        "U-FW-ROLE: a: package.metadata.uima.role must be one of client, helper, impl, inside, wiring"
       ];
     };
     # An impl is of one client.
@@ -273,9 +283,9 @@ let
             }
           ];
       expected = [
-        [ "impl: impl must depend on one client, not 0" ]
+        [ "U-FW-PORT-SPLIT: impl: impl must depend on one client, not 0" ]
         [ ]
-        [ "impl: impl must depend on one client, not 2" ]
+        [ "U-FW-PORT-SPLIT: impl: impl must depend on one client, not 2" ]
       ];
     };
     # Every kind of dependency an app builds counts, a renamed one too, and a
@@ -331,13 +341,16 @@ let
           ]
       );
       expected = {
-        inside = map (dep: "a: inside must not depend on ${dep}, an outside technology") [
-          "axum"
-          "reqwest"
-          "sqlx"
-          "testcontainers"
-          "utoipa"
-        ];
+        inside =
+          map (dep: "U-FW-ROLE: a: inside must not depend on ${dep}, an outside technology") [
+            "axum"
+            "reqwest"
+          ]
+          ++ map (dep: "U-FW-ROLE, U-FW-LIGHT: a: inside must not depend on ${dep}, an outside technology") [
+            "sqlx"
+            "testcontainers"
+            "utoipa"
+          ];
         client = [ ];
       };
     };

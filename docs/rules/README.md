@@ -4,7 +4,7 @@ How code is written in uima-framework and every service built on it, and what ea
 around its code.
 
 How strictly a rule holds depends on its level; see [Rules](#rules). A rule not yet written in that
-format counts as should.
+format counts as should, except prose that says its design is still settling, which isn't a rule.
 
 - [Conventions](conventions.md): how code is organized and written.
 - [Docs](docs.md): how rustdoc, Markdown docs and other prose are written.
@@ -45,6 +45,10 @@ The level says what not following the rule takes:
 A rule's own text, such as its bad example or the characters its check looks for, breaks the rule on
 purpose, so it never counts as a violation.
 
+A rule is for a choice that comes up again and has settled, which it has once the owner says so. A
+design still settling is described in prose that says so, which isn't a rule, not even a should one,
+so nothing holds it in place until it settles.
+
 The rule's wording matches its level. A must rule says "always" or "never", or states the rule
 plainly; a should rule says "prefer" or "by default"; a consider rule says "consider".
 
@@ -65,9 +69,10 @@ hand, such as `just mutants`) and `Audit` (a pass over the whole codebase, not o
 lint or check that enforces a rule names its ID in its message, e.g.
 `reason = "U-CHECK: use uima_testing::check"` in `clippy.toml`.
 
-IDs are `U-` and a name, unique across these rules and [docs/architecture.md](../architecture.md).
-Refer to a rule by its ID, not by a link to its heading, since the anchor changes with the title. An
-ID is never reused; a removed rule goes in [Retired rules](#retired-rules).
+IDs are `U-` and a name, unique across these rules and [docs/architecture.md](../architecture.md),
+whose rules hold only for the framework's own crates and start with `U-FW-`. Refer to a rule by its
+ID, not by a link to its heading, since the anchor changes with the title. An ID is never reused; a
+removed rule goes in [Retired rules](#retired-rules).
 
 A rule a tool enforces with a message that already says how to fix it, such as formatting, isn't
 written out; one rule says to run the tool.

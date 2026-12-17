@@ -1,4 +1,5 @@
-# The ways crates break the roles docs/architecture.md gives them, one message each.
+# The ways crates break U-FW-ROLE, U-FW-LIGHT and U-FW-PORT-SPLIT
+# (docs/architecture.md), one message each.
 # `crates` is the crates' parsed Cargo.tomls.
 { lib }:
 crates:
@@ -32,6 +33,13 @@ let
   outside = [
     "axum"
     "reqwest"
+    "sqlx"
+    "testcontainers"
+    "utoipa"
+  ];
+
+  # Outside technologies that also make a crate heavy, as U-FW-LIGHT says.
+  heavy = [
     "sqlx"
     "testcontainers"
     "utoipa"
@@ -71,20 +79,23 @@ let
     in
     if role == null then
       [
-        "${name}: package.metadata.uima.role must be one of ${lib.concatStringsSep ", " (lib.attrNames mayDependOn)}"
+        "U-FW-ROLE: ${name}: package.metadata.uima.role must be one of ${lib.concatStringsSep ", " (lib.attrNames mayDependOn)}"
       ]
     else
       # A dependency without a role is reported as its own violation.
-      map (dep: "${name}: ${role} must not depend on ${dep}, which is ${roles.${dep}}") (
+      map (dep: "U-FW-ROLE: ${name}: ${role} must not depend on ${dep}, which is ${roles.${dep}}") (
         lib.filter (dep: roles.${dep} != null && !(lib.elem roles.${dep} mayDependOn.${role})) localDeps
       )
       ++ lib.optionals (role == "inside") (
-        map (dep: "${name}: inside must not depend on ${dep}, an outside technology") (
-          lib.intersectLists outside deps
-        )
+        map (
+          dep:
+          "${
+            if lib.elem dep heavy then "U-FW-ROLE, U-FW-LIGHT" else "U-FW-ROLE"
+          }: ${name}: inside must not depend on ${dep}, an outside technology"
+        ) (lib.intersectLists outside deps)
       )
       ++ lib.optional (
         role == "impl" && lib.length clients != 1
-      ) "${name}: impl must depend on one client, not ${toString (lib.length clients)}";
+      ) "U-FW-PORT-SPLIT: ${name}: impl must depend on one client, not ${toString (lib.length clients)}";
 in
 lib.concatMap violationsOf crates

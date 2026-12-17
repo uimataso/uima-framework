@@ -1,16 +1,14 @@
 # Architecture
 
-How the crates in this repo are laid out and named. For how to write each crate's `Cargo.toml` and
-code, and how an app depends on them, see the [rules](rules/README.md). Rules here are written as
-[Rules](rules/README.md#rules) says.
+How the crates in this repo are laid out and named. These rules hold for the framework's own crates,
+not for a service built on them, so their IDs start with `U-FW-`. For how to write each crate's
+`Cargo.toml` and code, and how an app depends on them, see the [rules](rules/README.md). Rules here
+are written as [Rules](rules/README.md#rules) says.
 
 ## Roles
 
 Every crate has one role, which says what it knows of. A crate is **inside** when business code can
 use it without being tied to an outside technology.
-
-A crate names its role in its `Cargo.toml`, under `[package.metadata.uima]`. The `test-crate-roles`
-flake check fails when a crate depends on one its role doesn't allow.
 
 | Role   | What it is                                                                        | Depends on                            |
 | ------ | --------------------------------------------------------------------------------- | ------------------------------------- |
@@ -23,20 +21,57 @@ flake check fails when a crate depends on one its role doesn't allow.
 Any crate may also depend on helpers, on the base libraries below, and on another library that its
 public API keeps hidden, as `cancel` does `tokio-util`.
 
-- **An inside crate connects to no outside system**, such as a database or a network service, so it
-  is light.
-- **A port and its contract are inside; its implementations are impl crates**, each running the
-  contract from the port crate's `testing` feature. An implementation that needs no library beyond
-  what the port crate has stays in the port crate, as `SystemClock` does in `time`.
-- **A port knows no client, and a client implements only the ports for its system's own concepts**,
-  such as `Transaction` in `uima-core` for a database transaction; every other port's implementation
-  is an impl crate.
-
 **Base libraries** are the libraries the whole framework commits to, as it does to std: `tokio`,
 `serde`, `uuid`, `jiff`, `anyhow`, `tracing` and `metrics`. Any crate may use them in its public
-API, and a crate built around one is named for its purpose alone, not `<purpose>-<library>`.
-Replacing one is a breaking change across the framework, not a new crate beside the old one. Every
-other library is an edge library.
+API. Replacing one is a breaking change across the framework, not a new crate beside the old one.
+Every other library is an edge library.
+
+### U-FW-ROLE: A crate depends only on what its role allows
+
+A crate names its role in its `Cargo.toml`, under `[package.metadata.uima]`, and depends only on the
+crates the table above gives that role. An inside crate connects to no outside system, such as a
+database or a network service.
+
+- **Level**: must.
+- **Why**:
+  - A crate's role tells a reader what it can know of without reading its dependencies.
+  - Business code that uses an inside crate builds and tests without an outside system.
+- **How to check**: partly automated.
+  - CI: the `test-crate-roles` flake check fails on a crate without a role, depending on one its
+    role doesn't allow, or, when inside, depending on an outside technology it lists, such as
+    `sqlx`.
+  - Review: look for an inside crate reaching an outside system some other way.
+
+### U-FW-PORT-SPLIT: A port is inside, its implementations are impl crates
+
+A port and its contract are in an inside crate, and each implementation is an impl crate, which
+depends on exactly one client and runs the contract as U-CONTRACT-RUN-ALL in
+[Testing](rules/testing.md#contract) says.
+
+- **Level**: must.
+- **Why**:
+  - An app picks an implementation by its dependencies, and builds only the one it picks, with only
+    its client.
+  - A second client for the same system gets impl crates of its own, so an app moves to it one port
+    at a time.
+- **How to check**: partly automated.
+  - CI: `test-crate-roles` fails on an impl crate that doesn't depend on exactly one client.
+  - Review: look for an implementation with a library of its own in the port crate, or a port
+    outside an inside crate.
+- **Exceptions**: an implementation that needs no library beyond what the port crate has stays in
+  the port crate, as `SystemClock` does in `time`.
+
+### U-FW-CLIENT-PORTS: A client implements only its own system's ports
+
+A client implements only the ports for its system's own concepts, such as `Transaction` in
+`uima-core` for a database transaction. Every other port's implementation is an impl crate.
+
+- **Level**: must.
+- **Why**:
+  - A client stays usable for any purpose, and a port gets a new implementation without the client
+    changing.
+- **How to check**: manual.
+  - Review: look for a port implemented in a client crate.
 
 ## Directory and package name
 
@@ -53,82 +88,149 @@ crates/
     └── axum/          # uima-http-axum
 ```
 
-- A crate goes in the group of its purpose, as a port gets a group named for it, holding the port
-  crate and its impl crates, and a client goes in `client/`. `base/` holds the crates whose purpose
-  has no group of its own.
-- In `base/` the package is `uima-<dir>`. In any other group it is `uima-<group>-<dir>`, or
-  `uima-<group>` when the directory has the group's name: a port `job` is `<port>/<port>`
-  (`uima-job`), and its impl on `client/postgres-sqlx` is `job/postgres-sqlx`
-  (`uima-job-postgres-sqlx`).
-- A directory doesn't repeat the `uima-` prefix (`crates/base/core`, not `crates/base/uima-core`).
-- `crates/` holds only groups and a group only crates, since `crates/*/*` makes every directory at
-  that depth a workspace member.
+A port gets a group named for it, holding the port crate and its impl crates. A client goes in
+`client/`. `base/` holds the crates whose purpose has no group of its own.
+
+### U-FW-CRATE-DIR: A crate is `crates/<group>/<dir>`, named for both
+
+A crate is in `crates/<group>/<dir>`, in the group of its purpose. Its package is `uima-<dir>` in
+`base/`, and `uima-<group>-<dir>` in any other group, or `uima-<group>` when the directory has the
+group's name.
+
+- **Level**: must.
+- **Why**:
+  - A crate's name says where it is, and its directory says what it is called.
+  - `crates/*/*` makes every directory at that depth a workspace member, so `crates/` holds only
+    groups and a group only crates.
+- **How to check**: partly automated.
+  - Compiler: cargo fails on a directory at `crates/*/*` that has no `Cargo.toml`.
+  - Review: look for a package name that doesn't follow from its directory, and for a crate at
+    another depth, which cargo leaves out of the workspace without a word.
+- **Example**: a port `job` is `job/job` (`uima-job`), and its impl on `client/postgres-sqlx` is
+  `job/postgres-sqlx` (`uima-job-postgres-sqlx`). A directory doesn't repeat the `uima-` prefix
+  (`crates/base/core`, not `crates/base/uima-core`).
 
 ## Naming
 
-- **Built around an edge library: `<purpose>-<library>`.** A crate is built around a library when
-  apps call it directly or the crate's public API is made of its types, as with
-  `log-tracing-subscriber` (apps set up `tracing-subscriber`) and `http-axum` (apps build axum
-  `Router`s). A library that only lends the crate a few types, as utoipa does `http-axum-api`, stays
-  out of the name. A replacement library gets its own crate beside the old one, `<purpose>-<new>`,
-  so apps on the old one keep getting fixes.
-- **A client: `<system>-<library>`** in `client/`, as `client/postgres-sqlx`.
-- **An impl: `<port>-<client>`**, in the port's group with its directory named for the client, as
-  `job/postgres-sqlx` (`uima-job-postgres-sqlx`). An impl works with only one client, so a second
-  client for the same system gets impl crates of its own.
+U-FW-CRATE-NAME picks from these patterns for a package name after `uima-`, in order:
+
+- **A client: `client-<system>-<library>`**, in `client/`, as `client-postgres-sqlx`.
+- **An impl: `<port>-<client's directory>`**, in the port's group with its directory named for the
+  client, as `job-postgres-sqlx`. An impl works with only one client, so a second client for the
+  same system gets impl crates of its own.
 - **Narrower use of another crate: `<base>-<what>`**, appended to the full name of the base.
   `http-axum-api` is the JSON API layer of `http-axum`.
 - **A purpose built on another group's crate: `<purpose>-<that crate's directory>`**, in the
   purpose's group. `auth/axum-api` gives the handlers of `http/axum-api` the request's access token.
-- **Proc macros: `<name>-macro`**, named for the crate or concept whose items the macros generate
-  code for. Generated code names its crate as `::uima_<crate>` by default and takes a
-  `crate = <path>` attribute, as serde does, for an app that renames the dependency. What the macro
-  crates share, such as reading that attribute, is in `uima-macro-util`, which no app depends on
-  directly.
-- **Otherwise a plain name** for what the crate does, also when its public API hides the library it
-  uses, as `cancel` hides `tokio-util`.
+- **Built around an edge library: `<purpose>-<library>`.** A crate is built around a library when
+  apps call it directly or the crate's public API is made of its types, as with
+  `log-tracing-subscriber` (apps set up `tracing-subscriber`) and `http-axum` (apps build axum
+  `Router`s). A library that only lends the crate a few types, as utoipa does `http-axum-api`, stays
+  out of the name. A replacement library gets its own crate beside the old one, `<purpose>-<new>`.
+- **Proc macros: `<name>-macro`**, named for the crate or concept whose items its macros generate
+  code for, as `port-macro` for ports.
+- **Otherwise a plain name** for what the crate does, as `queue` and `time`, also when it is built
+  around a base library or its public API hides the library it uses, as `cancel` hides `tokio-util`.
+
+### U-FW-CRATE-NAME: Name a crate by its pattern
+
+A crate's package name, after `uima-`, follows the first pattern above that fits it, and
+U-FW-CRATE-DIR turns it into the directory.
+
+- **Level**: must.
+- **Why**:
+  - A reader tells from the name what a crate is built on, and which crates are alternatives.
+  - A replacement library beside the old one lets apps on the old one keep getting fixes.
+  - Cost: a name is hard to change once apps depend on it, so a wrong pattern stays.
+- **How to check**: manual.
+  - Review: look at a new crate's name, and for a library in a name that only lends a few types.
+
+### U-FW-MACRO-PATH: Generated code takes `crate = <path>`
+
+Code a proc macro generates names a framework crate as `::uima_<crate>` by default, and takes a
+`crate = <path>` attribute for another path, as serde does.
+
+- **Level**: must.
+- **Why**:
+  - An app that renames the dependency still uses the macros.
+- **How to check**: manual.
+  - Review: look for a macro generating a `::uima_` path without reading `crate`.
+
+What the macro crates share, such as reading that attribute, is in `uima-macro-util`, which no app
+depends on directly.
 
 ## Light and heavy crates
 
-Light crates keep an app that needs no database or OpenAPI from building them.
+### U-FW-LIGHT: A crate is light unless its purpose is heavy
 
-- Inside crates, and wiring crates every service uses, are light, so they must not pull in a
-  database driver, OpenAPI, or containers. Put those in their own heavy crate.
-- A light crate depends only on other light crates, so nothing heavy comes in indirectly.
+A crate is heavy when its purpose is a database, OpenAPI or containers, and light otherwise. A light
+crate pulls in none of them, and depends only on other light crates.
 
-## Tables
+- **Level**: must.
+- **Why**:
+  - An app that needs no database or OpenAPI doesn't build them, even through another crate.
+  - Cost: a heavy part gets a crate of its own.
+- **How to check**: partly automated.
+  - CI: `test-crate-roles` fails on an inside crate depending on `sqlx`, `utoipa` or
+    `testcontainers` directly.
+  - Review: look for a heavy dependency in a light crate of another role, and for one reaching a
+    light crate through another crate, such as `uima-migrations-lock`, a heavy helper.
 
-A crate that keeps tables in Postgres puts them in a schema the app gives it, so two stores of one
-crate, such as refresh tokens for users and for admins, each have tables of their own. The app gives
-the crate a `Schema` when it builds its store, and runs its migrator there with
-`Postgres::migrate_in`.
+## Database tables
 
-The migrator records what it ran in `_uima_<port>_migrations`, such as `_uima_lock_migrations`, so
-two crates can share a schema. Migrations use only Postgres' built-in types, and are locked as
-[a service's are](rules/project.md#tests).
+A crate that keeps tables in Postgres takes a `Schema` from the app when it builds its store, and
+the app runs its migrator there with `Postgres::migrate_in`. In SQLite, which has no schemas, the
+app gives a `TablePrefix` instead, and runs the migrator with `Sqlite::migrate_in`. Its migrations
+write `{prefix}` in front of every table and index name, which the client replaces. Migrations are
+locked as [a service's are](rules/project.md#tests).
 
-In SQLite, which has no schemas, the app gives a `TablePrefix` instead, and runs its migrator with
-`Sqlite::migrate_in`. Its migrations write `{prefix}` in front of every table and index name, which
-the client replaces, so the tables all stay in one file, where the app's transaction can write them
-together with its own.
+### U-FW-TABLE-SCHEMA: Tables go where the app says
+
+A crate's tables are in the schema the app gives it in Postgres, and under the prefix the app gives
+it in SQLite.
+
+- **Level**: must.
+- **Why**:
+  - Two stores of one crate, such as refresh tokens for users and for admins, each have tables of
+    their own.
+  - In SQLite the tables stay in the app's file, where the app's transaction writes them together
+    with its own.
+- **How to check**: manual.
+  - Review: look for a Postgres query naming a table without the schema, a Postgres migration naming
+    a schema, which `migrate_in` sets for it, and a SQLite migration or query without `{prefix}`.
+
+### U-FW-MIGRATIONS-TABLE: A crate records its migrations in its own table
+
+A crate's migrator records what it ran in `_uima_<port>_migrations`, such as
+`_uima_lock_migrations`.
+
+- **Level**: must.
+- **Why**:
+  - Two crates can share a schema without their migrations colliding.
+- **How to check**: manual.
+  - Review: look for a migrations table with another name.
 
 ## Transactions
 
-A port whose writes go with the app's database transaction, such as a queue's tasks, gets a second
-trait in its crate, named for the port with `On`, which lends the port on a connection it borrows,
-with a blanket impl of the port for every type that has it. Its impl crate gives a type that holds
-the settings and no connection, whose `on(&client)` lends the port, or the store the port is built
-on, on the client's connection (`TaskQueueOn`, `RefreshTokenIssuerOn`). The app keeps the settings
-beside its client in a type generic over where the client's connection comes from, and implements
-the `On` trait once for it, so its context and its transaction both serve the port. The forwarding
-to each of the port's methods is the framework's, so a method added to the port changes nothing in
-the app.
+This design is still settling, so it isn't a rule yet.
+
+A port whose writes go with the app's database transaction, such as a queue's tasks, has a second
+trait named for the port with `On` (`TaskQueueOn`, `RefreshTokenIssuerOn`). It lends the port on a
+connection it borrows, and a blanket impl makes every type with it a port too.
+
+- The impl crate gives a type that holds the settings but no connection. Its `on(&client)` lends the
+  port, or the store the port is built on, on the client's connection.
+- The app keeps those settings beside its client, and implements the `On` trait once. Its context
+  and its transaction then both serve the port.
+- The framework forwards each of the port's methods, so a method added to the port changes nothing
+  in the app.
 
 ## Test helpers
 
-`uima-testing` holds test helpers any crate can use, and depends on no other `uima-*` crate: crates
-use it as a dev-dependency, so a dependency back on one of them would build that crate twice with
-two incompatible copies of its types. Helpers tied to one crate go behind that crate's `testing`
-feature instead. A helper tied to no crate but with a heavy dependency gets a crate of its own, as
-`uima-migrations-lock` does for sqlx, so that a crate using `uima-testing` doesn't build that
-dependency too.
+`uima-testing` holds test helpers any crate can use. It depends on no other `uima-*` crate, since
+crates take it as a dev-dependency, and a dependency back on one would build that crate twice, with
+types that don't match.
+
+A helper tied to one crate goes behind that crate's `testing` feature. One tied to no crate but with
+a heavy dependency gets a crate of its own, as `uima-migrations-lock` does for sqlx, so a crate
+using `uima-testing` doesn't build it.
