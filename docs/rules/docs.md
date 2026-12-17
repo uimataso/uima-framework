@@ -112,21 +112,23 @@ errors, edge cases, rejected values, and contracts like cancellation, retries or
 
 ### U-DOC-SECTIONS: Errors, panics and safety get their own sections
 
-By default, a public function that can fail has an `# Errors` section saying when, one that can
-panic has a `# Panics` section, and an `unsafe` one has a `# Safety` section with what the caller
-must uphold.
+A public function that can fail has an `# Errors` section saying when, one that can panic has a
+`# Panics` section, and an `unsafe` one has a `# Safety` section with what the caller must uphold.
 
-- **Level**: should.
+- **Level**: must.
 - **Why**:
   - A caller finds how an item fails in the same place on every item, as in std's docs.
   - Cost: a function whose failure fits in a sentence still gets a heading for it.
-- **How to check**: manual.
-  - Tool: clippy's `missing_errors_doc`, `missing_panics_doc` and `missing_safety_doc` find a
-    missing section, run by hand until they are turned on.
-  - Review: look for a public function returning `Result`, calling something that panics, or marked
-    `unsafe`, without its section.
+- **How to check**: partly automated.
+  - Lint: clippy's `missing_errors_doc`, `missing_panics_doc` and `missing_safety_doc` find a
+    missing section.
+  - Review: look for a section that doesn't say when the function fails or panics, and for a
+    function the lints miss, such as one returning `impl Future<Output = Result<..>>` or one a
+    `macro_rules!` macro defines.
 - **Exceptions**: a panic that only a bug in the crate itself can cause, such as an `expect` on an
-  invariant the crate keeps.
+  invariant the crate keeps. Its site has
+  `#[expect(clippy::missing_panics_doc, reason = "U-DOC-SECTIONS: ...")]` saying why only a bug can
+  cause it.
 - **Example**:
 
   ```rust
