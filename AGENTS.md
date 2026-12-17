@@ -9,6 +9,7 @@ techo and genkan.
 - How to write the code, and what a project's repo has around it and how to set it up:
   `docs/rules/`.
 - How this repo's crates are laid out, named and split into light and heavy: `docs/architecture.md`.
+- The standards the framework follows, for an app working on the same thing: `docs/references.md`.
 - The plan and its decisions: `docs/plan.md`, a local file that isn't committed; read it, when
   present, before adding a crate.
 
