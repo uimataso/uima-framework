@@ -3,10 +3,13 @@
 
 use std::fmt;
 use std::future::Future;
+use std::time::Duration;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use uima_core::{Failure, FailureKind, PortResult};
+use uima_time::jiff::Timestamp;
+use uima_time::{Clock, TimestampExt as _};
 
 /// The port use cases add tasks through.
 ///
@@ -14,8 +17,30 @@ use uima_core::{Failure, FailureKind, PortResult};
 /// a task added in a transaction is kept only if the rest of it is.
 #[uima_port_macro::has_port]
 pub trait TaskQueue: Send + Sync {
+    /// Adds `task`, due `delay` from now on the store's clock, at most a century.
+    fn enqueue_after<T: Task>(
+        &self,
+        task: &T,
+        delay: Duration,
+    ) -> impl Future<Output = PortResult<()>> + Send;
+
     /// Adds `task`, due at once.
-    fn enqueue<T: Task>(&self, task: &T) -> impl Future<Output = PortResult<()>> + Send;
+    fn enqueue<T: Task>(&self, task: &T) -> impl Future<Output = PortResult<()>> + Send {
+        self.enqueue_after(task, Duration::ZERO)
+    }
+
+    /// Adds `task`, due at `at` on `clock`, or at once when `at` has passed.
+    ///
+    /// The store keeps it as a delay from now, so a store whose clock differs from
+    /// `clock` makes it due off by as much.
+    fn enqueue_at<T: Task>(
+        &self,
+        task: &T,
+        at: Timestamp,
+        clock: &impl Clock,
+    ) -> impl Future<Output = PortResult<()>> + Send {
+        self.enqueue_after(task, at.saturating_duration_since(clock.now()))
+    }
 }
 
 /// Serves [`TaskQueue`] through a queue it lends per call, which borrows its
@@ -25,6 +50,8 @@ pub trait TaskQueue: Send + Sync {
 /// its transaction, so a task added in the transaction goes on its connection:
 ///
 /// ```
+/// use std::time::Duration;
+///
 /// use uima_core::PortResult;
 /// use uima_queue::{Task, TaskQueue, TaskQueueOn};
 ///
@@ -34,8 +61,8 @@ pub trait TaskQueue: Send + Sync {
 /// }
 ///
 /// impl TaskQueue for Queue<'_> {
-///     async fn enqueue<T: Task>(&self, task: &T) -> PortResult<()> {
-///         # let _ = (self.conn, task);
+///     async fn enqueue_after<T: Task>(&self, task: &T, delay: Duration) -> PortResult<()> {
+///         # let _ = (self.conn, task, delay);
 ///         Ok(())
 ///     }
 /// }
@@ -65,8 +92,8 @@ pub trait TaskQueueOn: Send + Sync {
 }
 
 impl<U: TaskQueueOn> TaskQueue for U {
-    async fn enqueue<T: Task>(&self, task: &T) -> PortResult<()> {
-        self.queue_on().enqueue(task).await
+    async fn enqueue_after<T: Task>(&self, task: &T, delay: Duration) -> PortResult<()> {
+        self.queue_on().enqueue_after(task, delay).await
     }
 }
 
@@ -185,10 +212,53 @@ impl std::error::Error for UnreadablePayload {}
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use serde::Deserialize;
     use uima_testing::{assert, check};
+    use uima_time::testing::SimulatedClock;
 
     use super::*;
+
+    /// A queue that keeps the delay of each task added.
+    #[derive(Default)]
+    struct Delays(Mutex<Vec<Duration>>);
+
+    impl TaskQueue for Delays {
+        async fn enqueue_after<T: Task>(&self, _: &T, delay: Duration) -> PortResult<()> {
+            self.0.lock().unwrap().push(delay);
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_task_added_at_once_or_at_a_time_is_added_with_the_delay_until_then() {
+        let clock = SimulatedClock::new();
+        let now = SimulatedClock::START;
+        let queue = Delays::default();
+        let task = Charge { token: 1 };
+
+        queue.enqueue(&task).await.unwrap();
+        queue
+            .enqueue_at(&task, now + Duration::from_secs(90), &clock)
+            .await
+            .unwrap();
+        queue.enqueue_at(&task, now, &clock).await.unwrap();
+        queue
+            .enqueue_at(&task, now - Duration::from_secs(90), &clock)
+            .await
+            .unwrap();
+
+        check!(
+            *queue.0.lock().unwrap()
+                == [
+                    Duration::ZERO,
+                    Duration::from_secs(90),
+                    Duration::ZERO,
+                    Duration::ZERO
+                ]
+        );
+    }
 
     #[derive(Debug, PartialEq, Deserialize, Serialize)]
     struct Charge {

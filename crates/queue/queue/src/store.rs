@@ -90,9 +90,11 @@ pub enum Written {
 /// What a store keeps of one kind of task.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TaskStats {
-    /// Tasks to do, claimed ones and those waiting to be retried included.
+    /// Tasks to do, claimed ones, those waiting to be retried and those not due yet
+    /// included.
     pub pending: u64,
-    /// How long ago the oldest pending task was added, `None` when none is.
+    /// How long ago the oldest pending task was added, `None` when none is. A task
+    /// added with a delay counts from when it was added, not from when it's due.
     pub oldest_age: Option<Duration>,
     /// Tasks given up.
     pub given_up: u64,

@@ -131,10 +131,10 @@ pub struct PostgresTaskQueue<'a, S: Source> {
 }
 
 impl<S: Source> TaskQueue for PostgresTaskQueue<'_, S> {
-    async fn enqueue<T: Task>(&self, task: &T) -> PortResult<()> {
+    async fn enqueue_after<T: Task>(&self, task: &T, delay: Duration) -> PortResult<()> {
         let payload = Payload::of(task)?;
         let mut conn = self.postgres.conn().await?;
-        query::insert(&mut *conn, self.table, T::KIND, &payload).await
+        query::insert(&mut *conn, self.table, T::KIND, &payload, delay).await
     }
 }
 
@@ -211,18 +211,21 @@ mod query {
     //
     // `table` is a quoted schema and a fixed name, never input.
 
-    /// Adds a task of `kind` to `table`.
+    /// Adds a task of `kind` to `table`, due after `delay`.
     pub async fn insert<'c>(
         e: impl PgExecutor<'c>,
         table: &str,
         kind: TaskKind,
         payload: &Payload,
+        delay: Duration,
     ) -> PortResult<()> {
         sqlx::query(AssertSqlSafe(format!(
-            "INSERT INTO {table} (kind, payload) VALUES ($1, $2::json)"
+            "INSERT INTO {table} (kind, payload, due_at) \
+             VALUES ($1, $2::json, clock_timestamp() + $3 * interval '1 microsecond')"
         )))
         .bind(kind.as_str())
         .bind(payload.as_json())
+        .bind(micros(delay))
         .execute(e)
         .await
         .pg_context(format!("failed to add a task of kind {kind}"))?;

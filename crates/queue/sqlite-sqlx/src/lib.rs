@@ -128,10 +128,10 @@ pub struct SqliteTaskQueue<'a, S: Source> {
 }
 
 impl<S: Source> TaskQueue for SqliteTaskQueue<'_, S> {
-    async fn enqueue<T: Task>(&self, task: &T) -> PortResult<()> {
+    async fn enqueue_after<T: Task>(&self, task: &T, delay: Duration) -> PortResult<()> {
         let payload = Payload::of(task)?;
         let mut conn = self.sqlite.conn().await?;
-        query::insert(&mut *conn, self.table, T::KIND, &payload).await
+        query::insert(&mut *conn, self.table, T::KIND, &payload, delay).await
     }
 }
 
@@ -206,18 +206,20 @@ mod query {
     /// write.
     const NOW: &str = "CAST(unixepoch('subsec') * 1000000 AS INTEGER)";
 
-    /// Adds a task of `kind` to `table`.
+    /// Adds a task of `kind` to `table`, due after `delay`.
     pub async fn insert<'c>(
         e: impl SqliteExecutor<'c>,
         table: &str,
         kind: TaskKind,
         payload: &Payload,
+        delay: Duration,
     ) -> PortResult<()> {
         sqlx::query(AssertSqlSafe(format!(
-            "INSERT INTO {table} (kind, payload) VALUES (?1, ?2)"
+            "INSERT INTO {table} (kind, payload, due_at) VALUES (?1, ?2, {NOW} + ?3)"
         )))
         .bind(kind.as_str())
         .bind(payload.as_json())
+        .bind(micros(delay))
         .execute(e)
         .await
         .sqlite_context(format!("failed to add a task of kind {kind}"))?;
