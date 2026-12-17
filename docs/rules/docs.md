@@ -186,7 +186,7 @@ siblings once on their parent.
   /// A page of results.
   pub struct Page<T> {
       pub items: Vec<T>,
-      /// `None` on the last page.
+      /// The cursor of the next page, `None` on the last one.
       pub next: Option<Cursor>,
   }
   ```
@@ -221,8 +221,8 @@ intra-doc link, such as ``[`SimulatedClock`]``, but not the item being documente
 
 ### U-DOC-EXAMPLE: Show a public item's use in a doctest
 
-By default, a public type, trait, function and macro has an example that shows why a reader would
-use it, not only how to call it, or links one on another item. Every doc example, the crate's too,
+By default, a public type, trait, function or macro has an example that shows why a reader would use
+it, not only how to call it, or links one on another item. Every doc example, the crate's too,
 propagates errors with `?`, not `unwrap`.
 
 - **Level**: should.
@@ -295,7 +295,7 @@ with a sentence of what it holds, and leaves the examples to its items.
 
 ### U-MD-ONCE: Say each thing once, and link it
 
-By default, a Markdown doc states what holds and links the file that holds the details, such as the
+By default, a Markdown doc states the point and links the file that holds the details, such as the
 `justfile`, `Cargo.toml` or config, instead of copying it, and says each thing once, in the section
 it belongs to, linking it from elsewhere. It leaves out what will soon go stale or is more specific
 than the reader needs. Where repeating a thing helps the reader, such as a one-line summary of
