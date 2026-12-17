@@ -182,7 +182,7 @@ A crate that keeps tables in Postgres takes a `Schema` from the app when it buil
 the app runs its migrator there with `Postgres::migrate_in`. In SQLite, which has no schemas, the
 app gives a `TablePrefix` instead, and runs the migrator with `Sqlite::migrate_in`. Its migrations
 write `{prefix}` in front of every table and index name, which the client replaces. Migrations are
-locked as [a service's are](rules/project.md#tests).
+locked, as U-MIGRATIONS-LOCK says.
 
 ### U-FW-TABLE-SCHEMA: Tables go where the app says
 

@@ -175,6 +175,18 @@ async fn saves_and_finds_a_user() {
 }
 ```
 
+### U-TESTCONTAINERS: A test starts the services it needs
+
+A test that needs a service, such as Postgres, starts it with
+[testcontainers](https://github.com/testcontainers/testcontainers-rs) through its harness.
+
+- **Level**: must.
+- **Why**:
+  - A test runs the same on every machine and in CI, with nothing to start by hand.
+- **How to check**: manual.
+  - Review: look for a test reading a service's address from the environment, or a service in a
+    compose file the tests need.
+
 ### U-HARNESS-ONE: One harness per external service
 
 Each external service has one harness, in the crate for that service (e.g. `TestPostgres` in
