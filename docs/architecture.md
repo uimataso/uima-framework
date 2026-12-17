@@ -146,9 +146,9 @@ gives, as serde does, and as `::uima_<crate>` without one.
   - Test: the expansion tests of `uima-http-axum-api-macro` and `uima-metrics-macro` expand with
     `crate = <path>` and fail on the crate's own `uima_` path in the output.
   - Test: the macros' tests derive through an alias (`use ... as` or `extern crate ... as`) with
-    `crate = <path>`, so a macro that stops taking the attribute fails to compile there.
-  - Review: look for a new macro, or a new path in a macro's code, that doesn't read `crate`, in a
-    macro crate without an expansion test, such as `uima-http-api-macro`.
+    `crate = <path>`. They catch only a macro that refuses the attribute, since the test's crate can
+    still name the `uima_` path.
+  - Review: look for a new macro, or a new path in a macro's code, that no expansion test covers.
 
 What the macro crates share, such as reading that attribute, is in `uima-macro-util`, which no app
 depends on directly.

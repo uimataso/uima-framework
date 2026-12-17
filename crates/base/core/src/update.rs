@@ -16,8 +16,7 @@ use std::ops::{BitOr, BitOrAssign};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Changed(pub bool);
 
-/// A patch to a field that always has a value. It keeps the value or sets a new
-/// one.
+/// A patch to a field that always has a value, which it keeps or sets anew.
 ///
 /// An `Option<T>` converts into an `Update<T>`, `None` keeping the value. A JSON
 /// request reads the field as `uima-http-api`'s `Patch<T>`.
@@ -28,8 +27,8 @@ pub enum Update<T> {
     Set(T),
 }
 
-/// A patch to a field that may be empty. It keeps the value, removes it, or sets a
-/// new one.
+/// A patch to a field that may be empty, whose value it keeps, removes or sets
+/// anew.
 ///
 /// An `Option<Option<T>>` converts into an `UpdateOption<T>`, `None` keeping the
 /// value and `Some(None)` removing it. A JSON request reads the field as

@@ -30,9 +30,10 @@ Many items need nothing more.
   - The third person reads as the item's description, as std's docs do.
   - The name is already beside the summary wherever rustdoc shows it.
 - **How to check**: partly automated.
-  - Lint: clippy's `too_long_first_doc_paragraph` rejects a long first paragraph on a public module,
-    type, function or other top-level item whose doc has a second paragraph.
-  - Review: look for a first paragraph of more than one sentence the lint misses, on a method, a
+  - Lint: clippy's `too_long_first_doc_paragraph` rejects a first paragraph over about 200
+    characters on a public module, type, function or other top-level item whose doc has a second
+    paragraph.
+  - Review: look for a first paragraph of more than one sentence that is short, or on a method, a
     trait item, a field, a variant, a private item or a doc of one paragraph. Look for a first
     sentence that doesn't say what the item is or does, isn't in the third person, or repeats the
     item's name.
@@ -53,15 +54,15 @@ Many items need nothing more.
 
 By default, a doc comment says what the caller can observe that the signature can't show, such as
 errors, edge cases, rejected values, cancellation, retries or timing. It leaves out the signature's
-types, how the item works inside, which goes in a `//` comment, and why it was designed so, which
-goes in the commit message.
+types, how the item works inside, which goes in a `//` comment where it needs one, and why it was
+designed so, which goes in the commit message.
 
 - **Level**: should.
 - **Why**:
   - The caller learns how to use the item without reading what they already see, how it is built, or
     how it came to be.
-  - A doc that names no implementation doesn't go stale when it changes, and leaves it free to
-    change, as Go's `sort.Sort` can switch algorithms because its doc names none.
+  - A doc that names no implementation doesn't go stale when the implementation changes, and leaves
+    it free to change, as Go's `sort.Sort` can switch algorithms because its doc names none.
   - Cost: the reason for a design is only in git's history, for a reader who looks there.
 - **How to check**: manual.
   - Review: look for a doc that repeats the signature's types, parameters or return value, names a
@@ -149,14 +150,14 @@ narrower error type can carry it instead.
   pub fn invitations(&self, include_expired: bool) -> impl Iterator<Item = &Invitation> { ... }
 
   // Good
-  /// The invitations of the team that `which` keeps.
-  pub fn invitations(&self, which: Invitations) -> impl Iterator<Item = &Invitation> { ... }
+  /// The invitations of the team that `filter` keeps.
+  pub fn invitations(&self, filter: InvitationFilter) -> impl Iterator<Item = &Invitation> { ... }
 
   /// Which of a team's invitations to list.
-  pub enum Invitations {
-      /// Only those that can still be redeemed.
-      Open,
-      /// Every one, expired or used up too.
+  pub enum InvitationFilter {
+      /// Only those that haven't expired.
+      NotExpired,
+      /// Every one, the expired ones too.
       All,
   }
   ```
@@ -272,7 +273,7 @@ with a sentence of what it holds, and leaves the examples to its items.
   - Review: look at a new crate's `lib.rs` doc, a new feature's line in `# Features`, and a new
     public module's opening sentence.
 - **Exceptions**: a crate an app doesn't use directly, such as a proc macro crate whose macros
-  another crate re-exports, or `uima-macro-util`, has no `# Examples`, and its sentence says what
+  another crate re-exports or `uima-macro-util`, has no `# Examples`, and its sentence says what
   uses it.
 - **Example**:
 
@@ -294,11 +295,11 @@ with a sentence of what it holds, and leaves the examples to its items.
 
 ### U-MD-ONCE: Say each thing once, and link it
 
-By default, say each thing once, in the section or file it belongs to, and link it from elsewhere,
-such as a doc under `docs/` linking the `justfile`, `Cargo.toml` or config instead of copying it,
-and leave out what will soon go stale or is more specific than the reader needs. Where repeating it
-helps the reader, such as a one-line summary of another section, the copy links the place that holds
-it, so a change there finds the copy.
+By default, a Markdown doc states the rule and links the file that holds the details, such as the
+`justfile`, `Cargo.toml` or config, instead of copying it, and says each thing once, in the section
+it belongs to, linking it from elsewhere. It leaves out what will soon go stale or is more specific
+than the reader needs. Where repeating a thing helps the reader, such as a one-line summary of
+another section, the copy links the place that holds it, so a change there finds the copy.
 
 - **Level**: should.
 - **Why**:
