@@ -97,8 +97,8 @@ impl ErrorResponse {
     ///
     /// # Panics
     ///
-    /// In a build with `debug_assertions`, when `error`'s `data` panics, as the derived
-    /// one does for a field that fails to serialize.
+    /// When `error`'s `data` panics, as the derived one does in a build with
+    /// `debug_assertions` for a field that fails to serialize.
     pub fn new(error: &(impl ApiError + ?Sized)) -> Self {
         Self {
             error_code: error.error_code(),

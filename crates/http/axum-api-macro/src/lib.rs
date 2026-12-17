@@ -10,6 +10,12 @@ use uima_macro_util::attr::crate_path;
 ///
 /// `#[into_response(crate = path)]` on the type names `uima_http_axum_api`, for an
 /// app that renames it.
+///
+/// # Panics
+///
+/// Its `into_response` panics as `uima_http_axum_api::error_response` does, when
+/// the error's `data` panics, as the derived one does in a build with
+/// `debug_assertions` for a field that fails to serialize.
 #[proc_macro_derive(IntoResponse, attributes(into_response))]
 pub fn derive_into_response(input: TokenStream) -> TokenStream {
     expand(input.into())

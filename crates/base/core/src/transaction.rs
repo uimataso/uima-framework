@@ -163,6 +163,10 @@ pub mod contract {
     }
 
     /// Runs every case, each on its own context from `isolated`.
+    ///
+    /// # Panics
+    ///
+    /// When any case fails, once every case has run, listing each failed one.
     pub async fn run_all<C>(isolated: impl AsyncFn() -> C)
     where
         C: HasTransaction<Tx: Probe> + Probe,
@@ -262,6 +266,10 @@ pub mod contract {
         use crate::transaction::HasTransaction;
 
         /// Runs every case, each on its own context from `isolated`.
+        ///
+        /// # Panics
+        ///
+        /// When any case fails, once every case has run, listing each failed one.
         pub async fn run_all<C>(isolated: impl AsyncFn() -> C)
         where
             C: HasTransaction<Tx: Probe> + Probe,
@@ -298,6 +306,10 @@ pub mod contract {
         use crate::transaction::HasTransaction;
 
         /// Runs every case, each on its own context from `isolated`.
+        ///
+        /// # Panics
+        ///
+        /// When any case fails, once every case has run, listing each failed one.
         pub async fn run_all<C>(isolated: impl AsyncFn() -> C)
         where
             C: HasTransaction<Tx: Probe> + Probe,

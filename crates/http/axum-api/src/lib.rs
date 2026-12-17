@@ -75,8 +75,8 @@ pub use uima_http_axum_api_macro::IntoResponse;
 ///
 /// # Panics
 ///
-/// In a build with `debug_assertions`, when `error`'s `data` panics, as the derived
-/// one does for a field that fails to serialize.
+/// When `error`'s `data` panics, as the derived one does in a build with
+/// `debug_assertions` for a field that fails to serialize.
 pub fn error_response(error: &(impl ApiError + fmt::Debug + ?Sized)) -> Response {
     let status = error.status();
     let mut response = (status, axum::Json(ErrorResponse::new(error))).into_response();
