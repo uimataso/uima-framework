@@ -171,7 +171,10 @@
 //! # let hasher = fast_hasher();
 //! # let password = Password::new("correct horse")?;
 //! # let id = Uuid::now_v7();
-//! # let kept = || ctx.users.0.lock().unwrap().as_ref().unwrap().1.expose().to_owned();
+//! # let kept = || {
+//! #     let users = ctx.users.0.lock().unwrap();
+//! #     users.as_ref().map_or_else(String::new, |(_, hash)| hash.expose().to_owned())
+//! # };
 //! # // A hash at other parameters than the hasher's, which the sign-in replaces.
 //! # let old = PasswordHasher::new().hash(&password).await;
 //! # *ctx.users.0.lock().unwrap() = Some((id, old.clone()));

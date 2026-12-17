@@ -86,7 +86,7 @@ impl IdTokenVerifier {
             now.checked_sub(Self::CLOCK_SKEW),
             now.checked_add(Self::CLOCK_SKEW),
         ) else {
-            return Err("is checked at a time too near the end of time");
+            return Err("is checked at a time too near either end of time");
         };
         if claims.iss != self.issuer.as_str() {
             Err("is from another issuer")

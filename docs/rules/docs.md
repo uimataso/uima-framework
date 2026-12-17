@@ -129,7 +129,7 @@ A public function that can fail has an `# Errors` section saying when, one that 
 - **Exceptions**: a panic that only a bug in the crate itself can cause, such as an `expect` on an
   invariant the crate keeps. Where the lint flags it, its site has
   `#[expect(clippy::missing_panics_doc, reason = "U-DOC-SECTIONS: ...")]` saying why only a bug can
-  cause it; elsewhere a `//` comment at the panic says so.
+  cause it; elsewhere the `expect` message or a `//` comment at the panic says so.
 - **Example**:
 
   ```rust

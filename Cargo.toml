@@ -14,6 +14,7 @@ unsafe_code = "warn"
 [workspace.lints.clippy]
 allow_attributes_without_reason = "warn"
 dbg_macro = "warn"
+# U-DOC-SECTIONS
 missing_errors_doc = "warn"
 missing_panics_doc = "warn"
 missing_safety_doc = "warn"

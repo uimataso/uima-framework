@@ -119,7 +119,8 @@ pub trait RefreshTokenIssuer: Send + Sync {
     ///
     /// # Panics
     ///
-    /// When `now` is so near the end of time that the sign-in's expiry is past it.
+    /// When `now` is so near the end of time that the sign-in's expiry is past it, or
+    /// when the OS can't give random bytes.
     fn issue<T: Display + FromStr + Sync>(
         &self,
         subject: &T,
@@ -262,7 +263,8 @@ pub trait RefreshTokenRotator: Send + Sync {
     ///
     /// # Panics
     ///
-    /// When `now` is so near the end of time that the sign-in's expiry is past it.
+    /// When `now` is so near the end of time that the sign-in's expiry is past it, or
+    /// when the OS can't give random bytes.
     fn refresh<T: FromStr + Send>(
         &self,
         token: &RefreshToken,
