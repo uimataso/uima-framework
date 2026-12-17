@@ -79,6 +79,11 @@ pub const BEARER_SCHEME: &str = "bearer_token";
 /// Refuses a request without one with `unauthorized`, and one whose token the
 /// state's [`AccessTokenKey`](uima_auth::jwt::AccessTokenKey) refuses with
 /// `invalid-auth-token`. As an `Option`, it is `None` for a request without one.
+///
+/// # Panics
+///
+/// Extracting it panics when the state's clock's [`now`](uima_time::Clock::now)
+/// panics.
 #[derive(Debug)]
 pub struct AccessToken<P>(pub Claims<P>);
 

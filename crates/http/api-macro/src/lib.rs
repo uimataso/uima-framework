@@ -14,8 +14,8 @@ use proc_macro::TokenStream;
 /// - one unnamed field gives that field.
 ///
 /// The type of each field in `data` implements `Serialize` and utoipa's `ToSchema`.
-/// A field that fails to serialize panics in a build with `debug_assertions`, and
-/// is `null` in `data` otherwise.
+/// A field that fails to serialize is `null` in `data` in a build without
+/// `debug_assertions`.
 ///
 /// The attributes, all in `#[api(..)]`:
 ///
@@ -39,9 +39,10 @@ use proc_macro::TokenStream;
 ///
 /// # Panics
 ///
-/// Its `ToSchema` panics, as `uima_http_api::schema` does, when a code comes twice
-/// with another status or `data`, such as an own variant's code that a
-/// `transparent` field's type also answers.
+/// Its `data` panics in a build with `debug_assertions` when a field fails to
+/// serialize, and its `ToSchema` panics, as `uima_http_api::schema` does, when a
+/// code comes twice with another status or `data`, such as an own variant's code
+/// that a `transparent` field's type also answers.
 #[proc_macro_derive(ApiError, attributes(api))]
 pub fn derive_api_error(input: TokenStream) -> TokenStream {
     derive::expand(input.into())

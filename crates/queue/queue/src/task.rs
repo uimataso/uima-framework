@@ -21,7 +21,8 @@ pub trait TaskQueue: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails when the task doesn't serialize to JSON, or the store fails.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the task
+    /// doesn't serialize to JSON, or the store fails.
     fn enqueue_after<T: Task>(
         &self,
         task: &T,
@@ -32,7 +33,8 @@ pub trait TaskQueue: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails when the task doesn't serialize to JSON, or the store fails.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the task
+    /// doesn't serialize to JSON, or the store fails.
     fn enqueue<T: Task>(&self, task: &T) -> impl Future<Output = PortResult<()>> + Send {
         self.enqueue_after(task, Duration::ZERO)
     }
@@ -44,7 +46,12 @@ pub trait TaskQueue: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails when the task doesn't serialize to JSON, or the store fails.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the task
+    /// doesn't serialize to JSON, or the store fails.
+    ///
+    /// # Panics
+    ///
+    /// When `clock`'s [`now`](uima_time::Clock::now) panics.
     fn enqueue_at<T: Task>(
         &self,
         task: &T,

@@ -20,10 +20,11 @@ pub trait Lock: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails when the store does, or answers too slowly to keep the lock, or once the
-    /// [`LockDriver`] has stopped or been dropped. One that fails once the store gave
-    /// the lock waits for the store to let it go, for `ttl` at most. One that fails or
-    /// is cancelled may leave the key held, with no guard, until `ttl` ends.
+    /// Fails with [`PortError::Failed`](uima_core::PortError::Failed) when the store
+    /// does, or answers too slowly to keep the lock, or once the [`LockDriver`] has
+    /// stopped or been dropped. One that fails once the store gave the lock waits for
+    /// the store to let it go, for `ttl` at most. One that fails or is cancelled may
+    /// leave the key held, with no guard, until `ttl` ends.
     ///
     /// # Panics
     ///
