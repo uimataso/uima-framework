@@ -35,16 +35,21 @@ each crate's rustdoc says how.
 
 ## Rust
 
-General background reading, not specific to the [rules](rules/README.md); where they disagree with
-them, the rules win.
+Background reading for writing Rust, and where some of the [rules](rules/README.md) come from; where
+they disagree with the rules, the rules win.
 
-- [Canonical's Rust best practices][canonical]
-- [Rust API guidelines][api-guidelines]
+- [Rust API guidelines][api-guidelines]. Its documentation chapter is where U-DOC-SECTIONS,
+  U-DOC-LINKS and U-DOC-EXAMPLE come from.
+- [RFC 1574][rfc1574], API documentation conventions, such as the third person summary in
+  U-DOC-SUMMARY.
+- [The rustdoc book's "How to write documentation"][rustdoc-how-to], the crate doc's shape in
+  U-CRATE-DOC.
+- [The std-dev-guide's "How to write documentation"][std-dev-docs], how std writes its own docs.
 
 [api-guidelines]: https://rust-lang.github.io/api-guidelines/about.html
-[canonical]: https://canonical.github.io/rust-best-practices/introduction.html
 [nist-800-63b]: https://pages.nist.gov/800-63-4/sp800-63b.html
 [owasp-password]: https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
+[rfc1574]: https://rust-lang.github.io/rfcs/1574-more-api-documentation-conventions.html
 [rfc6750]: https://www.rfc-editor.org/rfc/rfc6750
 [rfc7009]: https://www.rfc-editor.org/rfc/rfc7009
 [rfc7396]: https://www.rfc-editor.org/rfc/rfc7396
@@ -53,3 +58,5 @@ them, the rules win.
 [rfc8725]: https://www.rfc-editor.org/rfc/rfc8725
 [rfc9068]: https://www.rfc-editor.org/rfc/rfc9068
 [rfc9700]: https://www.rfc-editor.org/rfc/rfc9700
+[rustdoc-how-to]: https://doc.rust-lang.org/rustdoc/how-to-write-documentation.html
+[std-dev-docs]: https://std-dev-guide.rust-lang.org/development/how-to-write-documentation.html
