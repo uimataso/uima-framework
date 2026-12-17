@@ -217,9 +217,9 @@ itself.
 ### U-CLOCK: The current time comes from a `Clock`
 
 The current time, as a time, comes from a `Clock`, such as the context's through `HasClock`, never
-`Timestamp::now()` or another read of the instance's clock such as `SystemTime::now()`. A store's
-own clock, for a time every instance must agree on, isn't the instance's, and an ID that orders by
-time, such as a UUID v7, isn't a time, so neither takes a `Clock`.
+`Timestamp::now()` or another read of the instance's clock such as `SystemTime::now()`. A time the
+store reads in its own query so every instance on it agrees, such as Postgres's `clock_timestamp()`
+or SQLite's `unixepoch()`, and an ID that orders by time, such as a UUID v7, take no `Clock`.
 
 - **Level**: must.
 - **Why**:
@@ -254,7 +254,8 @@ a time zone with `uima_time::NamedTimeZone`.
 - **Level**: should.
 - **Why**:
   - Every service's config writes lengths and time zones the same way.
-  - A length with no unit is refused, so no one reads `30` as seconds that meant minutes.
+  - A length with no unit, other than `0`, is refused, so no one reads `30` as seconds that meant
+    minutes.
 - **How to check**: manual.
   - Review: look at the type and parser of a new length or time zone in a config struct.
 - **Example**:
