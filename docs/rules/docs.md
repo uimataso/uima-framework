@@ -315,7 +315,9 @@ holds, and links the `justfile`, `Cargo.toml` or config instead of copying it.
 
 ### U-MD-ONCE: Say each thing once
 
-By default, say each thing once, in the section it belongs to, and link it from elsewhere.
+By default, say each thing once, in the section it belongs to, and link it from elsewhere. Where
+repeating it helps the reader, such as a one-line summary of another section, the copy links the
+place that holds it, so a change there finds the copy.
 
 - **Level**: should.
 - **Why**:
@@ -441,13 +443,32 @@ By default, join a sentence's parts with a comma or start a new sentence, rather
   Good: Tools come from the flake. Run them with `nix develop -c`.
   ```
 
+### U-NO-FILLER: Cut filler words
+
+Consider cutting words that add no meaning, such as "simply", "just", "easy", "obviously" and
+"please note".
+
+- **Level**: consider.
+- **Why**:
+  - The sentence says the same without them, and "easy" tells a reader who finds it hard that they
+    are at fault.
+- **How to check**: manual.
+  - Review: suggest cutting them.
+- **Example**:
+
+  ```text
+  Bad:  Please note that you can simply call `start()`.
+  Good: Call `start()`.
+  ```
+
 ### U-ASCII-PUNCT: Straight quotes and three dots
 
 Always use straight quotes and `...`, never curly quotes or the ellipsis character.
 
 - **Level**: must.
 - **Why**:
-  - They type the same on every keyboard, and search finds them.
+  - Code needs straight quotes, and tools that turn them curly often get it wrong.
+  - In review it's hard to see whether a mark is straight or curly.
 - **How to check**: manual.
   - Review: look for `‘`, `’`, `“`, `”` or `…` in a change's text.
 - **Exceptions**: a value the code handles, such as the `…` a truncated text ends with.
