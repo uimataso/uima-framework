@@ -2,3 +2,18 @@ disallowed-macros = [
   { path = "std::assert_eq", reason = "U-CHECK: use uima_testing::check" },
   { path = "std::assert_ne", reason = "U-CHECK: use uima_testing::check" },
 ]
+
+disallowed-methods = [
+  # The current time comes from a Clock, and a wait from tokio's clock.
+  { path = "jiff::Timestamp::now", reason = "U-CLOCK: read the time from a Clock" },
+  { path = "jiff::ZonedDateTime::now", reason = "U-CLOCK: read the time from a Clock" },
+  { path = "std::thread::sleep", reason = "U-TOKIO-TIME: wait with tokio::time::sleep" },
+]
+
+disallowed-types = [
+  # A length is measured on tokio's clock, and a time is a Timestamp or a Duration.
+  { path = "std::time::Instant", reason = "U-TOKIO-TIME: measure with tokio::time::Instant" },
+  { path = "std::time::SystemTime", reason = "U-TIME-TYPES: use jiff::Timestamp for a point in time" },
+  { path = "jiff::SignedDuration", reason = "U-TIME-TYPES: use std::time::Duration for a length" },
+  { path = "jiff::Span", reason = "U-TIME-TYPES: use std::time::Duration for a length" },
+]

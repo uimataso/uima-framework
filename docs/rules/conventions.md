@@ -151,15 +151,16 @@ A point in time is a `jiff::Timestamp` and a length of time is a `std::time::Dur
 - **Why**:
   - One type for each, so a time passes between crates and services without a conversion.
   - The type carries the unit, so no code reads seconds as milliseconds.
-- **How to check**: manual.
-  - Review: look for `SystemTime`, another time crate, `SignedDuration`, `Span`, or an integer that
-    holds a time.
+- **How to check**: partly automated.
+  - Lint: clippy's `disallowed-types` in `clippy.toml` rejects `SystemTime`, `SignedDuration` and
+    `Span`.
+  - Review: look for another time crate, or an integer that holds a time.
 - **Exceptions**:
   - An integer where a time enters or leaves, such as a database column or a JSON field, or the
     argument of a test helper, such as `advance(5)` or `set(-3600)`.
   - A length that can be negative, such as how far a test sets a clock back, is a `SignedDuration`.
-  - A conversion inside a function, for an API that takes only jiff's types, such as formatting a
-    length in `uima-core`.
+  - A conversion inside a function, for an API that takes only jiff's types, such as parsing and
+    formatting a length in `uima-core`, and the tests that write a length in jiff's formats.
 - **Example**:
 
   ```rust
@@ -191,8 +192,9 @@ The current time comes from a `Clock` in the context, through `HasClock`, never 
 - **Level**: must.
 - **Why**:
   - A test controls the time with a `SimulatedClock`.
-- **How to check**: manual.
-  - Review: look for `Timestamp::now()`.
+- **How to check**: automated.
+  - Lint: clippy's `disallowed-methods` in `clippy.toml` rejects `Timestamp::now()` and
+    `ZonedDateTime::now()`. Clippy doesn't lint a doc example.
 - **Exceptions**:
   - `SystemClock`, the `Clock` that reads it, and its tests.
   - A doc example, which shows how to use the item rather than testing it.
@@ -207,9 +209,10 @@ Measuring or waiting out a length of time, such as a timeout or a retry delay, a
   - The wall clock can jump, and tokio's clock can't.
   - A test controls tokio's clock with `#[tokio::test(start_paused = true)]`. std's `Instant`
     doesn't follow it, so a paused test would measure nothing.
-- **How to check**: manual.
-  - Review: look for a length measured from two `Clock` readings, or for std's `Instant` or
-    `thread::sleep`.
+- **How to check**: partly automated.
+  - Lint: clippy's `disallowed-types` and `disallowed-methods` in `clippy.toml` reject std's
+    `Instant` and `thread::sleep`.
+  - Review: look for a length measured from two `Clock` readings.
 - **Exceptions**: a test that has to block the runtime's thread, such as holding up a driver so its
   reply goes unread, uses `std::thread::sleep` on the real clock, which the paused clock can't do.
 

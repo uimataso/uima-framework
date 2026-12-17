@@ -35,6 +35,10 @@ pub trait Clock: Send + Sync {
 pub struct SystemClock;
 
 impl Clock for SystemClock {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "U-CLOCK: SystemClock is the Clock that reads the system's time"
+    )]
     fn now(&self) -> Timestamp {
         to_micros(Timestamp::now())
     }
@@ -63,6 +67,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "U-CLOCK: SystemClock's test compares it with the system's time"
+    )]
     fn system_now_is_to_the_microsecond() {
         let now = SystemClock.now();
 
