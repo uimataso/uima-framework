@@ -6,7 +6,6 @@ around its code.
 How strictly a rule holds depends on its level; see [Rules](#rules). A rule not yet written in that
 format counts as should.
 
-- [Cargo](cargo.md): features and `Cargo.toml`.
 - [Conventions](conventions.md): how code is organized and written.
 - [Docs](docs.md): how rustdoc, Markdown docs and other prose are written.
 - [Testing](testing.md): how tests are organized and written.
