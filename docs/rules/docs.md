@@ -26,7 +26,8 @@ stays in the code, in a `//` comment where it needs one.
 - **Level**: should.
 - **Why**:
   - The caller learns how to use the item without reading how it is built.
-  - The doc doesn't change when the implementation does, so it doesn't go stale.
+  - The doc doesn't change when the implementation does, so it doesn't go stale, and the
+    implementation can change, as Go's `sort.Sort` can switch algorithms because its doc names none.
 - **How to check**: manual.
   - Review: look for a doc that names a private item, or explains how the code works inside.
 - **Example**:
@@ -48,13 +49,14 @@ stays in the code, in a `//` comment where it needs one.
 ### U-DOC-SUMMARY: Open with one sentence
 
 By default, a doc comment opens with one sentence of what the item is or does, in the third person
-present ("Returns", not "Return"). Many items need nothing more.
+present ("Returns", not "Return"), without repeating the item's name. Many items need nothing more.
 
 - **Level**: should.
 - **Why**:
   - rustdoc shows a doc's first paragraph as its summary in the module's item list and in search, so
     it has to stand alone.
   - The third person reads as the item's description, as std's docs do.
+  - The name is already beside the summary wherever rustdoc shows it.
 - **How to check**: manual.
   - Review: look for a doc whose first sentence doesn't say what the item is or does.
 - **Example**:
@@ -234,7 +236,8 @@ but not the item being documented.
 ### U-DOC-EXAMPLE: Show a public item's use in a doctest
 
 By default, a public module, type, trait, function and macro has an example that shows its use, or
-links one on another item. The example propagates errors with `?`, not `unwrap`.
+links one on another item. The example shows why a reader would use the item, not only how to call
+it. The example propagates errors with `?`, not `unwrap`.
 
 - **Level**: should.
 - **Why**:
@@ -259,10 +262,11 @@ links one on another item. The example propagates errors with `?`, not `unwrap`.
 
 ### U-CRATE-DOC: A crate's doc has a sentence, examples and features
 
-By default, a crate's `lib.rs` doc has one short sentence of what the crate is for, then
-`# Examples` with its common use and `# Features` listing what each feature adds. It adds a section
-only for what no single item holds, such as a rule shared by several items or how they fit together.
-A public module's doc has the same shape, without `# Features`.
+By default, a crate's `lib.rs` doc has one short sentence of what the crate is for, enough for a
+reader to tell whether it is the crate they need, then `# Examples` with its common use and
+`# Features` listing what each feature adds. It adds a section only for what no single item holds,
+such as a rule shared by several items or how they fit together. A public module's doc has the same
+shape, without `# Features`.
 
 - **Level**: should.
 - **Why**:
@@ -297,7 +301,8 @@ holds, and links the `justfile`, `Cargo.toml` or config instead of copying it.
 
 - **Level**: should.
 - **Why**:
-  - A copy goes stale the first time the file changes, and the doc then disagrees with the code.
+  - A copy goes stale the first time the file changes, and the doc then disagrees with the code; a
+    wrong doc is worse than none.
 - **How to check**: manual.
   - Review: look for a copied recipe, dependency list or config block.
 - **Example**:
@@ -350,7 +355,7 @@ By default, a rule doesn't list the things it applies to, such as which services
 
 - **Level**: should.
 - **Why**:
-  - The list goes stale as things are added, and the rule holds without it.
+  - The list goes stale as things are added, and the rule holds without it, whatever is added later.
 - **How to check**: manual.
   - Review: look for a list of services, crates or files a rule applies to.
 - **Example**:
@@ -358,11 +363,12 @@ By default, a rule doesn't list the things it applies to, such as which services
   ```markdown
   <!-- Bad -->
 
-  sowah, nova-el and techo run their tests with nextest.
+  `uima-auth-postgres-sqlx`, `uima-lock-postgres-sqlx` and `uima-queue-postgres-sqlx` keep their
+  tables in a schema the app gives.
 
   <!-- Good -->
 
-  A project runs its tests with nextest.
+  A crate that keeps tables in Postgres puts them in a schema the app gives.
   ```
 
 ### U-MD-REASON: Give the reason, not the history
@@ -373,6 +379,8 @@ leaves how the decision was reached to the commit message.
 - **Level**: should.
 - **Why**:
   - The reason helps a reader apply the rule to a case it doesn't name; the history doesn't.
+  - A rules doc is a reference, which describes; the history of a decision is explanation, which
+    belongs elsewhere.
 - **How to check**: manual.
   - Review: look for a paragraph on what was tried or considered.
 - **Example**:
@@ -432,7 +440,8 @@ By default, join a sentence's parts with a comma or start a new sentence, rather
 
 - **Level**: should.
 - **Why**:
-  - A colon in the middle of a sentence makes the reader guess how its parts relate.
+  - A colon in the middle of a sentence makes the reader guess how its parts relate; two sentences,
+    or a comma, say it more directly.
 - **How to check**: manual.
   - Review: look for a colon inside a sentence.
 - **Exceptions**: a colon after a label, or at the end of a line with a list below.
