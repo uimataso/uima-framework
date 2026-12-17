@@ -1,4 +1,4 @@
-# The ways crates break U-FW-ROLE and U-FW-PORT-SPLIT
+# The ways crates break U-FW-ROLE, U-FW-LIGHT and U-FW-PORT-SPLIT
 # (docs/architecture.md), one message each.
 # `crates` is the crates' parsed Cargo.tomls.
 { lib }:
@@ -80,9 +80,9 @@ let
         lib.filter (dep: roles.${dep} != null && !(lib.elem roles.${dep} mayDependOn.${role})) localDeps
       )
       ++ lib.optionals (role == "inside") (
-        map (dep: "U-FW-ROLE: ${name}: inside must not depend on ${dep}, an outside technology") (
-          lib.intersectLists outside deps
-        )
+        map (
+          dep: "U-FW-ROLE, U-FW-LIGHT: ${name}: inside must not depend on ${dep}, an outside technology"
+        ) (lib.intersectLists outside deps)
       )
       ++ lib.optional (
         role == "impl" && lib.length clients != 1

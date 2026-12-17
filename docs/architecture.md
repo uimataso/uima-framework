@@ -47,8 +47,7 @@ database or a network service.
 
 A port and its contract are in an inside crate, and each implementation is an impl crate, which
 depends on exactly one client and runs the contract as U-CONTRACT-RUN-ALL in
-[Testing](rules/testing.md#contract) says. An implementation that needs no library beyond what the
-port crate has stays in the port crate, as `SystemClock` does in `time`.
+[Testing](rules/testing.md#contract) says.
 
 - **Level**: must.
 - **Why**:
@@ -60,6 +59,8 @@ port crate has stays in the port crate, as `SystemClock` does in `time`.
   - CI: `test-crate-roles` fails on an impl crate that doesn't depend on exactly one client.
   - Review: look for an implementation with a library of its own in the port crate, or a port
     outside an inside crate.
+- **Exceptions**: an implementation that needs no library beyond what the port crate has stays in
+  the port crate, as `SystemClock` does in `time`.
 
 ### U-FW-PORT-NO-CLIENT: A port knows no client
 
@@ -113,11 +114,11 @@ group's name.
 
 ## Naming
 
-U-FW-CRATE-NAME picks from these patterns, in order:
+U-FW-CRATE-NAME picks from these patterns for a package name after `uima-`, in order:
 
-- **A client: `<system>-<library>`** in `client/`, as `client/postgres-sqlx`.
+- **A client: `client-<system>-<library>`**, in `client/`, as `client-postgres-sqlx`.
 - **An impl: `<port>-<client>`**, in the port's group with its directory named for the client, as
-  `job/postgres-sqlx`. An impl works with only one client, so a second client for the same system
+  `job-postgres-sqlx`. An impl works with only one client, so a second client for the same system
   gets impl crates of its own.
 - **Narrower use of another crate: `<base>-<what>`**, appended to the full name of the base.
   `http-axum-api` is the JSON API layer of `http-axum`.
@@ -135,7 +136,8 @@ U-FW-CRATE-NAME picks from these patterns, in order:
 
 ### U-FW-CRATE-NAME: Name a crate by its pattern
 
-A crate's directory follows the first pattern above that fits it.
+A crate's package name, after `uima-`, follows the first pattern above that fits it, and
+U-FW-CRATE-DIR turns it into the directory.
 
 - **Level**: must.
 - **Why**:

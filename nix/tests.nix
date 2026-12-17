@@ -341,13 +341,15 @@ let
           ]
       );
       expected = {
-        inside = map (dep: "U-FW-ROLE: a: inside must not depend on ${dep}, an outside technology") [
-          "axum"
-          "reqwest"
-          "sqlx"
-          "testcontainers"
-          "utoipa"
-        ];
+        inside =
+          map (dep: "U-FW-ROLE, U-FW-LIGHT: a: inside must not depend on ${dep}, an outside technology")
+            [
+              "axum"
+              "reqwest"
+              "sqlx"
+              "testcontainers"
+              "utoipa"
+            ];
         client = [ ];
       };
     };
