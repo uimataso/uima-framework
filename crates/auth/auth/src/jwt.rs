@@ -11,6 +11,9 @@ use serde_json::Value;
 use uima_core::Secret;
 use uima_time::jiff::{RoundMode, Timestamp, TimestampRound, Unit};
 
+#[cfg(feature = "testing")]
+pub mod contract;
+
 /// The claims a JWT registers, which a payload can't hold.
 const REGISTERED_CLAIMS: [&str; 7] = ["iss", "sub", "aud", "exp", "nbf", "iat", "jti"];
 
@@ -753,6 +756,54 @@ mod tests {
             format!("{:?}", key()) == r#"Hs256AccessTokenKey { issuer: "sowah", ttl: 3600s, .. }"#
         );
         check!(!format!("{issued:?}").contains(issued.token.expose().as_str()));
+    }
+
+    #[cfg(feature = "testing")]
+    #[tokio::test]
+    async fn the_keys_pass_the_contract() {
+        contract::run_all(async || key()).await;
+        contract::run_all(async || testing::TestAccessTokenKey::default()).await;
+    }
+
+    /// Takes a token a second past its expiry, which the port allows no leeway for.
+    #[cfg(feature = "testing")]
+    struct Lenient(Hs256AccessTokenKey);
+
+    #[cfg(feature = "testing")]
+    impl AccessTokenKey for Lenient {
+        fn sign<P: Serialize>(
+            &self,
+            subject: &str,
+            payload: &P,
+            now: Timestamp,
+        ) -> Result<IssuedAccessToken, SignError> {
+            self.0.sign(subject, payload, now)
+        }
+
+        fn verify<P: DeserializeOwned>(
+            &self,
+            token: &str,
+            now: Timestamp,
+        ) -> Result<Claims<P>, VerifyError> {
+            self.0.verify_lapsed(token, now, Duration::from_secs(1))
+        }
+
+        fn verify_lapsed<P: DeserializeOwned>(
+            &self,
+            token: &str,
+            now: Timestamp,
+            grace: Duration,
+        ) -> Result<Claims<P>, VerifyError> {
+            self.0.verify_lapsed(token, now, grace)
+        }
+    }
+
+    #[cfg(feature = "testing")]
+    #[tokio::test]
+    async fn the_contract_fails_a_key_with_leeway() {
+        let ran = tokio::spawn(contract::run_all(async || Lenient(key()))).await;
+
+        check!(ran.is_err_and(|error| error.is_panic()));
     }
 
     /// The test key's tokens verify until its TTL is up, and only with it.
