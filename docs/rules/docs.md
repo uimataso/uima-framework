@@ -445,7 +445,7 @@ Never use emoji in text.
 
 ### U-NO-DASH: No em or en dashes
 
-Never use em or en dashes, or `--`, in a sentence.
+Never use em or en dashes in text, or `--` in a sentence.
 
 - **Level**: must.
 - **Why**:
@@ -456,7 +456,8 @@ Never use em or en dashes, or `--`, in a sentence.
     `justfile`, outside backticks.
   - Review: look for `--` in a sentence, and for `—` or `–` in a trailing or block comment, in a
     file the check doesn't read, in backticks or a code block unless it's a value the code handles,
-    and in a change's commit message and PR description.
+    and in a change's commit message and PR description, and for Chinese text outside a `*.zh-TW.md`
+    file, which the check flags.
 - **Exceptions**: `--` in code, such as a command's flag, and Chinese text, such as a `*.zh-TW.md`
   file, which uses `——`, `……` and `“”` as its own punctuation.
 - **Example**:
@@ -516,7 +517,7 @@ Always use straight quotes and `...`, never curly quotes or the ellipsis charact
     such as the `justfile`, outside backticks.
   - Review: look for them in a trailing or block comment, in a file the check doesn't read, in
     backticks or a code block unless it's a value the code handles, and in a change's commit message
-    and PR description.
+    and PR description, and for Chinese text outside a `*.zh-TW.md` file, which the check flags.
 - **Exceptions**: a value the code handles, such as the `…` a truncated text ends with, and Chinese
   text, such as a `*.zh-TW.md` file, which uses `——`, `……` and `“”` as its own punctuation.
 - **Example**:

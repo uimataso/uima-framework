@@ -63,10 +63,10 @@ Never place tests in sibling files named by topic (`<topic>_test.rs`) or with `#
   - Tests are found only through a module's `tests`, so a reader never searches for them.
 - **How to check**: partly automated.
   - CI (this repo only): the `test-test-files` flake check fails on a file named `*_test.rs` or
-    `*_tests.rs`, or a line in `crates/` starting with a `#[path` attribute or a `#[cfg_attr` that
-    sets `path`.
+    `*_tests.rs`, or a line in `crates/` starting with a `path` attribute or a `cfg_attr` that sets
+    `path`.
   - Review: look for a new file of tests named for a topic some other way, and for a `path`
-    attribute that doesn't start its line.
+    attribute that doesn't start its line or a `cfg_attr` split across lines.
 
 ### U-TESTING-GATE: Gate `testing` by who uses it
 

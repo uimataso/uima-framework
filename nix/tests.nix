@@ -872,8 +872,9 @@ in
       '';
 
   # Emoji, em and en dashes, curly quotes and the ellipsis character are
-  # fine in code, in backticks, in the rules' own text, and, all but emoji, in
-  # Chinese, as are `--` and symbols that aren't emoji, such as a check mark.
+  # fine in code, also in a file whose name holds `md`, in backticks, in the
+  # rules' own text, and, all but emoji, in Chinese, as are `--` and symbols
+  # that aren't emoji, such as a check mark.
   # A fence with an info string doesn't close a block.
   test-rule-text-passes = ruleCheckPrints "test-rule-text-passes" "text" ''
     put docs/rules/docs.md '\xe2\x80\x94 \xe2\x80\xa6 \xf0\x9f\x8e\x89\n'
@@ -884,6 +885,7 @@ in
     put a.sql 'SELECT \x27\xe2\x80\x94\x27; -- a comment\n'
     put a.nix 'x = "\xe2\x80\x94"; # `\xe2\x80\x94`\n'
     put a.txt '\xe2\x80\x94\n'
+    put src/cmd.rs 'let s = "\xe2\x80\x94";\n'
     put docs/nested.md '```\n```rust\n\xe2\x80\x9c\n```\n'
   '' "";
   # Each is found on its own line, in Markdown, in Markdown after a code
@@ -952,7 +954,7 @@ in
   test-rule-test-files-fails =
     ruleCheckPrints "test-rule-test-files-fails" "test-files"
       ''
-        put crates/a/b/src/lib.rs '\n\n\n\n\n\n\n\n#[path = "x.rs"]\nmod a;\n#[path = "y.rs"]\nmod b;\n    #[path = "z.rs"]\nmod c;\n#[cfg_attr(test, path = "w.rs")]\nmod d;\n'
+        put crates/a/b/src/lib.rs '\n\n\n\n\n\n\n\n#[path = "x.rs"]\nmod a;\n#[path = "y.rs"]\nmod b;\n    #[path = "z.rs"]\nmod c;\n#[cfg_attr(test, path = "w.rs")]\nmod d;\n#[ path = "v.rs" ]\nmod e;\n'
         put crates/a/b/src/parse_test.rs '\n'
         put crates/a/b/src/z_test.rs '\n'
         put crates/a/b/src/a_test.rs '\n'
@@ -968,6 +970,7 @@ in
         U-NO-TEST-PATH: crates/a/b/src/lib.rs:11: a #[path] attribute
         U-NO-TEST-PATH: crates/a/b/src/lib.rs:13: a #[path] attribute
         U-NO-TEST-PATH: crates/a/b/src/lib.rs:15: a #[path] attribute
+        U-NO-TEST-PATH: crates/a/b/src/lib.rs:17: a #[path] attribute
         U-NO-TEST-PATH: crates/a/b/src/a_test.rs: tests in a file named for a topic
         U-NO-TEST-PATH: crates/a/b/src/parse_test.rs: tests in a file named for a topic
         U-NO-TEST-PATH: crates/a/b/src/z_test.rs: tests in a file named for a topic
