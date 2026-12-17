@@ -67,7 +67,7 @@ The example below defines a newtype as U-NEWTYPE-MACRO says.
 
 ```rust
 uima_core::text!(
-    /// An invitation code of 8 characters from `INVITE_CODE_CHARS`.
+    /// An invitation code of 8 characters from an alphabet without look-alikes such as `0` and `O`.
     pub InviteCode,
     len = 8..=8,
     chars = |c| c.is_ascii() && INVITE_CODE_CHARS.contains(&(c as u8)),
@@ -216,8 +216,9 @@ itself.
 
 ### U-CLOCK: The current time comes from a `Clock`
 
-The current time comes from a `Clock`, such as the context's through `HasClock`, never
-`Timestamp::now()` or the system's clock read another way.
+The current time, as a time, comes from a `Clock`, such as the context's through `HasClock`, never
+`Timestamp::now()` or another read of the wall clock such as `SystemTime::now()`. An ID that orders
+by time, such as a UUID v7, isn't a time, so it doesn't take one.
 
 - **Level**: must.
 - **Why**:

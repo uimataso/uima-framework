@@ -31,7 +31,7 @@ modules grow the same way.
     file while still small enough to stay inline, a `tests/` with no `mod.rs`, and a `mod tests;`
     below the file's items.
 - **Exceptions**: another kind of test, such as proptest's `props` or a `shadowed` module that only
-  has to compile, sits beside `tests` at the end of the file.
+  has to compile, sits at the end of the file, after an inline `tests`.
 - **Example**:
 
   ```rust
@@ -226,9 +226,8 @@ A test that needs a service running as its own process, such as Postgres, starts
 ### U-HARNESS-ONE: One harness per external service
 
 Each external service has one harness, in the crate for that service, such as `TestPostgres` in
-`uima-client-postgres-sqlx`. A crate that needs several composes theirs into a harness of its own,
-which holds the harnesses it starts, and whose `start()` starts theirs and `isolated()` builds on
-theirs.
+`uima-client-postgres-sqlx`. A crate that needs several services composes their harnesses into one
+of its own, which holds them; its `start()` starts each, and its `isolated()` builds on each one's.
 
 - **Level**: must.
 - **Why**:
@@ -377,10 +376,13 @@ its own `run_all`. An adapter calls the `run_all` of each capability it has.
 - **Example**:
 
   ```rust
-  // Bad: in `run_all`, a case only some adapters pass, commented out for all of them
+  // Bad: in `contract::run_all`, a case only some adapters pass, commented out for all of them
   // cases.run(concurrent_writes_both_land).await;
 
-  // Good: in an adapter with real concurrency, the case runs from `contract::concurrency`
-  contract::run_all(async || isolated(&sqlite).await.1).await;
-  contract::concurrency::run_all(async || isolated(&sqlite).await.1).await;
+  // Good: in `contract::concurrency::run_all`
+  cases.run(concurrent_writes_both_land).await;
+
+  // and in an adapter with real concurrency
+  contract::run_all(async || PostgresUserRepo::new(postgres.isolated().await)).await;
+  contract::concurrency::run_all(async || PostgresUserRepo::new(postgres.isolated().await)).await;
   ```
