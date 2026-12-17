@@ -203,11 +203,8 @@ for a composed one (`TestServices`, `TestApp`), never `<Service>TestContext` or
 ### U-HARNESS-START: Start a harness with `start()` or `new()`
 
 By default, a harness is set up with `start()`, which starts a service that runs for the rest of the
-test and panics on failure. Call it at the top of the test function and share it between that
-function's cases. A harness with nothing running, e.g. one over fakes or in-memory implementations,
-uses `new()` instead. Either takes what most tests need as arguments, e.g. `start(&migrator)`. A
-variant of `start()`, `new()` or `isolated()` for a rarer setup is the same name with a suffix for
-what it takes, e.g. `isolated_with(&config)`.
+test and panics on failure, or with `new()` when nothing runs, e.g. over fakes or in-memory
+implementations. Call it at the top of the test function and share it between that function's cases.
 
 - **Level**: should.
 - **Why**:
@@ -216,6 +213,19 @@ what it takes, e.g. `isolated_with(&config)`.
   - One service per test function, not per case, keeps the suite fast.
 - **How to check**: manual.
   - Review: look at a new harness's constructors and at where tests call them.
+
+### U-HARNESS-VARIANT: Name a variant after the call it varies
+
+By default, `start()`, `new()` and `isolated()` take what most tests need as arguments, e.g.
+`start(&migrator)`, and a variant for a rarer setup is the same name with a suffix for what it
+takes, e.g. `isolated_with(&config)`.
+
+- **Level**: should.
+- **Why**:
+  - The common call stays short, and a variant is found by the name of the call it varies.
+- **How to check**: manual.
+  - Review: look at the name of a new harness method that sets up what `start()`, `new()` or
+    `isolated()` does.
 
 ### U-HARNESS-ISOLATED: `isolated()` gives a case its own resource
 
