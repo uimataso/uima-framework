@@ -27,13 +27,16 @@ tracing = { workspace = true }
 subtle = "2"
 
 [dev-dependencies]
+# local crates
+uima-log-tracing-subscriber = { workspace = true, features = ["testing"] }
+uima-testing = { workspace = true }
+
+# workspace dependencies
 anyhow = { workspace = true }
 proptest = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "time"] }
 tower = { workspace = true, features = ["util"] }
 tracing-subscriber = { workspace = true, features = ["fmt"] }
-uima-log-tracing-subscriber = { workspace = true, features = ["testing"] }
-uima-testing = { workspace = true }
 
 [lints]
 workspace = true

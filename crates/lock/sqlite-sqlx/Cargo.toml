@@ -26,12 +26,15 @@ sqlx = { workspace = true, features = [
 indoc = "2"
 
 [dev-dependencies]
-anyhow = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt"] }
+# local crates
 uima-client-sqlite-sqlx = { workspace = true, features = ["testing"] }
 uima-lock = { workspace = true, features = ["testing"] }
 uima-migrations-lock = { workspace = true }
 uima-testing = { workspace = true }
+
+# workspace dependencies
+anyhow = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

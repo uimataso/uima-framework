@@ -9,12 +9,15 @@ authors.workspace = true
 role = "helper"
 
 [dependencies]
-# crate-local dependencies
-syn = "3"
+# workspace dependencies
+syn = { workspace = true }
 
 [dev-dependencies]
-proc-macro2 = "1"
+# local crates
 uima-testing = { workspace = true }
+
+# crate-local dependencies
+proc-macro2 = "1"
 
 [lints]
 workspace = true

@@ -243,3 +243,79 @@ By default, import the `tracing` macros a file logs with and call them by name.
   - A log line reads the same in every file, and stays short.
 - **How to check**: manual.
   - Review: look for `tracing::info!` and the other macros called by path.
+
+## Dependencies
+
+The example below follows U-DEP-BLOCKS and U-DEP-SHARED.
+
+```toml
+[features]
+# test helpers
+testing = ["dep:testcontainers"]
+
+[dependencies]
+# local crates
+uima-cancel = { workspace = true }
+uima-core = { workspace = true }
+
+# workspace dependencies
+anyhow = { workspace = true }
+tokio = { workspace = true, features = ["time"] }
+tower = { workspace = true }
+tracing = { workspace = true }
+
+# crate-local dependencies
+base64 = "0.22"
+thiserror = "2"
+
+# testing-only, behind the `testing` feature
+testcontainers = { version = "0.29", optional = true }
+
+[dev-dependencies]
+uima-testing = { workspace = true }
+
+[lints]
+workspace = true
+```
+
+A dependency U-DEP-SHARED doesn't cover can go either way. A workspace dependency keeps its version
+in one place, but a major bump then moves every crate at once; a crate-local one lets each crate
+bump on its own.
+
+### U-DEP-BLOCKS: Group dependencies in blocks
+
+By default, each dependency table goes in blocks under a comment, in the order local crates,
+workspace dependencies, crate-local dependencies, then those behind the `testing` feature, with no
+comment needed when it has one kind. The root `[workspace.dependencies]` has local crates, workspace
+dependencies, then dev dependencies.
+
+- **Level**: should.
+- **Why**:
+  - A reader takes in a crate's dependencies by kind at a glance, such as which local crates it
+    builds on.
+- **How to check**: manual.
+  - Review: look for a dependency in the wrong block, or a table that mixes kinds without blocks.
+
+### U-DEP-SHARED: Share a dependency whose types or state cross crates
+
+A dependency that more than one crate takes directly, and whose types pass between them or that
+holds global state, is in the root `[workspace.dependencies]`, and each crate takes it with
+`workspace = true`.
+
+- **Level**: must.
+- **Why**:
+  - Cargo builds one version for each semver-compatible range. Two crates on different majors build
+    two copies, whose types don't match and whose state, such as `tracing`'s subscriber, is apart.
+  - Cost: a major bump of it moves every crate at once.
+- **How to check**: manual.
+  - Review: look for a crate-local dependency that another crate also takes, whose types appear in a
+    `pub` item or that holds global state.
+- **Example**:
+
+  ```toml
+  # Bad: uima-macro-util takes and returns syn's types, and each crate picks its own syn
+  syn = { version = "3", features = ["full"] }
+
+  # Good
+  syn = { workspace = true, features = ["full"] }
+  ```

@@ -15,11 +15,13 @@ proc-macro = true
 # local crates
 uima-macro-util = { workspace = true }
 
+# workspace dependencies
+syn = { workspace = true, features = ["full"] }
+
 # crate-local dependencies
 heck = "0.5"
 proc-macro2 = "1"
 quote = "1"
-syn = { version = "3", features = ["full"] }
 
 [lints]
 workspace = true

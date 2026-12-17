@@ -17,10 +17,13 @@ tokio = { workspace = true, features = ["macros", "signal", "time"] }
 tracing = { workspace = true }
 
 [dev-dependencies]
-anyhow = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
+# local crates
 uima-subsystem = { workspace = true }
 uima-testing = { workspace = true }
+
+# workspace dependencies
+anyhow = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 
 [lints]
 workspace = true

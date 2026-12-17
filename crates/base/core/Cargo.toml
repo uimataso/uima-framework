@@ -24,11 +24,14 @@ uuid = { version = "1", features = ["v7"] }
 uima-testing = { workspace = true, optional = true }
 
 [dev-dependencies]
+# local crates
+uima-testing = { workspace = true }
+
+# workspace dependencies
 proptest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
-uima-testing = { workspace = true }
 
 [lints]
 workspace = true
