@@ -6,7 +6,12 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
-use uima_auth::oidc::{InvalidIdToken, OidcVerifier as _, SignInProvider, VerifiedUser};
+use uima_auth::oidc::contract::expiry::{self, ExpiringProvider};
+use uima_auth::oidc::contract::{self, IssuedIdToken, Provider};
+use uima_auth::oidc::{
+    HasOidcVerifier, InvalidIdToken, OidcIssuer, OidcSubject, OidcVerifier, SignInProvider,
+    VerifiedUser,
+};
 use uima_client_http_reqwest::HttpClient;
 use uima_core::{FailureKind, PortError};
 use uima_testing::{assert, check};
@@ -15,6 +20,72 @@ use uima_time::jiff::Timestamp;
 use crate::FirebaseOidcVerifier;
 use crate::keys::Keys;
 use crate::testing::{PROJECT, TestIssuer, at, claims, public_key, sign, token};
+
+/// A verifier beside the tokens of its issuer.
+#[derive(uima_port_macro::HasPort)]
+struct Firebase {
+    #[has_port(OidcVerifier)]
+    verifier: FirebaseOidcVerifier,
+}
+
+impl Provider for Firebase {
+    fn now(&self) -> Timestamp {
+        at(0)
+    }
+
+    fn issued(&self) -> IssuedIdToken {
+        IssuedIdToken {
+            token: token(&claims()),
+            user: VerifiedUser {
+                issuer: OidcIssuer::new(format!("https://securetoken.google.com/{PROJECT}"))
+                    .unwrap(),
+                subject: OidcSubject::new("amy").unwrap(),
+                email: Some("amy@example.com".to_owned()),
+                name: Some("Amy".to_owned()),
+                provider: Some(SignInProvider::Google),
+            },
+        }
+    }
+
+    fn issued_again(&self) -> String {
+        with("iat", json!(at(-30).as_second()))
+    }
+
+    fn issued_to_another_user(&self) -> String {
+        with("sub", json!("bob"))
+    }
+
+    fn with_an_unverified_email(&self) -> String {
+        with("email_verified", json!(false))
+    }
+
+    /// Only its audience is another project's, so the issuer alone doesn't give it
+    /// away.
+    fn for_another_service(&self) -> String {
+        with("aud", json!("other"))
+    }
+
+    fn forged(&self) -> String {
+        sign(&claims(), "b", Some("a"))
+    }
+}
+
+impl ExpiringProvider for Firebase {
+    fn expires_at(&self) -> Timestamp {
+        at(3600)
+    }
+}
+
+#[tokio::test]
+async fn passes_the_contract() {
+    let issuer = TestIssuer::start().await;
+    let firebase = async || Firebase {
+        verifier: issuer.verifier(),
+    };
+
+    contract::run_all(firebase).await;
+    expiry::run_all(firebase).await;
+}
 
 #[tokio::test]
 async fn gives_the_user_a_token_was_issued_to() {

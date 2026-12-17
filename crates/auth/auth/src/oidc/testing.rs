@@ -65,15 +65,100 @@ mod tests {
     use super::*;
     use crate::oidc::SignInProvider;
 
-    #[tokio::test]
-    async fn the_fake_takes_a_token_as_the_subject_unless_told_otherwise() {
-        let amy = VerifiedUser {
+    /// The fake told of the provider's tokens, beside them.
+    #[cfg(feature = "testing")]
+    mod provider {
+        use super::*;
+        use crate::oidc::HasOidcVerifier;
+        use crate::oidc::contract::{self, IssuedIdToken, Provider};
+
+        #[derive(uima_port_macro::HasPort)]
+        struct FakeProvider {
+            #[has_port(OidcVerifier)]
+            verifier: FakeOidcVerifier,
+        }
+
+        impl FakeProvider {
+            fn new() -> Self {
+                let unverified = VerifiedUser {
+                    email: None,
+                    ..amy()
+                };
+                Self {
+                    verifier: FakeOidcVerifier::new()
+                        .with_user("amy", amy())
+                        .with_user("amy-again", amy())
+                        .with_user("amy-unverified", unverified)
+                        .refusing("for-another-service")
+                        .refusing("forged"),
+                }
+            }
+        }
+
+        impl Provider for FakeProvider {
+            fn now(&self) -> Timestamp {
+                Timestamp::UNIX_EPOCH
+            }
+
+            fn issued(&self) -> IssuedIdToken {
+                IssuedIdToken {
+                    token: "amy".to_owned(),
+                    user: amy(),
+                }
+            }
+
+            fn issued_again(&self) -> String {
+                "amy-again".to_owned()
+            }
+
+            fn issued_to_another_user(&self) -> String {
+                "bob".to_owned()
+            }
+
+            fn with_an_unverified_email(&self) -> String {
+                "amy-unverified".to_owned()
+            }
+
+            fn for_another_service(&self) -> String {
+                "for-another-service".to_owned()
+            }
+
+            fn forged(&self) -> String {
+                "forged".to_owned()
+            }
+        }
+
+        /// It doesn't tell when a token expires, so it runs no `contract::expiry`.
+        #[tokio::test]
+        async fn the_fake_passes_the_contract() {
+            contract::run_all(async || FakeProvider::new()).await;
+        }
+
+        #[tokio::test]
+        async fn the_contract_fails_a_fake_taking_a_forged_token() {
+            let taking_forged = async || FakeProvider {
+                verifier: FakeProvider::new().verifier.with_user("forged", amy()),
+            };
+
+            let ran = tokio::spawn(contract::run_all(taking_forged)).await;
+
+            check!(ran.is_err_and(|error| error.is_panic()));
+        }
+    }
+
+    fn amy() -> VerifiedUser {
+        VerifiedUser {
             issuer: OidcIssuer::new("https://securetoken.google.com/demo").unwrap(),
             subject: OidcSubject::new("x1Vb3QxZ").unwrap(),
             email: Some("amy@example.com".to_owned()),
             name: Some("Amy".to_owned()),
             provider: Some(SignInProvider::Google),
-        };
+        }
+    }
+
+    #[tokio::test]
+    async fn the_fake_takes_a_token_as_the_subject_unless_told_otherwise() {
+        let amy = amy();
         let verifier = FakeOidcVerifier::new()
             .with_user("amy", amy.clone())
             .refusing("expired");

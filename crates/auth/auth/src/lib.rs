@@ -205,7 +205,8 @@
 //! # Features
 //!
 //! - `testing`: adds `jwt::testing`, `oidc::testing`, `password::testing`,
-//!   `refresh::testing` and `refresh::contract`.
+//!   `refresh::testing`, and the contracts `jwt::contract`, `oidc::contract` and
+//!   `refresh::contract`.
 
 pub mod jwt;
 pub mod oidc;
