@@ -4,8 +4,8 @@
 
 ### U-TESTS-MODULE: Tests live in the module's `tests` submodule
 
-A module's tests live in its `tests` submodule, inline at first, moved to a file only as the suite
-grows. `testing` and `contract` grow the same way.
+By default, a module's tests live in its `tests` submodule, inline at first, moved to a file only as
+the suite grows. `testing` and `contract` grow the same way.
 
 | Layout                                | Use when                                                           | Example for module `foo`           |
 | ------------------------------------- | ------------------------------------------------------------------ | ---------------------------------- |
@@ -24,25 +24,29 @@ grows. `testing` and `contract` grow the same way.
 - **How to check**: manual.
   - Review: look for tests outside the module they test, for a suite split into a file while still
     small enough to stay inline, and for a `tests/` with no `mod.rs`.
-- **Exceptions**: code a crate can't test from inside, such as a proc macro, is tested in `tests/`
-  at the crate root.
+- **Exceptions**:
+  - Code a crate can't test from inside, such as a proc macro, is tested in `tests/` at the crate
+    root.
+  - Another kind of test, such as proptest's `props` or a `shadowed` module that only has to
+    compile, sits beside `tests` at the end of the file.
 
-### U-TESTS-DECL: Declare `tests` with the other modules
+### U-TESTS-DECL: Declare `mod tests;` with the other modules
 
-Declare `#[cfg(test)] mod tests;` at the top of the file with the other `mod` declarations; an
-inline `mod tests { ... }` goes at the end of the file.
+A `#[cfg(test)] mod tests;` declaration sits at the top of the file with the other `mod`
+declarations, never at the end where the inline suite was.
 
 - **Level**: must.
 - **Why**:
-  - A file's submodules are listed in one place, and inline tests come after the code they test.
+  - Moving an inline suite to a file leaves its declaration at the end, apart from the file's other
+    submodules, which are listed in one place at the top.
 - **How to check**: manual.
-  - Review: look for a `mod tests;` below other items, or an inline `mod tests` above them.
+  - Review: when a suite moves to a file, look at where its `mod tests;` is.
 
 ### U-TESTS-PARENT: Tests that span modules go in their common parent
 
-Tests that span several modules go in the `tests` of their closest common parent, such as the crate
-root's `src/tests.rs` or `src/tests/<topic>.rs`. Name `<topic>` after the behavior or scenario, not
-after a submodule.
+By default, tests that span several modules go in the `tests` of their closest common parent, such
+as the crate root's `src/tests.rs` or `src/tests/<topic>.rs`. Name `<topic>` after the behavior or
+scenario, not after a submodule.
 
 - **Level**: should.
 - **Why**:
@@ -75,7 +79,8 @@ is behind `cfg(test)`.
 
 ### U-TESTDATA: Files a test reads go in `testdata/`
 
-A file a test reads, such as a migration, a key or media, goes in `testdata/` at the crate root.
+By default, a file a test reads, such as a migration, a key or media, goes in `testdata/` at the
+crate root.
 
 - **Level**: should.
 - **Why**:
@@ -155,7 +160,8 @@ Consider checking related cases in one test function named for the behavior, suc
 
 ## Test harness
 
-A harness sets up what a test runs against, such as a service in a container, and lives in a
+A harness sets up the systems the code under test connects to, such as a database in a container or
+an HTTP server, and gives the test what reaches them, such as a client or a URL. It lives in a
 `testing` module.
 
 ```rust
@@ -191,15 +197,16 @@ for a composed one (`TestServices`, `TestApp`), never `<Service>TestContext` or
 - **Why**:
   - A harness is found by one name pattern across every crate and service.
 - **How to check**: manual.
-  - Review: look at the name of a new type in a `testing` module.
+  - Review: look at the name of a new harness.
 
 ### U-HARNESS-START: Start a harness with `start()` or `new()`
 
-`start()` starts a service that runs for the rest of the test, and panics on failure. Call it at the
-top of the test function and share it between that function's cases. A harness with nothing running,
-e.g. one over fakes or in-memory implementations, uses `new()` instead. Either takes what most tests
-need as arguments, e.g. `start(&migrator)`. A variant for a rarer setup is the same verb with a
-suffix for what it takes, e.g. `isolated_with(&config)` or `new_at(start)`.
+By default, a harness is set up with `start()`, which starts a service that runs for the rest of the
+test and panics on failure. Call it at the top of the test function and share it between that
+function's cases. A harness with nothing running, e.g. one over fakes or in-memory implementations,
+uses `new()` instead. Either takes what most tests need as arguments, e.g. `start(&migrator)`. A
+variant of `start()`, `new()` or `isolated()` for a rarer setup is the same name with a suffix for
+what it takes, e.g. `isolated_with(&config)`.
 
 - **Level**: should.
 - **Why**:
@@ -225,10 +232,10 @@ doc says so.
 
 ### U-HARNESS-PRIVATE: A harness's fields are private
 
-A harness's fields are private; it exposes what tests need through methods such as `client()` and
-`url()`.
+A harness's fields are always private; it exposes what tests need through methods such as `client()`
+and `url()`.
 
-- **Level**: should.
+- **Level**: must.
 - **Why**:
   - The harness can change how it runs the service without changing the tests.
 - **How to check**: manual.
@@ -291,11 +298,11 @@ crate's own tests call directly is `pub(crate)`.
 
 ### U-CONTRACT-CAPABILITY: Cases for some adapters go in a capability module
 
-Cases that only some adapters support, e.g. ones needing real concurrency or foreign keys, go in a
-submodule named for that capability (`contract::concurrency`, `contract::foreign_keys`) with its own
-`run_all`. An adapter calls the `run_all` of each capability it has.
+Cases that only some adapters support, e.g. ones needing real concurrency or foreign keys, always go
+in a submodule named for that capability (`contract::concurrency`, `contract::foreign_keys`) with
+its own `run_all`. An adapter calls the `run_all` of each capability it has.
 
-- **Level**: should.
+- **Level**: must.
 - **Why**:
   - An adapter skips only a whole capability it doesn't have, by name, never a single case quietly.
 - **How to check**: manual.
