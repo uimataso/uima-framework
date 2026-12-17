@@ -22,31 +22,17 @@ grows. `testing` and `contract` grow the same way.
   - A module's tests sit next to it and can reach its private items.
   - A small suite stays in the file it tests, so there is one file to read.
 - **How to check**: manual.
-  - Review: look for tests outside the module they test, and for a suite split into a file while
-    still small enough to stay inline.
+  - Review: look for tests outside the module they test, for a suite split into a file while still
+    small enough to stay inline, and for a `tests/` with no `mod.rs`.
 - **Exceptions**: code a crate can't test from inside, such as a proc macro, is tested in `tests/`
   at the crate root.
-
-### U-TESTS-FILE: A `tests.rs` holds the body, alone
-
-A `tests.rs` holds the module body directly, never wrapped in another `mod tests { ... }`. When it
-grows into `tests/`, it moves to `tests/mod.rs`, so `tests.rs` and `tests/` never sit side by side.
-
-- **Level**: must.
-- **Why**:
-  - One layout per size, so a reader finds a suite where U-TESTS-MODULE's table says.
-  - A wrapped body becomes `tests::tests`.
-- **How to check**: partly automated.
-  - Lint: clippy's `module_inception` rejects a `mod tests` inside `tests.rs`.
-  - Compiler: `tests.rs` beside `tests/mod.rs` fails with E0761.
-  - Review: look for a `tests.rs` beside a `tests/` that has no `mod.rs`, which compiles.
 
 ### U-TESTS-DECL: Declare `tests` with the other modules
 
 Declare `#[cfg(test)] mod tests;` at the top of the file with the other `mod` declarations; an
 inline `mod tests { ... }` goes at the end of the file.
 
-- **Level**: should.
+- **Level**: must.
 - **Why**:
   - A file's submodules are listed in one place, and inline tests come after the code they test.
 - **How to check**: manual.
@@ -212,8 +198,8 @@ for a composed one (`TestServices`, `TestApp`), never `<Service>TestContext` or
 `start()` starts a service that runs for the rest of the test, and panics on failure. Call it at the
 top of the test function and share it between that function's cases. A harness with nothing running,
 e.g. one over fakes or in-memory implementations, uses `new()` instead. Either takes what most tests
-need as arguments, e.g. `start(&migrator)`, and a variant for a rarer setup is named
-`<verb>_with_<what>()`, e.g. `start_with_empty()`.
+need as arguments, e.g. `start(&migrator)`. A variant for a rarer setup is the same verb with a
+suffix for what it takes, e.g. `isolated_with(&config)` or `new_at(start)`.
 
 - **Level**: should.
 - **Why**:
