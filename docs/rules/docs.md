@@ -3,7 +3,7 @@
 ## Rustdoc
 
 A doc comment is the caller's contract, what they need to use the item correctly, most important
-first. The example below follows U-DOC-SUMMARY and U-DOC-CONTRACT.
+first. The example below follows U-DOC-READER, U-DOC-SUMMARY and U-DOC-CONTRACT.
 
 ```rust
 impl Invitation {
@@ -14,6 +14,32 @@ impl Invitation {
     pub fn redeem(&mut self, now: Timestamp) -> Result<(), RedeemError> { ... }
 }
 ```
+
+### U-DOC-READER: Write for the caller, not the implementer
+
+By default, write a doc comment for the reader who uses the item, describing what they can observe
+in their terms. How the item works inside, such as its private helpers, constants and algorithms,
+stays in the code, in a `//` comment where it needs one.
+
+- **Level**: should.
+- **Why**:
+  - The caller learns how to use the item without reading how it is built.
+  - The doc doesn't change when the implementation does, so it doesn't go stale.
+- **How to check**: manual.
+  - Review: look for a doc that names a private item, or explains how the code works inside.
+- **Example**:
+
+  ```rust
+  // Bad
+  /// Uses up one redemption of the invitation.
+  ///
+  /// Calls `check_not_expired`, then decrements `uses_left` with `take_one_use`.
+
+  // Good
+  /// Uses up one redemption of the invitation.
+  ///
+  /// Fails with `RedeemError::Expired` once the invitation has expired.
+  ```
 
 ### U-DOC-SUMMARY: Open with one sentence
 
@@ -42,24 +68,20 @@ nothing more.
 ### U-DOC-CONTRACT: Add only what the signature can't show
 
 By default, after a blank `///` line, a doc comment adds only what the signature can't show, such as
-errors, edge cases, rejected values, and contracts like cancellation, retries or timing. It
-describes them as the caller observes them; private helpers, constants and algorithms stay in the
-code.
+errors, edge cases, rejected values, and contracts like cancellation, retries or timing.
 
 - **Level**: should.
 - **Why**:
-  - The caller reads what they need and nothing that changes when the implementation does.
+  - The caller reads only what they can't already see.
 - **How to check**: manual.
-  - Review: look for a doc that repeats the signature, or names a private item or how the code works
-    inside.
+  - Review: look for a doc that repeats the signature's types, parameters or return value.
 - **Example**:
 
   ```rust
   // Bad
   /// Uses up one redemption of the invitation.
   ///
-  /// Takes `now` and returns a `Result`. Calls `check_not_expired`, then decrements
-  /// `uses_left` with `take_one_use`.
+  /// Takes the current time `now` and returns a `Result`.
 
   // Good
   /// Uses up one redemption of the invitation.
