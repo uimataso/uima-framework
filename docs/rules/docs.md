@@ -29,10 +29,11 @@ present ("Returns", not "Return"), without repeating the item's name. Many items
   - The third person reads as the item's description, as std's docs do.
   - The name is already beside the summary wherever rustdoc shows it.
 - **How to check**: partly automated.
-  - Lint: clippy's `too_long_first_doc_paragraph` rejects a first paragraph too long to be a
-    summary.
-  - Review: look for a first sentence that doesn't say what the item is or does, isn't in the third
-    person, or repeats the item's name.
+  - Lint: clippy's `too_long_first_doc_paragraph` rejects a public item's first paragraph too long
+    to be a summary.
+  - Review: look for a private item's first paragraph that is too long, and for a first sentence
+    that doesn't say what the item is or does, isn't in the third person, or repeats the item's
+    name.
 - **Example**:
 
   ```rust
@@ -288,17 +289,20 @@ with a sentence of what it holds, and leaves the examples to its items.
 ### U-MD-ONCE: Say each thing once, and link it
 
 By default, say each thing once, in the section or file it belongs to, and link it from elsewhere,
-such as a doc under `docs/` linking the `justfile`, `Cargo.toml` or config instead of copying it.
-Where repeating it helps the reader, such as a one-line summary of another section, the copy links
-the place that holds it, so a change there finds the copy.
+such as a doc under `docs/` linking the `justfile`, `Cargo.toml` or config instead of copying it,
+and leave out what will soon go stale or is more specific than the reader needs. Where repeating it
+helps the reader, such as a one-line summary of another section, the copy links the place that holds
+it, so a change there finds the copy.
 
 - **Level**: should.
 - **Why**:
   - A change is made in one place, so two sections, or a doc and the file it describes, can't
     disagree; a wrong doc is worse than none.
+  - A doc without the details that change often, or that the reader doesn't need, has less to go
+    wrong.
 - **How to check**: manual.
-  - Review: look for a sentence that restates another section's, and for a copied recipe, dependency
-    list or config block.
+  - Review: look for a sentence that restates another section's, a copied recipe, dependency list or
+    config block, and a detail that will soon go stale, such as a version or a count.
 - **Example**:
 
   ```markdown
@@ -417,12 +421,13 @@ Never use em or en dashes, or `--`, in a sentence.
 
 ### U-NO-COLON-JOIN: Join a sentence's parts without a colon
 
-By default, join a sentence's parts with a comma or start a new sentence, rather than a colon.
+By default, join a sentence's parts with a comma, a semicolon or a conjunction, or start a new
+sentence, rather than a colon.
 
 - **Level**: should.
 - **Why**:
   - A colon in the middle of a sentence makes the reader guess how its parts relate; two sentences,
-    or a comma, say it more directly.
+    or a comma, a semicolon or a conjunction such as "because", say it more directly.
 - **How to check**: manual.
   - Review: look for a colon inside a sentence.
 - **Exceptions**: a colon after a label, or at the end of a line with a list below.

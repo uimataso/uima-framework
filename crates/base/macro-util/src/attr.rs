@@ -103,7 +103,8 @@ mod tests {
             .join("::"))
     }
 
-    /// What `#[api(..)]` on `input` gives: `code`, once, and the flag `no_data`.
+    /// What `#[api(..)]` on `input` gives, which is `code`, once, and the flag
+    /// `no_data`.
     fn keys(input: &str) -> syn::Result<(Option<String>, bool)> {
         let input: syn::DeriveInput = syn::parse_str(input).unwrap();
         let (mut code, mut no_data) = (None, false);

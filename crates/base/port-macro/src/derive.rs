@@ -85,7 +85,7 @@ fn ports(attrs: &[syn::Attribute]) -> syn::Result<Vec<syn::Path>> {
     Ok(ports)
 }
 
-/// `Has<Port>` at the port's path: `ports::UserRepo` gives `ports::HasUserRepo`.
+/// `Has<Port>` at the port's path, so `ports::UserRepo` gives `ports::HasUserRepo`.
 fn has_path(port: &syn::Path, has: syn::Ident) -> syn::Path {
     let mut path = port.clone();
     path.segments
