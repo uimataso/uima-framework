@@ -463,7 +463,7 @@ let
       log = "${pkgs.testers.testBuildFailure drv}/testBuildFailure.log";
     in
     pkgs.runCommand "fails-with" { } ''
-      ${lib.concatMapStrings (line: "grep -qF ${lib.escapeShellArg line} ${log}\n") (lib.toList text)}
+      ${lib.concatMapStrings (line: "grep -qF -e ${lib.escapeShellArg line} ${log}\n") (lib.toList text)}
       touch $out
     '';
 
