@@ -1,8 +1,9 @@
 # Project
 
 What a project's repo has around its code. These rules hold for every project, this repo included,
-which follows the parts that apply to a library. The steps to set up and maintain a service's repo
-are the [`new-service` skill](../../.claude/skills/new-service/SKILL.md).
+which follows the parts that apply to a library. A test fixture's project, such as those under
+`nix/tests/`, isn't a project here. The steps to set up and maintain a service's repo are the
+[`new-service` skill](../../.claude/skills/new-service/SKILL.md).
 
 ## Recipes
 
@@ -106,7 +107,6 @@ it names an exact release, not `stable`.
 - **How to check**: manual.
   - Review: look for a `channel` that isn't a version, and for a toolchain pinned anywhere else. A
     library's `rust-version` is its minimum, not a pin.
-- **Exceptions**: a test fixture's own project, such as those under `nix/tests/`.
 
 ### U-RUST-VERSION: A library sets `rust-version`, a service doesn't
 

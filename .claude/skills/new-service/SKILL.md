@@ -24,8 +24,8 @@ A flake sees only files git tracks, so `git add` each new file before running a 
 
 1. **Workspace.** In a new repo, create the Cargo workspace with the service's crate. Copy this
    repo's `rust-toolchain.toml`, components included (U-TOOLCHAIN), with its comment linking this
-   repo's `docs/rules/project.md` by URL, and `treefmt.nix`, adding a formatter for each other kind
-   of file the repo has. Run
+   repo's `docs/rules/project.md` by URL, and `treefmt.nix`, its comment linking the same file by
+   URL, adding a formatter for each other kind of file the repo has. Run
    `nix develop github:uimataso/uima-framework -c cargo generate-lockfile`. Done when `Cargo.toml`,
    `Cargo.lock`, `rust-toolchain.toml` and `treefmt.nix` are at the root and tracked.
 2. **Flake.** Add the framework as the input named `uima`
