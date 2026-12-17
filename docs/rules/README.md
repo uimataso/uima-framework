@@ -75,13 +75,3 @@ written out; one rule says to run the tool.
 | ID         | Retired | Why, or what replaced it |
 | ---------- | ------- | ------------------------ |
 | (none yet) |         |                          |
-
-## Resources
-
-General background reading, not specific to this guide; where they disagree with it, this guide
-wins:
-
-- [Canonical's Rust best practices][canonical]
-- [Rust API guidelines](https://rust-lang.github.io/api-guidelines/about.html)
-
-[canonical]: https://canonical.github.io/rust-best-practices/introduction.html
