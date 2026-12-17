@@ -78,6 +78,9 @@ written out; one rule says to run the tool.
 
 ### Retired rules
 
-| ID         | Retired | Why, or what replaced it |
-| ---------- | ------- | ------------------------ |
-| (none yet) |         |                          |
+| ID                 | Retired    | Why, or what replaced it                                       |
+| ------------------ | ---------- | -------------------------------------------------------------- |
+| U-TESTS-DECL       | 2026-12-18 | Folded into U-TESTS-MODULE.                                    |
+| U-HARNESS-VARIANT  | 2026-12-18 | Merged into U-HARNESS-START.                                   |
+| U-HARNESS-ISOLATED | 2026-12-18 | Moved to the prose of [Test harness](testing.md#test-harness). |
+| U-HARNESS-PRIVATE  | 2026-12-18 | Moved to the prose of [Test harness](testing.md#test-harness). |
