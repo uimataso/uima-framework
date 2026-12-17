@@ -90,6 +90,31 @@ errors, edge cases, rejected values, and contracts like cancellation, retries or
   /// `RedeemError::UsedUp` after `MAX_USES` redemptions.
   ```
 
+### U-DOC-SIGNATURE: Let a long doc question the signature
+
+Consider changing the signature when a doc comment has to explain a lot, such as a parameter's
+allowed values, what a `bool` means, or which error comes from where. A newtype, an enum or a
+narrower error type can carry it instead.
+
+- **Level**: consider.
+- **Why**:
+  - The compiler checks what a type carries, and it can't check a doc.
+- **How to check**: manual.
+  - Review: suggest it where a doc explains a parameter's allowed values or a flag's meaning.
+- **Example**:
+
+  ```rust
+  // Bad
+  /// Lists the users.
+  ///
+  /// `limit` must be from 1 to 100, or this fails with `ListError::BadLimit`.
+  pub async fn list(&self, limit: u32) -> Result<Vec<User>, ListError> { ... }
+
+  // Good
+  /// Lists the users.
+  pub async fn list(&self, limit: PageLimit) -> Result<Vec<User>, ListError> { ... }
+  ```
+
 ### U-DOC-PLACE: Put a rule on the item it governs
 
 By default, put each rule on the item it governs, a field's rule on the field and a rule shared by
