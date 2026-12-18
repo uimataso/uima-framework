@@ -90,9 +90,9 @@ impl<'a> Var<'a> {
         self.optional().ok_or_else(|| EnvError::unset(self.name))
     }
 
-    /// Parses the value with `parse`, such as `u16::from_str` or `TimeZone::get`.
-    /// Finish with [`Parsed::or`], [`Parsed::or_else`], [`Parsed::optional`] or
-    /// [`Parsed::required`].
+    /// Parses the value with `parse`, such as `u16::from_str` or
+    /// `NamedTimeZone::from_str`. Finish with [`Parsed::or`], [`Parsed::or_else`],
+    /// [`Parsed::optional`] or [`Parsed::required`].
     pub fn parse<T, E>(self, parse: impl FnOnce(&str) -> Result<T, E>) -> Parsed<'a, T>
     where
         E: Error + Send + Sync + 'static,

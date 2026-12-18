@@ -9,7 +9,7 @@ use tokio::time::Instant;
 use uima_cancel::CancelToken;
 use uima_core::{Failure, FailureKind, PortError, PortResult};
 use uima_subsystem::Subsystem as _;
-use uima_testing::check;
+use uima_testing::{assert, check};
 
 use crate::testing::MemoryLockProvider;
 use crate::{
@@ -175,10 +175,11 @@ async fn lock(client: &impl Lock, key: &'static str) -> LockGuard {
 
 /// As [`lock`], for a `ttl` of the test's own.
 async fn lock_for(client: &impl Lock, key: &'static str, ttl: Ttl) -> LockGuard {
-    match client.try_lock(&self::key(key), ttl).await {
-        Ok(TryLock::Locked(guard)) => guard,
-        other => panic!("{key} not locked: {other:?}"),
-    }
+    assert!(
+        let Ok(TryLock::Locked(guard)) = client.try_lock(&self::key(key), ttl).await,
+        "{key} not locked"
+    );
+    guard
 }
 
 /// Waits until `guard`'s lock is lost.
