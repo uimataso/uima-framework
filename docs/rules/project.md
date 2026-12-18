@@ -242,8 +242,6 @@ two crates' `disallowed-types`, go in one list.
 - **How to check**: manual.
   - Review: look for a project whose `clippy.toml` lacks, or differs from, the `# Clippy` list of a
     crate it uses.
-  - Review: in this repo, look for a crate with an item an app must use in place of a dependency's,
-    whose crate doc has no `# Clippy` section banning the dependency's item.
 - **Exceptions**: this repo's crates that implement those wrappers need the banned items, so its
   `clippy.toml` has only `disallowed-macros`.
 - **Example**:

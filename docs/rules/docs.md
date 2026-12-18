@@ -286,8 +286,9 @@ By default, a crate's `lib.rs` doc has one short sentence of what the crate is f
 reader to tell whether it is the crate they need, then `# Examples` with its common use and
 `# Features` listing what each feature adds. It adds a section only for what no single item holds,
 such as a rule shared by several items or how they fit together. A crate whose items an app uses in
-place of a dependency's has `# Clippy`, with the lists U-CLIPPY-TOML has a project add to its
-`clippy.toml`. A public module's doc has the same shape, without `# Features`.
+place of a dependency's has `# Clippy`, with the `clippy.toml` entries that ban the dependency's
+items it replaces, each with its reason. A public module's doc has the same shape, without
+`# Features`.
 
 - **Level**: should.
 - **Why**:

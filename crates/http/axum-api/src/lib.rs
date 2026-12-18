@@ -43,9 +43,10 @@
 //!
 //! # Clippy
 //!
-//! A request that axum's own `Json`, `Query` or `Path` refuses answers with axum's
-//! text, not the error body. So a project that uses this crate bans them in its
-//! `clippy.toml`, as U-CLIPPY-TOML in the framework's rules asks:
+//! A request that axum's own [`Json`](axum::Json), [`Query`](axum::extract::Query)
+//! or [`Path`](axum::extract::Path) refuses answers with axum's text, not the error
+//! body. So a project that uses this crate bans them in its `clippy.toml`, as
+//! U-CLIPPY-TOML in the framework's rules asks:
 //!
 //! ```toml
 //! disallowed-types = [
