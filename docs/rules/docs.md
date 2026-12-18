@@ -297,22 +297,17 @@ with a sentence of what it holds, and leaves the examples to its items.
 
 By default, a Markdown doc states the point and links the file that holds the details, such as the
 `justfile`, `Cargo.toml` or config, instead of copying it, and says each thing once, in the section
-it belongs to, linking it from elsewhere. It leaves out what will soon go stale or is more specific
-than the reader needs, such as a list of the things a rule applies to, naming their kind instead.
-Where repeating a thing helps the reader, such as a one-line summary of another section, the copy
-links the place that holds it, so a change there finds the copy.
+it belongs to, linking it from elsewhere. Where repeating a thing helps the reader, such as a
+one-line summary of another section, the copy links the place that holds it, so a change there finds
+the copy.
 
 - **Level**: should.
 - **Why**:
   - A change is made in one place, so two sections, or a doc and the file it describes, can't
     disagree; a wrong doc is worse than none.
-  - A doc without the details that change often, or that the reader doesn't need, has less to go
-    wrong, and a rule that names the kind of thing it applies to, not a list, holds for whatever is
-    added later.
 - **How to check**: manual.
-  - Review: look for a sentence that restates another section's, a copied recipe, dependency list or
-    config block, a list of the services, crates or files a rule applies to, and a detail that will
-    soon go stale, such as a version or a count.
+  - Review: look for a sentence that restates another section's, and a copied recipe, dependency
+    list or config block.
 - **Example**:
 
   ```markdown
@@ -340,7 +335,26 @@ links the place that holds it, so a change there finds the copy.
   ## Lints
 
   Keep the lints at `warn`; the toolchain is pinned, as [Toolchain](#toolchain) says.
+  ```
 
+### U-MD-DURABLE: Leave out what will go stale
+
+By default, a Markdown doc leaves out what will soon go stale or is more specific than the reader
+needs, such as a version, a count, or a list of the things a rule applies to, which it names by
+their kind instead.
+
+- **Level**: should.
+- **Why**:
+  - A doc without the details that change often, or that the reader doesn't need, has less to go
+    wrong.
+  - A rule that names the kind of thing it applies to, not a list, holds for whatever is added
+    later.
+- **How to check**: manual.
+  - Review: look for a list of the services, crates or files a rule applies to, and a detail that
+    will soon go stale, such as a version or a count.
+- **Example**:
+
+  ```markdown
   <!-- Bad: lists the crates the rule applies to -->
 
   `uima-auth-postgres-sqlx`, `uima-lock-postgres-sqlx` and `uima-queue-postgres-sqlx` keep their
