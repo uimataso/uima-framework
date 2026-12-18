@@ -71,6 +71,31 @@ async fn a_task_that_ends_makes_room_that_is_claimed_at_once() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_task_that_ends_during_a_claim_makes_room_that_is_claimed_at_once() {
+    let config = Config {
+        poll: Poll::from_secs(3),
+        ..config()
+    };
+    let (store, worker, handled) = setup(config);
+    store.add("wait").await;
+    // Claims are answered 3 seconds after they are made, so `wait` runs from 3 to 8
+    // seconds in, and ends during the claim made at 6.
+    *store.answers_take.lock().unwrap() = secs(3);
+
+    run_until(worker, async {
+        tokio::time::sleep(millis(8500)).await;
+        store.add("ok").await;
+        tokio::time::sleep(secs(5)).await;
+    })
+    .await;
+
+    check!(
+        handled.starts() == [secs(3), secs(12)],
+        "claimed at 9, not a poll later"
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_failed_task_is_retried_later_each_time_then_given_up() {
     let (store, worker, handled) = setup(config());
     store.add("fail").await;

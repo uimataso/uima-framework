@@ -180,8 +180,11 @@ impl<S: TaskStore, H: Handler> Subsystem for Worker<S, H> {
         let stats = shared.record_stats_until(&cancel);
         let claims = async {
             loop {
+                // Each task that ended since, as during a claim, makes room for a task that
+                // came due.
                 while let Some(settled) = running.try_join_next() {
                     log_panic(task_kind, settled);
+                    next_claim = Instant::now();
                 }
                 if cancel.is_cancelled() {
                     break;
