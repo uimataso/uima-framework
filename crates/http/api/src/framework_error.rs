@@ -39,9 +39,10 @@ pub enum FrameworkError {
     #[api(status = 401, no_data)]
     InvalidAuthToken { message: String },
     /// The refresh token a client trades for new tokens is malformed, unknown, revoked,
-    /// expired or reused, so the client signs in again. It's a 400, the status OAuth
-    /// 2.0 gives its `invalid_grant`, so a client that refreshes on a 401 doesn't
-    /// refresh again.
+    /// expired or reused, so the client signs in again.
+    ///
+    /// It's a 400, the status OAuth 2.0 gives its `invalid_grant`, so a client that
+    /// refreshes on a 401 doesn't refresh again.
     #[api(status = 400)]
     InvalidRefreshToken,
     /// No such path, or nothing at it.
@@ -59,8 +60,10 @@ pub enum FrameworkError {
     /// The service couldn't answer in time, such as waiting for a database connection.
     #[api(status = 503)]
     Timeout,
-    /// Anything else. Its error is never answered, but in `data` when this crate is
-    /// built with `debug_assertions`.
+    /// Anything else.
+    ///
+    /// Its error is never answered, but in `data` when this crate is built with
+    /// `debug_assertions`.
     #[api(status = 500, debug_data)]
     InternalError(anyhow::Error),
 }

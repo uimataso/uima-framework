@@ -120,7 +120,9 @@ impl<U: TaskQueueOn> TaskQueue for U {
 ///
 /// Changing one follows the rule in the [crate's doc](crate#changing-a-task).
 pub trait Task: Serialize + DeserializeOwned + Send + Sync + 'static {
-    /// Names the task in the queue. Each task in a service needs its own.
+    /// Names the task in the queue.
+    ///
+    /// Each task in a service needs its own.
     const KIND: TaskKind;
 }
 

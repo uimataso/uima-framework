@@ -346,7 +346,9 @@ pub mod testing {
     use super::*;
 
     /// An [`Hs256AccessTokenKey`] with a fixed secret, issuer and TTL, for a test's
-    /// context, which often needs a `Default` one. Never use it outside tests.
+    /// context, which often needs a `Default` one.
+    ///
+    /// Never use it outside tests.
     ///
     /// ```
     /// use uima_auth::jwt::AccessTokenKey as _;

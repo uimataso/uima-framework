@@ -3,7 +3,9 @@
 
 use syn::punctuated::Punctuated;
 
-/// Refuses an item with generics. `what` is the macro's name, for the message.
+/// Refuses an item with generics.
+///
+/// `what` is the macro's name, for the message.
 ///
 /// # Errors
 ///

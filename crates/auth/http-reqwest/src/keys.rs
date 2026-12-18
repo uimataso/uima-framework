@@ -29,8 +29,9 @@ pub(crate) struct Keys {
     http: HttpClient,
     url: String,
     fetched: Mutex<Option<Fetched>>,
-    /// Held while fetching, so one fetch runs at a time. Keeps when a fetch last
-    /// failed.
+    /// Held while fetching, so one fetch runs at a time.
+    ///
+    /// Keeps when a fetch last failed.
     fetching: tokio::sync::Mutex<Option<Instant>>,
 }
 

@@ -65,8 +65,10 @@ use uima_time::jiff::Timestamp;
 #[cfg(test)]
 mod tests;
 
-/// How many sign-ins a purge deletes at most. Few, since a sign-in has any number
-/// of tokens, and every other write waits for the statement.
+/// How many sign-ins a purge deletes at most.
+///
+/// Few, since a sign-in has any number of tokens, and every other write waits for
+/// the statement.
 const PURGE_BATCH: u64 = 10;
 
 /// The migrations that make the `uima_refresh_families` and `uima_refresh_tokens`
@@ -405,8 +407,10 @@ mod query {
         Ok(Written::Done)
     }
 
-    /// Adds `token` to the family at `generation`. Writes take turns, so no rotation
-    /// moves the family between the check and the insert.
+    /// Adds `token` to the family at `generation`.
+    ///
+    /// Writes take turns, so no rotation moves the family between the check and the
+    /// insert.
     pub async fn add(
         conn: &mut SqliteConnection,
         tables: &Tables,

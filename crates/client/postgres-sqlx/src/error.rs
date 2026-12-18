@@ -41,8 +41,9 @@ pub trait PgContext<T> {
         C: fmt::Display + Send + Sync + 'static;
 
     /// The outcome `contract` gives for the server's error, or else the error as
-    /// [`pg_context`](Self::pg_context) gives it. `contract` sees only an error the
-    /// server sent.
+    /// [`pg_context`](Self::pg_context) gives it.
+    ///
+    /// `contract` sees only an error the server sent.
     ///
     /// # Errors
     ///

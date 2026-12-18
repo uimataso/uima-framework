@@ -193,8 +193,9 @@ impl Label {
         quote!(#ident: #ty)
     }
 
-    /// The label, from the parameter of its name. A type that isn't a `LabelValue` is
-    /// an error at that type.
+    /// The label, from the parameter of its name.
+    ///
+    /// A type that isn't a `LabelValue` is an error at that type.
     fn value(&self, m: &TokenStream, krate: &syn::Path) -> TokenStream {
         let Self { ident, name, .. } = self;
         let value = quote_spanned!(self.ty.span()=> #krate::LabelValue::label_value(&#ident));

@@ -100,8 +100,9 @@ mod query {
     // `table` is a checked prefix and a fixed name, never input.
 
     /// Now, in microseconds since the Unix epoch by SQLite's clock, which keeps
-    /// milliseconds. A statement reads it once, after any wait on another connection's
-    /// write.
+    /// milliseconds.
+    ///
+    /// A statement reads it once, after any wait on another connection's write.
     const NOW: &str = "CAST(unixepoch('subsec') * 1000000 AS INTEGER)";
 
     /// Takes `key` for `token` in `table` when it is free or its lease has expired,

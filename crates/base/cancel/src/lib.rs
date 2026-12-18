@@ -35,7 +35,9 @@ impl CancelToken {
         Self(self.0.child_token())
     }
 
-    /// Cancels this token and its children. Cancelling again does nothing.
+    /// Cancels this token and its children.
+    ///
+    /// Cancelling again does nothing.
     pub fn cancel(&self) {
         self.0.cancel();
     }
@@ -44,8 +46,10 @@ impl CancelToken {
         self.0.is_cancelled()
     }
 
-    /// Completes once the token is cancelled. The future is `'static`, so it can be
-    /// handed on, e.g. to axum's `with_graceful_shutdown`.
+    /// Completes once the token is cancelled.
+    ///
+    /// The future is `'static`, so it can be handed on, e.g. to axum's
+    /// `with_graceful_shutdown`.
     pub fn cancelled(&self) -> impl Future<Output = ()> + Send + 'static {
         self.0.clone().cancelled_owned()
     }

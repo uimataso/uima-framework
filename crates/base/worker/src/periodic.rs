@@ -35,7 +35,9 @@ pub use self::cron::{CronSchedule, InvalidCronSchedule};
 const RECHECK: Duration = Duration::from_secs(60);
 
 /// The metrics of a [`Runner`], with the job's name as their `job_name` label, as
-/// in its logs. Times are in unix seconds.
+/// in its logs.
+///
+/// Times are in unix seconds.
 #[metrics(labels(job_name: &str))]
 pub struct RunnerMetrics {
     /// When the runner started.

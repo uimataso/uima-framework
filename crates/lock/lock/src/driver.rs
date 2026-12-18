@@ -183,8 +183,9 @@ impl ToDriver {
 
 /// What a [`ToDriver`] sends.
 enum Message {
-    /// A lock was taken; keep it alive. Dropped unread, as with the driver, it cancels
-    /// `lost`.
+    /// A lock was taken; keep it alive.
+    ///
+    /// Dropped unread, as with the driver, it cancels `lost`.
     Keep(Kept),
     /// Let the lock go; answer through `done` once the store has.
     Release {

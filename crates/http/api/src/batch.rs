@@ -2,7 +2,9 @@
 
 use crate::FrameworkError;
 
-/// The distinct `uids` a request names, sorted. A uid named twice counts once.
+/// The distinct `uids` a request names, sorted.
+///
+/// A uid named twice counts once.
 ///
 /// # Errors
 ///

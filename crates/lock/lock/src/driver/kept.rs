@@ -110,8 +110,9 @@ impl Kept {
         self.next_extend = Instant::now() + self.lease.ttl.get() / Self::RETRIES_PER_TTL;
     }
 
-    /// When it is next due, to be extended or given up on. While it is being extended,
-    /// only the latter.
+    /// When it is next due, to be extended or given up on.
+    ///
+    /// While it is being extended, only the latter.
     pub(super) fn due(&self) -> Instant {
         if self.extending {
             self.deadline()

@@ -41,9 +41,10 @@ mod with_a_server {
     use super::*;
     use crate::testing::{TestPostgres, test_migrator};
 
-    /// One case on a server it shares with the other cases. Databases and roles are the
-    /// server's, so a case names its own through `database` and `role` to keep them
-    /// from the others'.
+    /// One case on a server it shares with the other cases.
+    ///
+    /// Databases and roles are the server's, so a case names its own through `database`
+    /// and `role` to keep them from the others'.
     struct Case<'a> {
         server: &'a TestPostgres,
         id: u32,

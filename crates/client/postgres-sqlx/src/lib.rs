@@ -169,9 +169,11 @@ impl Postgres {
 
     /// Runs `migrator` on its own connection, without `lock_timeout`, so instances
     /// starting together can wait on the migration lock for as long as a migration
-    /// takes. A migration waiting on a lock blocks every later statement on that table,
-    /// so running instances' queries on it fail on their `lock_timeout` until the lock
-    /// is released.
+    /// takes.
+    ///
+    /// A migration waiting on a lock blocks every later statement on that table, so
+    /// running instances' queries on it fail on their `lock_timeout` until the lock is
+    /// released.
     ///
     /// # Errors
     ///
@@ -212,8 +214,9 @@ impl Postgres {
         Ok(())
     }
 
-    /// The pool, whose connections carry `lock_timeout` for their whole session. A
-    /// connection taken from it follows the rule on [`conn`](Postgres::conn).
+    /// The pool, whose connections carry `lock_timeout` for their whole session.
+    ///
+    /// A connection taken from it follows the rule on [`conn`](Postgres::conn).
     pub fn pool(&self) -> &PgPool {
         &self.source.pool
     }
@@ -240,8 +243,9 @@ impl Postgres {
     }
 }
 
-/// Sets `lock_timeout` on a new pool connection, before any query runs on it. Not
-/// on the connection's startup options, which PgBouncer refuses, and through
+/// Sets `lock_timeout` on a new pool connection, before any query runs on it.
+///
+/// Not on the connection's startup options, which PgBouncer refuses, and through
 /// `set_config`, which binds the value instead of writing it into the SQL.
 async fn set_lock_timeout(
     connection: &mut PgConnection,

@@ -3,14 +3,16 @@
 use std::error::Error;
 use std::fmt;
 
-/// A newtype whose errors are [`Invalid<Self>`](Invalid). The macros implement it,
-/// and a hand-written newtype can too.
+/// A newtype whose errors are [`Invalid<Self>`](Invalid).
+///
+/// The macros implement it, and a hand-written newtype can too.
 pub trait Newtype {
     /// The type's name, as error messages show it.
     const NAME: &'static str;
     /// What can be wrong with a value, such as
-    /// [`CountErrorKind`](crate::CountErrorKind). Its message follows the type's name:
-    /// "can't exceed 3, received: 4".
+    /// [`CountErrorKind`](crate::CountErrorKind).
+    ///
+    /// Its message follows the type's name: "can't exceed 3, received: 4".
     type Kind: fmt::Debug + fmt::Display;
 }
 

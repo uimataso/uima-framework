@@ -8,7 +8,9 @@ use tracing::warn;
 
 type Lookup = dyn Fn(&str) -> Option<String> + Send + Sync;
 
-/// Where configuration values come from. An empty value counts as unset.
+/// Where configuration values come from.
+///
+/// An empty value counts as unset.
 pub struct Env {
     lookup: Box<Lookup>,
 }
@@ -21,8 +23,10 @@ impl Env {
         }
     }
 
-    /// Reads the process environment. A value that isn't UTF-8 counts as unset, with a
-    /// warning that names the variable; install the tracing subscriber first to see it.
+    /// Reads the process environment.
+    ///
+    /// A value that isn't UTF-8 counts as unset, with a warning that names the
+    /// variable; install the tracing subscriber first to see it.
     pub fn from_process() -> Self {
         Self::new(|name| match std::env::var(name) {
             Ok(value) => Some(value),
@@ -91,8 +95,10 @@ impl<'a> Var<'a> {
     }
 
     /// Parses the value with `parse`, such as `u16::from_str` or
-    /// `NamedTimeZone::from_str`. Finish with [`Parsed::or`], [`Parsed::or_else`],
-    /// [`Parsed::optional`] or [`Parsed::required`].
+    /// `NamedTimeZone::from_str`.
+    ///
+    /// Finish with [`Parsed::or`], [`Parsed::or_else`], [`Parsed::optional`] or
+    /// [`Parsed::required`].
     pub fn parse<T, E>(self, parse: impl FnOnce(&str) -> Result<T, E>) -> Parsed<'a, T>
     where
         E: Error + Send + Sync + 'static,
@@ -107,8 +113,9 @@ impl<'a> Var<'a> {
         }
     }
 
-    /// The value as a list with `sep` between its items, each trimmed. Finish with
-    /// [`VarList::parse`].
+    /// The value as a list with `sep` between its items, each trimmed.
+    ///
+    /// Finish with [`VarList::parse`].
     pub fn list_by(self, sep: char) -> VarList<'a> {
         VarList { var: self, sep }
     }
@@ -122,9 +129,10 @@ pub struct VarList<'a> {
 }
 
 impl<'a> VarList<'a> {
-    /// Parses each item with `parse`. An item that doesn't parse fails the variable,
-    /// and so does an empty one, such as from a trailing `sep`. Finish as after
-    /// [`Var::parse`].
+    /// Parses each item with `parse`.
+    ///
+    /// An item that doesn't parse fails the variable, and so does an empty one, such as
+    /// from a trailing `sep`. Finish as after [`Var::parse`].
     pub fn parse<T, E>(self, mut parse: impl FnMut(&str) -> Result<T, E>) -> Parsed<'a, Vec<T>>
     where
         E: Error + Send + Sync + 'static,

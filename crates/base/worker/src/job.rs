@@ -12,8 +12,10 @@ use uima_time::{Clock, SystemClock, TimestampExt as _};
 /// A job that runs over and over, such as a cleanup, through a runner such as
 /// [`periodic::Runner`](crate::periodic::Runner).
 pub trait Job: Send {
-    /// Names the job as `job_name` in logs and metrics. Each job in a service needs its
-    /// own, non-empty name, since jobs sharing a name share their metrics.
+    /// Names the job as `job_name` in logs and metrics.
+    ///
+    /// Each job in a service needs its own, non-empty name, since jobs sharing a name
+    /// share their metrics.
     fn name(&self) -> &str;
 
     /// Runs the job once.
@@ -36,14 +38,18 @@ pub trait Job: Send {
 }
 
 /// The metrics of each run of a [`Measured`] job, with the job's name as their
-/// `job_name` label, as in its logs. Times are in unix seconds.
+/// `job_name` label, as in its logs.
+///
+/// Times are in unix seconds.
 #[metrics(labels(job_name: &str))]
 pub struct JobMetrics {
     /// When the last run ended, however it ended.
     #[metric(name = "job_last_attempt_timestamp_seconds")]
     last_attempt: Gauge,
 
-    /// When the last run that succeeded ended. Until one does, there is none.
+    /// When the last run that succeeded ended.
+    ///
+    /// Until one does, there is none.
     #[metric(name = "job_last_success_timestamp_seconds")]
     last_success: Gauge,
 

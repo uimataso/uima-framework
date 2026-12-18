@@ -58,8 +58,9 @@ pub struct OffsetPage<T> {
 }
 
 impl<T> OffsetPage<T> {
-    /// The page from rows read with `LIMIT query.fetch_limit()`. It drops the extra row
-    /// and sets `has_more`.
+    /// The page from rows read with `LIMIT query.fetch_limit()`.
+    ///
+    /// It drops the extra row and sets `has_more`.
     ///
     /// ```
     /// use uima_core::{OffsetPage, PageRule};

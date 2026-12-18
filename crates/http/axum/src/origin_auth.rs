@@ -49,8 +49,9 @@ impl OriginAuth {
     }
 
     /// Lets every request through, for running without the proxy, such as on a
-    /// developer's machine, and logs a warning saying so. When to turn the check off is
-    /// the service's call.
+    /// developer's machine, and logs a warning saying so.
+    ///
+    /// When to turn the check off is the service's call.
     pub fn disabled() -> Self {
         warn!(
             "origin auth is off, accepting requests that bypass the proxy in front of the service"
@@ -63,7 +64,9 @@ impl OriginAuth {
     }
 
     /// Lets requests to `paths` through without the secret, such as the health check
-    /// the host sends itself. A path matches as the [crate docs](crate#paths) say.
+    /// the host sends itself.
+    ///
+    /// A path matches as the [crate docs](crate#paths) say.
     ///
     /// # Panics
     ///

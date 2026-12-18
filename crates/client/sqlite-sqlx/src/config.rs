@@ -13,8 +13,9 @@ use uima_core::{Invalid, InvalidDuration, Newtype, parse_duration};
 const MAX_TIMEOUT: Duration = Duration::from_millis(2_147_483_647);
 
 uima_core::number!(
-    /// How many connections a pool opens at most, from 1 to 1000. Reads run side by
-    /// side on them; writes take turns, one at a time.
+    /// How many connections a pool opens at most, from 1 to 1000.
+    ///
+    /// Reads run side by side on them; writes take turns, one at a time.
     pub MaxConnections, u32, range = 1..=1000
 );
 
@@ -60,8 +61,9 @@ impl Default for SqliteConfig {
 
 impl SqliteConfig {
     /// Reads `{prefix}_MAX_CONNECTIONS`, `{prefix}_ACQUIRE_TIMEOUT` and
-    /// `{prefix}_BUSY_TIMEOUT`, each falling back to `self`'s value. The timeouts are
-    /// lengths such as `5s`.
+    /// `{prefix}_BUSY_TIMEOUT`, each falling back to `self`'s value.
+    ///
+    /// The timeouts are lengths such as `5s`.
     ///
     /// # Errors
     ///

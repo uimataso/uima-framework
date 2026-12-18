@@ -88,8 +88,9 @@ impl<'de> ::serde::Deserialize<'de> for NamedTimeZone {
     }
 }
 
-/// [`NamedTimeZone::new`] got a name that isn't in the tz database. The message
-/// leaves the name out.
+/// [`NamedTimeZone::new`] got a name that isn't in the tz database.
+///
+/// The message leaves the name out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidTimeZone;
 

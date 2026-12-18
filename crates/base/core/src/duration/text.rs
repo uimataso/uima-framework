@@ -42,7 +42,9 @@ pub fn parse_duration(s: &str) -> Result<Duration, InvalidDuration> {
     Duration::try_from(duration).map_err(|_| InvalidDuration::Negative)
 }
 
-/// Why [`parse_duration`] refused a string. The message leaves the string out.
+/// Why [`parse_duration`] refused a string.
+///
+/// The message leaves the string out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum InvalidDuration {

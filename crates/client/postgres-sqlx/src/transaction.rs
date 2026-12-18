@@ -23,9 +23,10 @@ impl HasTransaction for Postgres {
 
 impl Transaction for Postgres<InTransaction> {
     /// Fails when a statement failed earlier, since Postgres then answers `COMMIT` by
-    /// rolling back without an error. A deferred constraint fails here as a
-    /// [`Failure`], so a port whose contract names it checks it first with
-    /// `SET CONSTRAINTS ... IMMEDIATE`.
+    /// rolling back without an error.
+    ///
+    /// A deferred constraint fails here as a [`Failure`], so a port whose contract
+    /// names it checks it first with `SET CONSTRAINTS ... IMMEDIATE`.
     async fn commit(self) -> Result<(), Failure> {
         let mut tx = self.source.tx.into_inner();
         sqlx::raw_sql("SELECT 1")
@@ -136,8 +137,9 @@ mod tests {
         }
     }
 
-    /// Polls `future` up to `polls` times, then drops it and what it returned. Gives
-    /// whether it finished.
+    /// Polls `future` up to `polls` times, then drops it and what it returned.
+    ///
+    /// Gives whether it finished.
     async fn polled(future: impl Future, polls: usize) -> bool {
         let mut future = pin!(future);
         let mut left = polls;

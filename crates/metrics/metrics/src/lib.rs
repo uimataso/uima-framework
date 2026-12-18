@@ -58,6 +58,7 @@ pub struct Description {
     /// The labels' names, those of the whole struct first.
     pub labels: &'static [&'static str],
     /// The unit its name ends in, `_seconds` or `_bytes`, before `_total` on a counter.
+    ///
     /// `metrics` has no unit for `_ratio`.
     pub unit: Option<Unit>,
     /// A histogram's buckets, the upper bound of each.
