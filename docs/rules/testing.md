@@ -2,44 +2,51 @@
 
 ## Where tests live
 
+A module's tests sit in the module, where they can reach its private items.
+
+Code a crate can't test from inside, such as a proc macro's expansion, is tested in `tests/` at the
+crate root. Which other tests go there, such as one that uses a crate as an app does or builds it
+with a feature on, is still settling.
+
 ### U-TESTS-MODULE: Tests live in the module's `tests` submodule
 
-By default, a module's tests live in its `tests` submodule, inline at first, moved to a file only as
-the suite grows. `testing` and `contract` grow the same way.
+By default, a module's tests live in its `tests` submodule, inline at the end of the file until the
+suite is too big, then in `tests.rs`, then in `tests/` with `mod.rs` and a file per topic. Once the
+suite is in a file of its own, the module declares `mod tests;` with the other `mod`s at the top of
+the file. Its `testing` and `contract` modules grow the same way.
 
-| Layout                                | Use when                                                           | Example for module `foo`           |
-| ------------------------------------- | ------------------------------------------------------------------ | ---------------------------------- |
-| Inline `mod tests { ... }`            | Default: the suite is small enough to sit at the end of the file   | `mod tests` in `src/foo.rs`        |
-| `tests.rs`                            | One module's suite is too big to stay inline                       | `src/foo/tests.rs`                 |
-| `tests/` (`mod.rs` plus `<topic>.rs`) | One module's tests need splitting into several files by topic      | `src/foo/tests/{mod,<topic>}.rs`   |
-| `testing`                             | Not tests: shared test helpers and doubles                         | `mod testing` in `src/foo.rs`      |
-| `contract`                            | Not tests: a port's test suite that every adapter runs             | `pub mod contract` in `src/foo.rs` |
-| `tests/` at the crate root            | Only for code a crate can't test from inside, such as a proc macro | n/a                                |
-| `testdata/` at the crate root         | Not code: files a test reads, such as migrations, keys or media    | `testdata/migrations/`             |
+| Layout                                | Module `foo`'s tests             |
+| ------------------------------------- | -------------------------------- |
+| Inline `mod tests { ... }`            | `mod tests` in `src/foo.rs`      |
+| `tests.rs`                            | `src/foo/tests.rs`               |
+| `tests/` (`mod.rs` plus `<topic>.rs`) | `src/foo/tests/{mod,<topic>}.rs` |
 
 - **Level**: should.
 - **Why**:
-  - A module's tests sit next to it and can reach its private items.
   - A small suite stays in the file it tests, so there is one file to read.
+  - A file's submodules are listed in one place, so a reader finds `tests` with the rest.
+  - Cost: moving a suite to a file as it grows is a change of its own.
 - **How to check**: manual.
-  - Review: look for tests outside the module they test, for a suite split into a file while still
-    small enough to stay inline, and for a `tests/` with no `mod.rs`.
-- **Exceptions**:
-  - Code a crate can't test from inside, such as a proc macro, is tested in `tests/` at the crate
-    root.
-  - Another kind of test, such as proptest's `props` or a `shadowed` module that only has to
-    compile, sits beside `tests` at the end of the file.
+  - Review: look for tests outside the module they test, a suite, `testing` or `contract` moved to a
+    file while still small enough to stay inline, a `tests/` with no `mod.rs`, and a `mod tests;`
+    below the file's items.
+- **Exceptions**: another kind of test, such as proptest's `props` or a `shadowed` module that only
+  has to compile, sits at the end of the file, after an inline `tests`.
+- **Example**:
 
-### U-TESTS-DECL: Declare `mod tests;` with the other modules
+  ```rust
+  // Bad: the suite moved to a file, declared where the inline one was
+  pub fn parse(input: &str) -> Result<Config, ParseError> { ... }
 
-A `#[cfg(test)] mod tests;` declaration sits at the top of the file with the other `mod`
-declarations, never at the end where the inline suite was.
+  #[cfg(test)]
+  mod tests;
 
-- **Level**: must.
-- **Why**:
-  - A file's submodules are listed in one place at the top, so a reader finds `tests` with the rest.
-- **How to check**: manual.
-  - Review: when a suite moves to a file, look at where its `mod tests;` is.
+  // Good
+  #[cfg(test)]
+  mod tests;
+
+  pub fn parse(input: &str) -> Result<Config, ParseError> { ... }
+  ```
 
 ### U-TESTS-PARENT: Tests that span modules go in their common parent
 
@@ -90,6 +97,8 @@ crate root.
   - A crate's test files are found in one place, apart from its code.
 - **How to check**: manual.
   - Review: look at where a new `include_str!`, `include_bytes!` or file path in a test points.
+- **Exceptions**: trybuild's cases and their expected output, which go in `tests/ui/` beside the
+  test that runs them.
 
 ### U-TEST-ONLY-KEY: Name a test key `test-only-*`
 
@@ -121,8 +130,8 @@ Tests assert with `uima_testing::check!` and `uima_testing::assert!`, never `std
 - **How to check**: partly automated.
   - Lint: clippy's `disallowed-macros` in `clippy.toml` rejects `std::assert_eq!` and
     `std::assert_ne!`.
-  - Review: `std::assert!` stays allowed because code outside tests checks invariants with it, so
-    look in `tests` modules for `assert!` without `use uima_testing::assert` in scope.
+  - Review: look in tests for `assert!` without `uima_testing::assert` in scope, which the lint
+    can't reject since code outside tests checks invariants with it.
 - **Exceptions**: a doc example asserts with std's macros, which every reader knows, since it shows
   how to use the item rather than testing it.
 - **Example**:
@@ -137,34 +146,60 @@ Tests assert with `uima_testing::check!` and `uima_testing::assert!`, never `std
 
 ### U-ASSERT-LET: Match a pattern with `assert!(let ...)`
 
-Check that a value matches a pattern with `assert!(let <pattern> = <value>)` by default, not with a
-`match` or `let ... else` that panics.
+By default, check that a value matches a pattern with `assert!(let <pattern> = <value>)`, not with a
+`match` or `let ... else` whose other arm panics.
 
 - **Level**: should.
 - **Why**:
   - On failure it prints the value that didn't match, and its bindings stay usable after it.
 - **How to check**: manual.
-  - Review: look in tests for a `match` or `let ... else` whose other arm panics.
+  - Review: look in tests for a `match` or `let ... else` that only checks one pattern and panics
+    otherwise.
 - **Example**:
 
   ```rust
   // Bad
-  let Err(VerifyError::Expired) = error else { panic!("expected Expired") };
+  let Err(VerifyError::Expired) = key.verify::<Access>(token, later) else {
+      panic!("expected Expired");
+  };
 
   // Good
-  assert!(let Err(VerifyError::Expired) = error);
+  assert!(let Err(VerifyError::Expired) = key.verify::<Access>(token, later));
   ```
 
 ### U-GROUP-CASES: Group related cases in one test
 
-Consider checking related cases in one test function named for the behavior, such as
-`new_rejects_invalid_input` checking several inputs in a row, instead of one function per case.
+Consider checking related cases in one test function named for the behavior, instead of one function
+per case.
 
 - **Level**: consider.
 - **Why**:
   - The test name states the behavior once, and the cases read as a table of inputs.
+  - Cost: a failure names the function, not the case, so each check passes its input as the message.
 - **How to check**: manual.
   - Review: suggest it where several test functions differ only in their input.
+- **Example**:
+
+  ```rust
+  // Bad
+  #[test]
+  fn new_rejects_an_empty_issuer() {
+      check!(OidcIssuer::new("").is_err());
+  }
+
+  #[test]
+  fn new_rejects_an_issuer_with_a_space() {
+      check!(OidcIssuer::new("https://a b").is_err());
+  }
+
+  // Good
+  #[test]
+  fn new_rejects_invalid_input() {
+      for invalid in ["", " https://a", "https://a b"] {
+          check!(OidcIssuer::new(invalid).is_err(), "{invalid:?}");
+      }
+  }
+  ```
 
 ## Test harness
 
@@ -197,9 +232,9 @@ A test that needs a service running as its own process, such as Postgres, starts
 
 ### U-HARNESS-ONE: One harness per external service
 
-Each external service has one harness, in the crate for that service (e.g. `TestPostgres` in
-`uima-client-postgres-sqlx`). A crate that needs several composes them into its own harness, which
-holds the harnesses it starts; its `start()` starts theirs, and its `isolated()` builds on theirs.
+Each external service has one harness, in the crate for that service, such as `TestPostgres` in
+`uima-client-postgres-sqlx`. A crate that needs several services composes their harnesses into one
+of its own, which holds them; its `start()` starts each, and its `isolated()` builds on each one's.
 
 - **Level**: must.
 - **Why**:
@@ -220,46 +255,48 @@ for a composed one (`TestServices`, `TestApp`), never `<Service>TestContext` or
 - **How to check**: manual.
   - Review: look at the name of a new harness.
 
-### U-HARNESS-START: Start a harness with `start()` or `new()`
+### U-HARNESS-START: Set up a harness with `start()` or `new()`
 
-By default, a harness is set up with `start()`, which starts a service that runs for the rest of the
-test and panics on failure, or with `new()` when nothing runs, e.g. over fakes or in-memory
-implementations. Call it at the top of the test function and share it between that function's cases.
+By default, a harness is set up once at the top of a test function with `start()`, which starts a
+service that runs for the rest of the test, or with `new()` when nothing runs, such as over fakes.
+`start()`, `new()` and `isolated()` each take what most tests need, such as `start(&migrator)`, and
+a variant for a rarer setup is the same name with a suffix for what it takes, such as
+`isolated_with(&config)`.
 
 - **Level**: should.
 - **Why**:
   - Every harness starts the same way, so a test reads the same whichever service it uses.
-  - A panic fails the test at the line that couldn't set up, with no `Result` to unwrap.
+  - The common call stays short, and a variant is found by the name of the call it varies.
   - One service per test function, not per case, keeps the suite fast.
 - **How to check**: manual.
-  - Review: look at a new harness's constructors and at where tests call them.
+  - Review: look at the names and arguments of a new harness's `start()`, `new()` and `isolated()`
+    and of the methods that vary them, and at where tests call them.
+- **Example**:
 
-### U-HARNESS-VARIANT: Name a variant after the call it varies
+  ```rust
+  // Bad
+  let postgres = TestPostgres::with_migrations(&MIGRATOR).await;
+  let db = postgres.new_db_configured(&config).await;
 
-By default, `start()`, `new()` and `isolated()` take what most tests need as arguments, e.g.
-`start(&migrator)`, and a variant for a rarer setup is the same name with a suffix for what it
-takes, e.g. `isolated_with(&config)`.
+  // Good
+  let postgres = TestPostgres::start(&MIGRATOR).await;
+  let db = postgres.isolated_with(&config).await;
+  ```
 
-- **Level**: should.
-- **Why**:
-  - The common call stays short, and a variant is found by the name of the call it varies.
-- **How to check**: manual.
-  - Review: look at the name of a new harness method that sets up what `start()`, `new()` or
-    `isolated()` does.
+### U-HARNESS-ISOLATED: Setup panics; `isolated()` gives a case its own resource
 
-### U-HARNESS-ISOLATED: `isolated()` gives a case its own resource
-
-`isolated()`, when cases need their own resource, returns one, e.g. a client on a new database, and
-panics on failure like `start()`. If it clears a shared resource instead of creating a new one, its
-doc says so.
+A harness's `start()`, `new()` and `isolated()` panic on failure. `isolated()` returns a resource of
+the case's own, such as a client on a new database, or, when it clears a shared one instead, says so
+in its doc.
 
 - **Level**: must.
 - **Why**:
-  - Cases on their own resource can run at once without seeing each other's data.
-  - Cases on a cleared shared resource must run one after another, which the caller can only learn
-    from the doc.
+  - A panic fails the test at the line that couldn't set up, with no `Result` to unwrap.
+  - Cases on their own resource can run at once without seeing each other's data; cases on a cleared
+    shared one have to run one after another, which the caller learns only from the doc.
 - **How to check**: manual.
-  - Review: look at what a new `isolated()` returns, and at its doc when it clears.
+  - Review: look at what a new harness's setup methods return, and at the doc of an `isolated()`
+    that clears.
 
 ### U-HARNESS-PRIVATE: A harness's fields are private
 
@@ -301,10 +338,10 @@ async fn contract() {
 
 ### U-CONTRACT: A port has a `contract` with `run_all`
 
-A port's contract is a `pub mod contract` in the crate that defines the port, behind the `testing`
-feature. It exposes `run_all`, which runs every case in order, each on its own value from
-`isolated`, through `uima_testing::Cases`. Cases take `ctx: &C` with `Has<Port>` bounds; a port
-without `#[has_port]` has no `Has<Port>`, so its cases take the port directly.
+A port has a `pub mod contract` in the crate that defines it, behind the `testing` feature, whose
+`run_all` runs every case in order through `uima_testing::Cases`, each on its own value from
+`isolated`. A case takes the port through a `Has<Port>` bound, or takes the port itself when the
+port has no `#[has_port]`.
 
 - **Level**: must.
 - **Why**:
@@ -314,6 +351,9 @@ without `#[has_port]` has no `Has<Port>`, so its cases take the port directly.
   - With `Has<Port>` bounds, adding a port to one case changes only that case.
 - **How to check**: manual.
   - Review: look for a new port without a `contract`, or a contract whose cases run some other way.
+- **Exceptions**: a port whose every implementation is, or forwards to, one generic over a port with
+  a contract, such as `Lock` over `LockProvider`, has no contract of its own; its crate's tests
+  cover it.
 
 ### U-CONTRACT-RUN-ALL: Every adapter runs every case
 
@@ -324,14 +364,15 @@ crate's own tests call directly is `pub(crate)`.
 - **Why**:
   - A case left out of `run_all`, or an adapter that doesn't call it, is a promise no one checks.
 - **How to check**: partly automated.
-  - Lint: cases are private, so one left out of `run_all` is dead code, which `just check-lint`
-    rejects.
-  - Review: look for an adapter, fakes included, with no test calling `run_all`.
+  - Lint: a case left out of `run_all` is dead code in the crate's build without its tests, even a
+    `pub(crate)` one its tests call, which `just check-lint` rejects.
+  - Review: look for an adapter, fakes included, with no test calling `run_all`, and for a `pub`
+    case or one under `#[expect(dead_code)]`, which the lint can't see.
 
 ### U-CONTRACT-CAPABILITY: Cases for some adapters go in a capability module
 
-Cases that only some adapters support, e.g. ones needing real concurrency or foreign keys, always go
-in a submodule named for that capability (`contract::concurrency`, `contract::foreign_keys`) with
+Cases that only some adapters support, such as ones needing real concurrency or foreign keys, always
+go in a submodule named for that capability (`contract::concurrency`, `contract::foreign_keys`) with
 its own `run_all`. An adapter calls the `run_all` of each capability it has.
 
 - **Level**: must.
@@ -340,6 +381,24 @@ its own `run_all`. An adapter calls the `run_all` of each capability it has.
 - **How to check**: manual.
   - Review: look for a case in `run_all` that an adapter works around, or a capability an adapter
     has but doesn't run.
+- **Example**:
+
+  ```rust
+  // Bad: in `contract::run_all`, a case only some adapters pass, made to pass on the others
+  async fn concurrent_writes_both_land<R: UserRepo>(repo: R) {
+      if std::any::type_name::<R>().contains("Sqlite") {
+          return;
+      }
+      // ...
+  }
+
+  // Good: in `contract::concurrency::run_all`
+  cases.run(concurrent_writes_both_land).await;
+
+  // and in an adapter with real concurrency
+  contract::run_all(async || PostgresUserRepo::new(postgres.isolated().await)).await;
+  contract::concurrency::run_all(async || PostgresUserRepo::new(postgres.isolated().await)).await;
+  ```
 
 ## Running tests
 
