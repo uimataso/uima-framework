@@ -171,10 +171,10 @@ pulls in none of them, through a library or a heavy crate.
     `openapi` feature would be on in every app that uses them.
   - Cost: a heavy part gets a crate of its own.
 - **How to check**: partly automated.
-  - CI: `test-crate-roles` fails on a light crate depending on a heavy library, as
-    `nix/crate-roles.nix` lists them, or on a heavy crate, and on a heavy crate depending on
-    neither.
-  - Review: look for a crate marked heavy whose purpose isn't, to let a heavy dependency in.
+  - CI: `test-crate-roles` fails on a light crate that depends on a library `nix/crate-roles.nix`
+    lists as heavy, or on a crate marked heavy, and on a crate marked heavy that depends on neither.
+  - Review: look for a crate marked heavy only to let a heavy dependency in, when its purpose isn't
+    heavy.
 
 ## Database tables
 

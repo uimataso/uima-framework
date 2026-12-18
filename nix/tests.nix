@@ -443,6 +443,11 @@ let
           heavy = false;
           dependencies.sqlx = "1";
         };
+        heavyInside.a = {
+          role = "inside";
+          heavy = true;
+          dependencies.sqlx = "1";
+        };
       };
       expected = {
         lightOnLibrary = [ "U-FW-LIGHT: a: a light crate must not depend on utoipa, which is heavy" ];
@@ -451,6 +456,7 @@ let
         heavyOnCrate = [ ];
         heavyOnNothing = [ "U-FW-LIGHT: a: heavy, but depends on nothing heavy" ];
         notMarked = [ "U-FW-LIGHT: a: a light crate must not depend on sqlx, which is heavy" ];
+        heavyInside = [ "U-FW-ROLE, U-FW-LIGHT: a: inside must not depend on sqlx, an outside technology" ];
       };
     };
     # A crate without a role isn't also reported by the crates that depend on

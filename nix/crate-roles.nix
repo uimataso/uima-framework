@@ -80,9 +80,8 @@ let
       deps = depsOf crate;
       localDeps = lib.filter (dep: roles ? ${dep}) deps;
       clients = lib.filter (dep: roles.${dep} == "client") localDeps;
-      # An inside crate's heavy libraries are reported as outside ones.
-      heavyLibs = lib.optionals (role != "inside") (lib.intersectLists heavy deps);
-      heavyDeps = heavyLibs ++ lib.intersectLists heavyCrates localDeps;
+      heavyLibs = lib.intersectLists heavy deps;
+      heavyCrateDeps = lib.intersectLists heavyCrates localDeps;
     in
     if role == null then
       [
@@ -106,9 +105,14 @@ let
       ) "U-FW-PORT-SPLIT: ${name}: impl must depend on one client, not ${toString (lib.length clients)}"
       ++ (
         if isHeavy crate then
-          lib.optional (heavyDeps == [ ]) "U-FW-LIGHT: ${name}: heavy, but depends on nothing heavy"
+          lib.optional (
+            heavyLibs ++ heavyCrateDeps == [ ]
+          ) "U-FW-LIGHT: ${name}: heavy, but depends on nothing heavy"
         else
-          map (dep: "U-FW-LIGHT: ${name}: a light crate must not depend on ${dep}, which is heavy") heavyDeps
+          # An inside crate's heavy libraries are reported above, as outside ones.
+          map (dep: "U-FW-LIGHT: ${name}: a light crate must not depend on ${dep}, which is heavy") (
+            lib.optionals (role != "inside") heavyLibs ++ heavyCrateDeps
+          )
       );
 in
 lib.concatMap violationsOf crates
