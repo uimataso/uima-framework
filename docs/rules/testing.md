@@ -358,7 +358,7 @@ crate's own tests call directly is `pub(crate)`.
   - A case left out of `run_all`, or an adapter that doesn't call it, is a promise no one checks.
 - **How to check**: partly automated.
   - Lint: a case left out of `run_all` is dead code in the crate's build without its tests, even a
-    `pub(crate)` one its tests call, which `just lint` rejects.
+    `pub(crate)` one its tests call, which `just check-lint` rejects.
   - Review: look for an adapter, fakes included, with no test calling `run_all`, and for a `pub`
     case or one under `#[expect(dead_code)]`, which the lint can't see.
 

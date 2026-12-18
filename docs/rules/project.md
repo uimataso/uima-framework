@@ -9,16 +9,17 @@ which follows the parts that apply to a library. A test fixture's project, such 
 
 Every project's `justfile` has these recipes, and adds its own (such as `run`) beside them:
 
-| Recipe      | Runs                                                                                     |
-| ----------- | ---------------------------------------------------------------------------------------- |
-| `fmt`       | every formatter, changing files                                                          |
-| `fmt-check` | the formatters, without changing files                                                   |
-| `lint`      | the linters, warnings as errors                                                          |
-| `check`     | `fmt-check` and `lint`                                                                   |
-| `test`      | every test the project has, Rust or not                                                  |
-| `ci`        | the whole gate, `nix flake check` then `test` with the CI test profile; CI runs this one |
+| Recipe       | Runs                                                                                     |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| `fmt`        | every formatter, changing files                                                          |
+| `check`      | every `check-*` recipe                                                                   |
+| `check-fmt`  | the formatters, without changing files                                                   |
+| `check-lint` | the linters, warnings as errors                                                          |
+| `test`       | every test the project has, Rust or not, including every `test-*` recipe                 |
+| `ci`         | the whole gate, `nix flake check` then `test` with the CI test profile; CI runs this one |
 
-`nix flake check` also builds a service.
+A recipe for one kind of check or test is named `check-*` or `test-*`, and `check` or `test` runs
+it. `nix flake check` also builds a service.
 
 ### U-RECIPES: A project has the shared recipes
 
@@ -131,7 +132,8 @@ in the build.
 
 The build sets `BUILD_SHA` to the commit's short sha, which also tags the images. An app reads it
 with `option_env!("BUILD_SHA")`, falling back to `"unknown"` for a build outside nix. A library
-takes the sha as a value from the app, since it's built with the app's dependencies.
+takes the sha as a value from the app, since it's built with the app's dependencies, before
+`BUILD_SHA` is set.
 
 ## Image
 
@@ -221,7 +223,7 @@ A project's `[workspace.lints]` is a copy of this repo's in [`Cargo.toml`](../..
 - **Level**: must.
 - **Why**:
   - Cargo can't share lints across repos, so each copy keeps every project linted the same way.
-  - At `warn`, code in progress still builds; `just lint` turns warnings into errors.
+  - At `warn`, code in progress still builds; `just check-lint` turns warnings into errors.
   - A crate without `workspace = true` gets none of the table.
 - **How to check**: partly automated.
   - CI: in this repo, `test-crate-lints` fails on a crate without `[lints] workspace = true`.
