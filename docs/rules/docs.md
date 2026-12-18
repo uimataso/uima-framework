@@ -241,12 +241,14 @@ propagates errors with `?`, not `unwrap`.
   - Cost: every public item gets an example to write and keep passing, or a reason at the site when
     it has none.
 - **How to check**: manual.
-  - Review: look for a new public item without an example or a link to one, and for `unwrap` or
-    `expect` in an example.
+  - Review: look for a new public item without an example or a link to one, for `unwrap` in an
+    example, and for `expect` on what can fail.
 - **Exceptions**:
   - An item whose use its signature and summary already show, such as a getter, has no example.
   - An example about an error takes it with `unwrap_err`, and a hidden `#` setup line the reader
     doesn't copy, such as a test double's `lock().unwrap()`, can `unwrap`.
+  - An example `expect`s what can't fail, such as parsing a literal URL, with a message saying why,
+    as the reader's code should.
 - **Example**:
 
   ````rust
