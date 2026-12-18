@@ -16,7 +16,7 @@ use std::fmt;
 /// Reading it takes `expose` or `into_inner`, so the code that reads it shows that
 /// it does. It has no `Display`, `Deref`, comparison or serde, and `Debug` prints
 /// `Secret(***)`. For a string with rules, such as an API key, define a type with
-/// [`secret!`](crate::secret) instead.
+/// [`secret!`](crate::secret!) instead.
 #[derive(Clone)]
 pub struct Secret<T>(T);
 

@@ -188,10 +188,10 @@ let
               cargoArtifacts = docArtifacts;
               RUSTDOCFLAGS = "-D warnings";
               # cargoDoc's own, with a failure that names the rule the check
-              # enforces.
+              # enforces, and private items too, so their links are checked.
               buildPhase = ''
                 runHook preBuild
-                cargoWithProfile doc --locked --workspace --all-features --no-deps || {
+                cargoWithProfile doc --locked --workspace --all-features --no-deps --document-private-items || {
                   echo "U-DOC-LINKS: if the errors above are rustdoc's, such as a link that doesn't resolve, fix them" >&2
                   exit 1
                 }

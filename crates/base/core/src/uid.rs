@@ -1,4 +1,4 @@
-//! [`uid!`](crate::uid), a newtype for an entity's uid.
+//! [`uid!`](crate::uid!), a newtype for an entity's uid.
 
 use std::fmt;
 

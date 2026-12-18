@@ -1,4 +1,4 @@
-//! [`count!`](crate::count), a newtype for a count that can't go negative.
+//! [`count!`](crate::count!), a newtype for a count that can't go negative.
 
 use std::fmt;
 

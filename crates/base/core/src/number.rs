@@ -1,4 +1,4 @@
-//! [`number!`](crate::number), a newtype for an integer within a range.
+//! [`number!`](crate::number!), a newtype for an integer within a range.
 
 use std::fmt;
 
