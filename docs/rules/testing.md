@@ -86,11 +86,12 @@ is behind `cfg(test)`.
 ### U-TESTDATA: Files a test reads go in `testdata/`
 
 By default, a file a test reads, such as a migration, a key or media, goes in `testdata/` at the
-crate root. A key or credential there is named `test-only-*`, so it reads as one no service trusts.
+crate root, and a key or credential there is named `test-only-*`.
 
 - **Level**: should.
 - **Why**:
   - A crate's test files are found in one place, apart from its code.
+  - A key named `test-only-*` reads as one no service trusts.
 - **How to check**: manual.
   - Review: look at where a new `include_str!`, `include_bytes!` or file path in a test points.
   - Review: look at the name of a new key or credential file in `testdata/`.

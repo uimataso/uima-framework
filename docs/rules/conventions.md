@@ -100,21 +100,33 @@ doesn't, such as an ID, a page size from 1 to 100, or a name with a length limit
 ### U-NEWTYPE-MACRO: Define a newtype with a `uima-core` macro
 
 By default, define a newtype with one of `uima-core`'s macros, such as `uid!` for an ID or `text!`
-for a string; `uima-core`'s docs list the others. A newtype written by hand under the exception
-never implements `Deref` or `DerefMut` to its primitive.
+for a string; `uima-core`'s docs list the others. The macros implement neither `Deref` nor
+`DerefMut`. By default, a newtype written by hand doesn't either.
 
 - **Level**: should.
 - **Why**:
   - The field is private and the only way in is a constructor that checks the rule, so every value
     of the type is valid.
   - The constructor's error is `Invalid<T>`, whose message names the type and states the rule.
-  - The macros generate no `Deref`, which would hand out the primitive at every use, nor `DerefMut`,
-    which would let a caller change the value past the rule.
+  - With no `Deref`, the primitive isn't handed out at every use, and with no `DerefMut`, a caller
+    can't change the value past the rule.
 - **How to check**: manual.
   - Review: look for a hand-written struct with one field of a primitive type.
   - Review: look for `impl Deref for` or `impl DerefMut for` on a newtype.
 - **Exceptions**: a newtype whose value isn't built by checking a primitive, such as the queue's
   `Payload`, the JSON it writes from a task.
+- **Example**:
+
+  ```rust
+  // Bad
+  impl Deref for InviteCode {
+      type Target = str;
+      fn deref(&self) -> &str { &self.0 }
+  }
+
+  // Good: the `text!` macro gives it `as_str`
+  let code = invite_code.as_str();
+  ```
 
 ### U-PARSE-AT-EDGE: Convert at the edges
 
