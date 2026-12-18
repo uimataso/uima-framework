@@ -83,3 +83,4 @@ written out; one rule says to run the tool.
 | U-TESTS-DECL      | 2026-12-18 | Folded into U-TESTS-MODULE.  |
 | U-HARNESS-VARIANT | 2026-12-18 | Merged into U-HARNESS-START. |
 | U-NO-DEREF        | 2026-12-18 | Merged into U-NEWTYPE-MACRO. |
+| U-TEST-ONLY-KEY   | 2026-12-18 | Merged into U-TESTDATA.      |
