@@ -20,8 +20,8 @@ pub trait Handler: Send + Sync + 'static {
     /// It must not block its thread, as its timeout can drop it only where it awaits.
     ///
     /// An error retries the task later. When a [`Failure`](uima_core::Failure) in the
-    /// error's chain asks for a wait, the retry waits that long, and up to a tenth
-    /// longer.
+    /// error's chain asks for a wait longer than the worker's backoff, the retry waits
+    /// that long, and up to a tenth longer.
     ///
     /// `?` keeps that wait only for a port whose error is `PortError<!>`, one with no
     /// contract errors. Turn another port's error into a

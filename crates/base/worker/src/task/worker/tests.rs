@@ -102,11 +102,11 @@ async fn a_failed_task_is_retried_later_each_time_then_given_up() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_failure_s_asked_wait_is_followed_unless_it_is_none() {
-    // Up to a tenth longer than asked, found within a poll: shorter and longer than the first
-    // delay, and that delay, of 15 to 30 seconds, when the wait asked is none.
+async fn a_failure_s_asked_wait_is_followed_when_longer_than_its_backoff() {
+    // Up to a tenth longer than asked, found within a poll, when longer than the first
+    // backoff, of 15 to 30 seconds, and that backoff when shorter or none.
     for (text, soonest, latest) in [
-        ("busy-port", secs(1), millis(2100)),
+        ("busy-port", secs(15), secs(31)),
         ("busy", secs(90), secs(100)),
         ("busy-now", secs(15), secs(31)),
     ] {
@@ -118,6 +118,22 @@ async fn a_failure_s_asked_wait_is_followed_unless_it_is_none() {
         let gaps = handled.gaps();
         check!((soonest..=latest).contains(&gaps[0]), "{text}: {gaps:?}");
     }
+}
+
+#[test]
+fn an_asked_wait_shorter_than_the_backoff_gives_the_backoff() {
+    let asked = |secs| {
+        let failure = Failure::new(FailureKind::RateLimited, anyhow::anyhow!("429"))
+            .with_retry_after(Some(Duration::from_secs(secs)));
+        anyhow::Error::from(failure)
+    };
+    for (id, attempt) in [(1, 1), (2, 1), (1, 3), (5, 8)] {
+        let claim = claim(id, attempt);
+        check!(retry_delay(&claim, &asked(1)) == backoff(&claim));
+        check!(retry_delay(&claim, &asked(0)) == backoff(&claim));
+    }
+    let late = claim(1, 8);
+    check!(retry_delay(&late, &asked(100)) == backoff(&late));
 }
 
 #[test]

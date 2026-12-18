@@ -30,7 +30,7 @@ const STATS_EVERY: Duration = Duration::from_secs(60);
 /// The most a task waits before its second attempt, doubling for each attempt
 /// after.
 const FIRST_DELAY: Duration = Duration::from_secs(30);
-/// The longest delay before any attempt, when its failure asks for no wait.
+/// The longest backoff before any attempt, which a failure may ask to wait past.
 const LONGEST_DELAY: Duration = Duration::from_secs(60 * 60);
 /// The most a retry waits past the wait a [`Failure`] asks for, as a share of that
 /// wait.
@@ -133,7 +133,7 @@ pub struct WorkerMetrics {
 /// - succeeds, it is completed;
 /// - fails, times out or panics, it is retried 15 to 30 seconds later, the delay
 ///   doubling with each attempt up to an hour, or up to a tenth past the wait its
-///   error asks for;
+///   error asks for when that is longer;
 /// - fails its last attempt, it is given up with an error log.
 ///
 /// A task that can't be read as its kind fails, with an error log that leaves its
@@ -474,19 +474,22 @@ enum Failed {
 
 /// The delay before the attempt after `claim`'s, which failed with `error`.
 ///
-/// It is the wait a [`Failure`] in `error` asks for, up to [`ASKED_SPREAD`] of it
-/// longer, or the [`backoff`] when none asks. Where in that range is set by the
-/// task and attempt, so tasks asked to wait together are retried apart.
+/// It is the [`backoff`], or the wait a [`Failure`] in `error` asks for when that
+/// is longer, up to [`ASKED_SPREAD`] of it longer. Where in that range is set by
+/// the task and attempt, so tasks asked to wait together are retried apart.
 fn retry_delay(claim: &Claim, error: &anyhow::Error) -> Duration {
+    let backoff = backoff(claim);
     match asked_wait(error) {
-        Some(asked) => asked.saturating_add(asked.mul_f64(ASKED_SPREAD * spread(claim))),
-        None => backoff(claim),
+        Some(asked) if asked > backoff => {
+            asked.saturating_add(asked.mul_f64(ASKED_SPREAD * spread(claim)))
+        }
+        _ => backoff,
     }
 }
 
-/// The wait a [`Failure`] in `error` asks for, unless it is zero.
+/// The wait a [`Failure`] in `error` asks for.
 fn asked_wait(error: &anyhow::Error) -> Option<Duration> {
-    let asked = error.chain().find_map(|cause| {
+    error.chain().find_map(|cause| {
         if let Some(failure) = cause.downcast_ref::<Failure>() {
             return failure.retry_after();
         }
@@ -494,9 +497,7 @@ fn asked_wait(error: &anyhow::Error) -> Option<Duration> {
             Some(PortError::Failed(failure)) => failure.retry_after(),
             _ => None,
         }
-    });
-    // A wait of nothing would use up every attempt at once.
-    asked.filter(|asked| !asked.is_zero())
+    })
 }
 
 /// The delay before the attempt after `claim`'s, between half and all of
