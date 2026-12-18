@@ -387,3 +387,37 @@ its own `run_all`. An adapter calls the `run_all` of each capability it has.
   contract::run_all(async || PostgresUserRepo::new(postgres.isolated().await)).await;
   contract::concurrency::run_all(async || PostgresUserRepo::new(postgres.isolated().await)).await;
   ```
+
+## Running tests
+
+The tests run with [nextest], and the doctests with `cargo test --doc`, which nextest doesn't run,
+both with every feature on. They run in the dev shell, not in `nix flake check`, so they can reach
+Docker and the project's other tools. A flake check named `test-*` is a test nix runs, and
+`just test` builds it with the rest.
+
+### U-MIGRATIONS-LOCK: Lock the migrations
+
+A project's own `migrations/` has a committed `migrations.lock`, and a test checks it with
+`uima-migrations-lock`'s `check_migrations_lock`.
+
+- **Level**: must.
+- **Why**:
+  - A merged migration can't change unnoticed, and two branches can't merge migrations with the same
+    number.
+- **How to check**: partly automated.
+  - Test: `check_migrations_lock` fails when a migration differs from the lock.
+  - Review: look for a project's `migrations/` without the lock or its test.
+- **Exceptions**: migrations a test reads as data, under `testdata/`.
+
+### U-PROPTEST-REGRESSIONS: Commit proptest's regressions
+
+A project commits the `proptest-regressions/` files.
+
+- **Level**: must.
+- **Why**:
+  - A case that once failed runs every time.
+- **How to check**: manual.
+  - Review: look for `proptest-regressions` in `.gitignore`, or a failing case's file left out of a
+    commit.
+
+[nextest]: https://nexte.st
