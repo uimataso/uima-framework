@@ -68,27 +68,6 @@ single-crate app.
 - **How to check**: manual.
   - Review: look for a `uima-*` dependency with another `rev`, a `branch`, or a `tag`.
 
-### U-LOCAL-PATCH: Keep a local framework checkout out of git
-
-A `[patch]` to a local framework checkout goes in the app's `.cargo/config.toml`, which isn't
-committed, and neither is the `Cargo.lock` it rewrites.
-
-- **Level**: must.
-- **Why**:
-  - A committed patch path doesn't exist in CI or on another machine, so the build fails there.
-  - `nix build` ignores the untracked `.cargo/config.toml`, so once `Cargo.lock` is restored it
-    builds the `rev` the app names, as CI does.
-- **How to check**: manual.
-  - Review: look for a committed `.cargo/config.toml` with a `[patch]`, or a `Cargo.lock` pointing
-    at a path.
-- **Example**:
-
-  ```toml
-  # .cargo/config.toml, not committed
-  [patch."https://github.com/uimataso/uima-framework"]
-  uima-log-tracing-subscriber = { path = "../uima-framework/crates/log/tracing-subscriber" }
-  ```
-
 ## Toolchain
 
 The flake functions read `rust-toolchain.toml` with [rust-overlay] for the build, the checks and the
@@ -142,14 +121,17 @@ and never debugging tools.
 
 ## CI
 
-Each project's workflow runs `nix develop -c just ci` on every push to a branch, and on a push to
-main that changes a file the images are built from. Main then publishes the images under the build
-sha, and moves the project's moving tag, such as `latest`, only while the commit is still main's
-tip, so a slow run can't move it back. A release tag (`v1.2.3`) tags the images main already
-published for that commit, without rebuilding them, so production runs the image dev ran.
+Each project's workflow runs `nix develop -c just ci` on every push to a branch, except a push to
+main that changes no file the images are built from. An app decides its own release flow; the one
+the framework's apps support by default is below.
+
+Once main's gate passes, main publishes the images under the build sha, and moves the project's
+moving tag, such as `latest`, only while the commit is still main's tip, so a slow run can't move it
+back. A release tag (`v1.2.3`) tags the images main already published for that commit, without
+rebuilding them, so production runs the image dev ran.
 
 Publishing goes through the flake's apps, so CI and a local run push the same way. Each app does one
-operation, and which branch publishes and which tags move is the workflow's to decide.
+operation, and which refs publish and which tags move is the workflow's to decide.
 
 ### U-ACTIONS-PIN: Pin every action
 
@@ -164,18 +146,18 @@ action to the rev `flake.lock` locks the framework at.
   - CI: the `actions` flake check fails on a framework action at another rev.
   - Review: look for a third-party action pinned to a tag or branch.
 
-### U-PUBLISH-JOBS: Only main and release tags publish
+### U-PUBLISH-JOBS: Only the publishing refs publish
 
-Publish jobs run only for main and release tags, and only those refs can get the registry
-credentials.
+A publish job runs only on the refs the project publishes from, such as main and release tags, and
+only those refs can get the registry credentials.
 
 - **Level**: must.
 - **Why**:
-  - A branch can't push an image that main's tags or a release could then point at.
+  - A branch or pull request can't push an image a deploy could then pick up.
 - **How to check**: manual.
   - Review: look for a publish job another ref can trigger, such as through `workflow_dispatch`, and
-    for registry credentials not limited to main and release tags, by a GitHub environment or an
-    OIDC provider's condition.
+    for registry credentials not limited to the publishing refs, by a GitHub environment or an OIDC
+    provider's condition.
 - **Exceptions**: on Forgejo, which can't scope a secret to refs, the credentials are readable by
   anyone who can push.
 
