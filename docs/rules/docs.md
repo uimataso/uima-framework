@@ -217,8 +217,8 @@ intra-doc link, such as ``[`SimulatedClock`]``, but not the item being documente
   - CI: the `doc` flake check runs `cargo doc` on private items too, with rustdoc's warnings as
     errors, so it fails on an intra-doc link that doesn't resolve.
   - Review: look for a value or another identifier without backticks, an item named in backticks
-    without a link, or a link in an item `cargo doc` leaves out, such as a test, or a binary named
-    like its package's library.
+    without a link, or a link in an item `cargo doc` leaves out, such as a `#[doc(hidden)]` item, a
+    test, or a binary named like its package's library.
 - **Example**:
 
   ```rust
