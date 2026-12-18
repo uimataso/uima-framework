@@ -478,7 +478,7 @@ mod tests {
         (sqlite, store)
     }
 
-    /// As writes take turns, a claim sees none of the tasks another took.
+    /// Writes take turns, so a claim sees none of the tasks another took.
     async fn claims_at_once_never_take_one_task_twice(sqlite: &TestSqlite) {
         let (_, store) = isolated(sqlite).await;
         for i in 0..50 {

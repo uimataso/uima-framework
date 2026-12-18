@@ -808,8 +808,7 @@ mod tests {
         );
     }
 
-    /// A refresh of a sign-in a transaction revoked waits for it, and finds it gone
-    /// once it commits.
+    /// It finds the sign-in gone once the transaction commits.
     async fn a_refresh_waits_for_a_transaction_that_revoked_its_sign_in(postgres: &TestPostgres) {
         let (postgres, store) = isolated(postgres).await;
         let now = Timestamp::from_second(1_798_761_600).unwrap();

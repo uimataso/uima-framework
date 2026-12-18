@@ -117,10 +117,8 @@ async fn revoke_subject_on_a_transaction_signs_out_once_it_commits(sqlite: &Test
     }
 }
 
-/// Two refreshes of one token, each on a transaction, as a client sends them at
-/// once.
-///
-/// The second begins once the first commits, then takes the token within the grace.
+/// A client sends them so, and the second begins once the first commits, then takes
+/// the token within the grace.
 async fn refreshes_of_one_token_on_two_transactions_at_once_each_get_a_token(sqlite: &TestSqlite) {
     let (sqlite, store) = isolated(sqlite).await;
     let now = Timestamp::from_second(1_798_761_600).unwrap();
@@ -184,8 +182,7 @@ async fn a_reuse_found_on_a_transaction_rolls_back_with_it(sqlite: &TestSqlite) 
     );
 }
 
-/// A refresh of a sign-in a transaction revoked waits for it, and finds it gone
-/// once it commits.
+/// It finds the sign-in gone once the transaction commits.
 async fn a_refresh_waits_for_a_transaction_that_revoked_its_sign_in(sqlite: &TestSqlite) {
     let (sqlite, store) = isolated(sqlite).await;
     let now = Timestamp::from_second(1_798_761_600).unwrap();

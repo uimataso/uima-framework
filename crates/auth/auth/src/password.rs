@@ -468,8 +468,8 @@ mod tests {
         check!(hasher.inner.at_once.available_permits() == cpus);
     }
 
-    /// A hash checks at its own parameters, so one from an earlier hasher still
-    /// verifies, and a match gives the password hashed anew at the hasher's.
+    /// A hash from an earlier hasher still verifies, and a match gives the password
+    /// hashed anew at the hasher's.
     #[tokio::test]
     async fn a_hash_verifies_at_its_own_parameters() {
         // "correct horse" hashed by libargon2's `argon2` command, the reference implementation,
@@ -497,8 +497,8 @@ mod tests {
         }
     }
 
-    /// A password is hashed and checked in its NFKC form, so the forms of one password
-    /// that keyboards and IMEs type all verify against each other.
+    /// Keyboards and IMEs type different forms of one password, and each is hashed and
+    /// checked in its NFKC form.
     #[tokio::test]
     async fn nfkc_equivalent_forms_verify_against_each_other() {
         let hasher = fast_hasher();
@@ -522,7 +522,7 @@ mod tests {
     }
 
     /// The form hashed is NFKC itself, not just a form `hash` and `verify` agree on, so
-    /// a hash of the NFKC bytes of a composed password verifies the decomposed one.
+    /// the hash verifies the decomposed password too.
     #[tokio::test]
     async fn a_hash_of_the_nfkc_bytes_verifies() {
         let hasher = fast_hasher();
@@ -538,8 +538,8 @@ mod tests {
         check!(verified == Verified::Match);
     }
 
-    /// A rehash hashes the NFKC form too, so after a sign-in typed in full-width moves
-    /// a user to the hasher's parameters, the half-width form still verifies.
+    /// After a sign-in typed in full-width moves a user to the hasher's parameters, the
+    /// half-width form still verifies.
     #[tokio::test]
     async fn a_rehash_hashes_the_nfkc_form() {
         // Other parameters than `fast_hasher`'s, m=8, so its hashes need a rehash.
@@ -552,8 +552,7 @@ mod tests {
         check!(hasher.verify(&password("ABC123"), Some(&new)).await == Verified::Match);
     }
 
-    /// A hash made from a password's bytes as typed, not its NFKC form, doesn't verify
-    /// when the two differ, as there is no fallback to the form typed.
+    /// There is no fallback to the form typed.
     #[tokio::test]
     async fn a_hash_of_the_un_normalized_password_does_not_verify() {
         let hasher = fast_hasher();
@@ -572,7 +571,7 @@ mod tests {
     }
 
     /// A password's 1024 characters are counted as typed, and its NFKC form can be many
-    /// times longer, which still hashes.
+    /// times longer.
     #[tokio::test]
     async fn a_password_that_nfkc_lengthens_still_hashes() {
         let hasher = fast_hasher();
@@ -585,9 +584,8 @@ mod tests {
         check!(hasher.verify(&shorter, Some(&hash)).await == Verified::Mismatch);
     }
 
-    /// A match is rehashed when the hash differs from the hasher's own in any of
-    /// algorithm, version, memory, passes, lanes, output length or associated data, and
-    /// only then.
+    /// A difference in any of algorithm, version, memory, passes, lanes, output length
+    /// or associated data counts, and nothing else does.
     #[tokio::test]
     async fn a_match_is_rehashed_when_the_hash_is_not_at_the_hasher_s_parameters() {
         let at = |algorithm, version, params: Params| {
@@ -710,8 +708,7 @@ mod tests {
         check!(params(&hasher.inner.missing) == params(&hash));
     }
 
-    /// With no hash, `verify` runs Argon2 as with a wrong password, so the time doesn't
-    /// tell whether the user exists.
+    /// `verify` runs Argon2 then too, so the time doesn't tell whether the user exists.
     ///
     /// The bound is loose, since parallel tests skew the times.
     #[tokio::test]
@@ -737,8 +734,6 @@ mod tests {
         );
     }
 
-    /// A hash runs on a blocking thread, so other tasks on the runtime's thread go on
-    /// meanwhile.
     #[tokio::test(flavor = "current_thread")]
     async fn hashing_leaves_the_runtime_s_thread_to_other_tasks() {
         let hasher = PasswordHasher::new();
@@ -761,7 +756,6 @@ mod tests {
         check!(ticks > 100);
     }
 
-    /// Past its limit, a hash waits for one running to finish.
     #[tokio::test]
     async fn hashes_beyond_the_limit_wait_their_turn() {
         let params = Params::new(8, 1, 1, None).unwrap();
@@ -782,8 +776,7 @@ mod tests {
         check!(hasher.verify(&typed, Some(&hash)).await == Verified::Match);
     }
 
-    /// A hash keeps its turn until Argon2 finishes, even when its caller gives up on
-    /// it, since the CPU is still busy.
+    /// It does even when its caller gives up on it, since the CPU is still busy.
     ///
     /// The windows suit a debug build, where the hash takes most of a second.
     #[tokio::test]
@@ -803,7 +796,7 @@ mod tests {
         assert!(let Verified::Rehashed(_) = verified);
     }
 
-    /// A rehash runs in its verify's turn, so it counts toward the limit.
+    /// It counts toward the limit.
     #[tokio::test]
     async fn a_rehash_runs_in_its_verify_s_turn() {
         // Other parameters than `fast_hasher`'s, m=8, so its hashes need a rehash.
