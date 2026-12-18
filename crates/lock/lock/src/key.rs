@@ -44,7 +44,7 @@ impl LockKey {
         Ok(Self(Cow::Owned(key)))
     }
 
-    /// The key `key`.
+    /// The key `key`, checked as [`new`](Self::new) checks it.
     ///
     /// # Panics
     ///

@@ -24,8 +24,8 @@ mod try_lock;
 
 const TTL: Ttl = Ttl::from_secs(3);
 
-/// How long a test waits for an event, longer than any test waits, so one that
-/// never sees its event fails instead of hanging.
+/// How long a test waits for an event, longer than any event takes to come, so one
+/// that never sees its event fails instead of hanging.
 const GIVE_UP: Duration = Duration::from_secs(3600);
 
 /// How a [`Faulty`] store extends leases.

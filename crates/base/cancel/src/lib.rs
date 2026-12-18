@@ -20,7 +20,7 @@
 
 use std::future::Future;
 
-/// A token that stops work when cancelled, whose clones share the same state.
+/// A token that tells work to stop, whose clones share the same state.
 #[derive(Clone, Debug, Default)]
 pub struct CancelToken(tokio_util::sync::CancellationToken);
 

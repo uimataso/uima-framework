@@ -136,7 +136,7 @@ impl TaskKind {
     /// The longest kind.
     pub const MAX_LEN: usize = 63;
 
-    /// The kind `kind`.
+    /// The kind `kind`, checked against the type's rule.
     ///
     /// # Panics
     ///
