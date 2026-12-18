@@ -19,7 +19,8 @@ Every project's `justfile` has these recipes, and adds its own (such as `run`) b
 | `ci`         | the whole gate, `nix flake check` then `test` with the CI test profile; CI runs this one |
 
 A recipe for one kind of check or test is named `check-*` or `test-*`, and `check` or `test` runs
-it. `nix flake check` also builds a service.
+it. `nix flake check` also runs `cargo doc` with rustdoc's warnings as errors, in its `doc` check,
+and builds a service.
 
 ### U-RECIPES: A project has the shared recipes
 
@@ -215,7 +216,8 @@ two crates' `disallowed-types`, go in one list.
   - Review: look for a project whose `clippy.toml` lacks an entry from, or changes an entry of, the
     `# Clippy` list of a crate it uses.
 - **Exceptions**: this repo's crates that implement those wrappers need the banned items, so its
-  `clippy.toml` has only `disallowed-macros`.
+  `clippy.toml` has `disallowed-macros` and `uima-time`'s list, with an `expect` where a crate needs
+  a banned time item, but not the other crates' lists.
 - **Example**:
 
   ```toml

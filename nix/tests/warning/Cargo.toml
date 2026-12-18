@@ -1,4 +1,5 @@
-# A crate with a clippy warning in its tests, so the clippy check must fail.
+# A crate with a clippy warning in its tests and a rustdoc warning, so the clippy and doc
+# checks must fail.
 [package]
 name = "warning"
 version = "0.1.0"

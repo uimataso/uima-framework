@@ -214,8 +214,11 @@ intra-doc link, such as ``[`SimulatedClock`]``, but not the item being documente
 - **How to check**: partly automated.
   - Lint: clippy's `doc_markdown` rejects a CamelCase or snake_case word outside backticks, unless
     clippy's defaults or `doc-valid-idents` in `clippy.toml` name it.
-  - Review: look for a value or another identifier without backticks, and for an item named in
-    backticks without a link.
+  - CI: the `doc` flake check runs `cargo doc` with rustdoc's warnings as errors, so it fails on an
+    intra-doc link that doesn't resolve in an item the crate's docs show.
+  - Review: look for a value or another identifier without backticks, an item named in backticks
+    without a link, or a link in an item `cargo doc` leaves out, such as a private one or a `pub`
+    one in a private module, a test, or a binary named like its package's library.
 - **Example**:
 
   ```rust

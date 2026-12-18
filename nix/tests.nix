@@ -120,6 +120,7 @@ let
       expr = lib.attrNames service.checks;
       expected = [
         "clippy"
+        "doc"
         "fixture"
         "formatting"
       ];
@@ -514,11 +515,15 @@ let
     fi
     echo "$STUB_BODY"
   '';
-  # The build of `drv` fails, with `text` in its log.
+  # The build of `drv` fails, with `text` in its log. `text` is a string, or a
+  # list of strings that must all be there.
   failsWith =
     text: drv:
+    let
+      log = "${pkgs.testers.testBuildFailure drv}/testBuildFailure.log";
+    in
     pkgs.runCommand "fails-with" { } ''
-      grep -qF ${lib.escapeShellArg text} ${pkgs.testers.testBuildFailure drv}/testBuildFailure.log
+      ${lib.concatMapStrings (line: "grep -qF -e ${lib.escapeShellArg line} ${log}\n") (lib.toList text)}
       touch $out
     '';
 
@@ -1063,6 +1068,17 @@ in
         name = "warning";
         root = ./tests/warning;
       }).checks.clippy;
+
+  # rustdoc's warnings are errors, and the failure names the rule. A crate
+  # with a link that doesn't resolve fails the check, for that link.
+  test-doc =
+    failsWith [ "unresolved link to `Missing`" "U-DOC-LINKS" ]
+      (uimaLib.mkRustProject {
+        self.outPath = ./tests/warning;
+        inherit (pkgs.stdenv.hostPlatform) system;
+        name = "warning";
+        root = ./tests/warning;
+      }).checks.doc;
 
   # The dev shell's pkg-config finds the `nativeLibs`, and only them.
   test-dev-shell =
