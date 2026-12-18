@@ -3,7 +3,7 @@
 What a project's repo has around its code. These rules hold for every project, this repo included,
 which follows the parts that apply to a library. A test fixture's project, such as those under
 `nix/tests/`, isn't a project here. The steps to set up and maintain a service's repo are the
-[`new-service` skill](../../.claude/skills/new-service/SKILL.md).
+[`new-service` skill](../../skills/new-service/SKILL.md).
 
 ## Recipes
 
@@ -124,33 +124,14 @@ out.
 ## Build
 
 The flake functions in [`nix/lib.nix`](../../nix/lib.nix), `mkRustService` for a service and
-`mkRustProject` for a library, build with [crane]; their parameters are listed there. The build sees
-only the Rust sources and Cargo files, so a project passes any other file it reads, such as
-`migrations/`, through `extraSrc`. Tests don't run in the build.
+`mkRustProject` for a library, build with [crane]; their parameters, and the apps that publish a
+service's images, are listed there. The build sees only the Rust sources and Cargo files, so a
+project passes any other file it reads, such as `migrations/`, through `extraSrc`. Tests don't run
+in the build.
 
-The build sets `BUILD_SHA` to the commit's first 12 hex digits, with `-dirty` added for uncommitted
-changes. The image tag uses the same 12 digits. An app reads it with `option_env!("BUILD_SHA")`,
-falling back to `"unknown"` for a build outside nix.
-
-### U-BUILD-SHA: A library never reads `BUILD_SHA`
-
-A library never reads `BUILD_SHA`, but takes the sha as a value from the app.
-
-- **Level**: must.
-- **Why**:
-  - A library is built with the app's dependencies, so its value would be fixed then.
-- **How to check**: manual.
-  - Review: look for `BUILD_SHA` in a library crate.
-
-### U-RUSTLS: TLS is rustls
-
-A project's TLS is rustls, never OpenSSL.
-
-- **Level**: must.
-- **Why**:
-  - Neither the build nor the image needs a system library.
-- **How to check**: manual.
-  - Review: look for a package named `openssl`, `openssl-sys` or `native-tls` in `Cargo.lock`.
+The build sets `BUILD_SHA` to the commit's short sha, which also tags the images. An app reads it
+with `option_env!("BUILD_SHA")`, falling back to `"unknown"` for a build outside nix. A library
+takes the sha as a value from the app, since it's built with the app's dependencies.
 
 ## Image
 
@@ -171,22 +152,14 @@ and never debugging tools.
 
 ## CI
 
-Each project's workflow runs on its own CI host, in three stages:
-
-1. **Every push** to a branch runs `nix develop -c just ci`, and so does each push to main that
-   changes a file the images are built from. A push to main changing only other files, such as docs,
-   was checked on its branch.
-2. **Main**: publish the images under the build sha, then move the project's moving tag, such as
-   `latest`, only while the commit is still main's tip, so a slow run can't move it back. A failed
-   or dropped run leaves the tag where it was until a later run of the tip moves it. Then the
-   project's own deploy steps, if any.
-3. **A release tag** (`v1.2.3`) tags the images main already published for that commit as `1.2.3`,
-   without rebuilding them, so production runs the image dev ran.
+Each project's workflow runs `nix develop -c just ci` on every push to a branch, and on a push to
+main that changes a file the images are built from. Main then publishes the images under the build
+sha, and moves the project's moving tag, such as `latest`, only while the commit is still main's
+tip, so a slow run can't move it back. A release tag (`v1.2.3`) tags the images main already
+published for that commit, without rebuilding them, so production runs the image dev ran.
 
 Publishing goes through the flake's apps, so CI and a local run push the same way. Each app does one
-operation, and which branch publishes and which tags move is the workflow's to decide. They are
-wired up in [`nix/lib.nix`](../../nix/lib.nix), and each is defined and described in its own
-`nix/<app>.nix`.
+operation, and which branch publishes and which tags move is the workflow's to decide.
 
 ### U-ACTIONS-PIN: Pin every action
 
@@ -216,18 +189,6 @@ credentials.
 - **Exceptions**: on Forgejo, which can't scope a secret to refs, the credentials are readable by
   anyone who can push.
 
-### U-TAG-CONCURRENCY: Tag jobs share a group, publishing stays out of it
-
-The jobs that move tags, with `move-tag` or a release's `tag-image`, share one `concurrency` group,
-and publishing is a job of its own outside it.
-
-- **Level**: must.
-- **Why**:
-  - Two runs can't move a tag in the wrong order.
-  - Every commit on main still gets its images, even when a host drops a queued tag job.
-- **How to check**: manual.
-  - Review: look for a tag job outside the group, or publishing inside it.
-
 ### U-CI-TIMEOUT: Every CI job has a timeout
 
 Every job in a workflow has a timeout.
@@ -242,10 +203,8 @@ Every job in a workflow has a timeout.
 
 ## Formatting
 
-Every file in the repo is formatted, not only Rust, with [treefmt] through [treefmt-nix], from the
-formatters `treefmt.nix` lists. This repo's rustfmt runs with its defaults. The flake functions turn
-`treefmt.nix` into `nix fmt`, a `formatting` check and a `treefmt` in the dev shell, and add a
-`cargo-sort` program for `treefmt.nix` to enable.
+Every file in the repo is formatted, not only Rust, with [treefmt] from `treefmt.nix`, which the
+flake functions turn into `nix fmt` and the `formatting` check.
 
 ## Lints
 
@@ -268,16 +227,6 @@ A project's `[workspace.lints]` is a copy of this repo's in [`Cargo.toml`](../..
   - CI: in this repo, `test-crate-lints` fails on a crate without `[lints] workspace = true`.
   - Review: look for a lint table that differs from this repo's, or a crate in another project
     without `workspace = true`.
-
-### U-EXPECT: Silence a lint with `expect`
-
-By default, silence a lint with `#[expect(lint, reason = "...")]`, not `#[allow(...)]`.
-
-- **Level**: should.
-- **Why**:
-  - Once the lint no longer fires, `expect` warns, so the attribute doesn't outlive its reason.
-- **How to check**: manual.
-  - Review: look for `#[allow(...)]`.
 
 ### U-CLIPPY-TOML: `clippy.toml` bans what the framework replaces
 
@@ -308,40 +257,6 @@ two crates' `disallowed-types`, go in one list.
   ]
   ```
 
-## Tests
-
-The tests run with [nextest], and the doctests with `cargo test --doc`, which nextest doesn't run,
-both with every feature on. They run in the dev shell, not in `nix flake check`, so they can reach
-Docker and the project's other tools. A flake check named `test-*` is a test nix runs, and
-`just test` builds it with the rest.
-
-### U-MIGRATIONS-LOCK: Lock the migrations
-
-A project's own `migrations/` has a committed `migrations.lock`, and a test checks it with
-`uima-migrations-lock`'s `check_migrations_lock`.
-
-- **Level**: must.
-- **Why**:
-  - A merged migration can't change unnoticed, and two branches can't merge migrations with the same
-    number.
-- **How to check**: partly automated.
-  - Test: `check_migrations_lock` fails when a migration differs from the lock.
-  - Review: look for a project's `migrations/` without the lock or its test.
-- **Exceptions**: migrations a test reads as data, under `testdata/`.
-
-### U-PROPTEST-REGRESSIONS: Commit proptest's regressions
-
-A project commits the `proptest-regressions/` files.
-
-- **Level**: must.
-- **Why**:
-  - A case that once failed runs every time.
-- **How to check**: manual.
-  - Review: look for `proptest-regressions` in `.gitignore`, or a failing case's file left out of a
-    commit.
-
 [crane]: https://crane.dev
-[nextest]: https://nexte.st
 [rust-overlay]: https://github.com/oxalica/rust-overlay
 [treefmt]: https://github.com/numtide/treefmt
-[treefmt-nix]: https://github.com/numtide/treefmt-nix
