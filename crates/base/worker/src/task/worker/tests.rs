@@ -290,6 +290,40 @@ async fn a_write_that_isn_t_made_is_logged_and_the_task_runs_again_later() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_task_s_run_ends_by_its_timeout_from_when_it_was_claimed() {
+    let (store, worker, _) = setup(config());
+    store.add("slow").await;
+    *store.answers_take.lock().unwrap() = secs(5);
+    let logs = LogCapture::start();
+
+    run_until(worker, async {
+        tokio::time::sleep(config().timeout.get() + secs(1)).await;
+        let timed_out = logged(&logs, Level::WARN, "task failed");
+        assert!(let [timed_out] = &timed_out[..]);
+        check!(timed_out.fields["error"] == "timed out after 10s");
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_task_s_write_ends_by_the_end_of_its_claim() {
+    let config = Config {
+        poll: Poll::from_secs(60 * 60),
+        ..config()
+    };
+    let (store, worker, _) = setup(config);
+    store.add("ok").await;
+    // The answer comes 20 seconds into the claim, which ends at 40.
+    *store.answers_take.lock().unwrap() = secs(20);
+    *store.writes_take.lock().unwrap() = secs(25);
+    let logs = LogCapture::start();
+
+    run_for(worker, secs(50)).await;
+
+    check!(logs.has_message(Level::WARN, "failed to complete a task in time"));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_claim_lasts_past_the_timeout_for_writing_what_came_of_the_run() {
     let (store, worker, _) = setup(config());
     store.add("slow").await;
@@ -817,6 +851,8 @@ struct Inner {
     tasks: MemoryTaskStore,
     claims_fail: Mutex<Option<FailureKind>>,
     claims_take: Mutex<Duration>,
+    /// How long a claim's answer takes after the claim is made.
+    answers_take: Mutex<Duration>,
     reads_panic: AtomicBool,
     stats_take: Mutex<Duration>,
     writes_fail: AtomicBool,
@@ -879,7 +915,10 @@ impl TaskStore for Store {
         if let Some(fails) = *self.claims_fail.lock().unwrap() {
             return Err(down(fails));
         }
-        self.tasks.claim(kind, limit, lease).await
+        let claimed = self.tasks.claim(kind, limit, lease).await;
+        let answers_take = *self.answers_take.lock().unwrap();
+        tokio::time::sleep(answers_take).await;
+        claimed
     }
 
     async fn complete(&self, claim: &Claim) -> PortResult<Written> {

@@ -41,7 +41,8 @@ const ASKED_SPREAD: f64 = 0.1;
 pub struct Config {
     /// How many times a task runs before it is given up.
     pub max_attempts: MaxAttempts,
-    /// How long a task's run may take, after which it is dropped and counts as failed.
+    /// How long a task's run may take from its claim, after which it is dropped and
+    /// counts as failed.
     pub timeout: Timeout,
     /// How many tasks the worker runs at once.
     pub concurrency: Concurrency,
@@ -199,7 +200,7 @@ impl<S: TaskStore, H: Handler> Subsystem for Worker<S, H> {
                         false => now + config.poll.get(),
                     };
                     for task in claimed {
-                        running.spawn(Arc::clone(&shared).settle(task));
+                        running.spawn(Arc::clone(&shared).settle(task, now));
                     }
                     continue;
                 }
@@ -216,7 +217,7 @@ impl<S: TaskStore, H: Handler> Subsystem for Worker<S, H> {
         };
         tokio::join!(stats, claims);
 
-        // The tasks it runs end by then, as each ends within its timeout and a write's margin.
+        // The tasks it runs end by then, as each ends by the end of its claim.
         let stop_by = Instant::now() + lease;
         while let Some(settled) = running.join_next().await {
             log_panic(task_kind, settled);
@@ -257,10 +258,15 @@ impl<S: TaskStore, H: Handler> Shared<S, H> {
         Vec::new()
     }
 
-    /// Runs `task` and writes what came of it, or settles it without running when it
-    /// can't run.
-    async fn settle(self: Arc<Self>, task: ClaimedTask) {
+    /// Runs `task`, claimed at `claimed`, and writes what came of it, or settles it
+    /// without running when it can't run.
+    ///
+    /// Its run ends by its timeout from `claimed`, and its write by the end of its
+    /// claim, as the store started the claim no sooner.
+    async fn settle(self: Arc<Self>, task: ClaimedTask, claimed: Instant) {
         let ClaimedTask { claim, payload } = task;
+        let timeout = self.config.timeout.get();
+        let by = claimed + timeout + LEASE_MARGIN;
         if claim.attempt > self.config.max_attempts.get() {
             let (task_kind, task_id, attempt) = fields(H::Task::KIND, &claim);
             error!(
@@ -268,7 +274,7 @@ impl<S: TaskStore, H: Handler> Shared<S, H> {
                 task_id, attempt, "task given up, as it was claimed past its last attempt"
             );
             let error = anyhow::anyhow!("claimed past its last attempt");
-            self.write(&claim, Write::GiveUp(&error)).await;
+            self.write(&claim, Write::GiveUp(&error), by).await;
             return;
         }
         // The task's `Deserialize` may panic too.
@@ -276,37 +282,36 @@ impl<S: TaskStore, H: Handler> Shared<S, H> {
         let task = match read {
             Ok(Ok(task)) => task,
             Ok(Err(unreadable)) => {
-                self.fail(claim, Failed::Bug(unreadable.into())).await;
+                self.fail(claim, Failed::Bug(unreadable.into()), by).await;
                 return;
             }
             Err(panic) => {
-                self.fail(claim, Failed::Bug(panic_error(panic))).await;
+                self.fail(claim, Failed::Bug(panic_error(panic)), by).await;
                 return;
             }
         };
 
-        let timeout = self.config.timeout.get();
         // Called inside the caught future, so a panic before `handle` gives its future is caught
         // too.
         let ran = AssertUnwindSafe(async {
-            tokio::time::timeout(timeout, self.handler.handle(task)).await
+            tokio::time::timeout_at(claimed + timeout, self.handler.handle(task)).await
         })
         .catch_unwind()
         .await;
         let failed = match ran {
             Ok(Ok(Ok(()))) => {
-                self.write(&claim, Write::Complete).await;
+                self.write(&claim, Write::Complete, by).await;
                 return;
             }
             Ok(Ok(Err(error))) => Failed::Error(error),
             Ok(Err(_)) => Failed::Error(anyhow::anyhow!("timed out after {timeout:?}")),
             Err(panic) => Failed::Bug(panic_error(panic)),
         };
-        self.fail(claim, failed).await;
+        self.fail(claim, failed, by).await;
     }
 
-    /// Retries the task of `claim`, or gives it up after its last attempt.
-    async fn fail(&self, claim: Claim, failed: Failed) {
+    /// Retries the task of `claim`, or gives it up after its last attempt, by `by`.
+    async fn fail(&self, claim: Claim, failed: Failed, by: Instant) {
         let (task_kind, task_id, attempt) = fields(H::Task::KIND, &claim);
         let (error, bug) = match failed {
             Failed::Error(error) => (error, false),
@@ -321,7 +326,7 @@ impl<S: TaskStore, H: Handler> Shared<S, H> {
                 error = &*error,
                 "task given up after its last attempt"
             );
-            self.write(&claim, Write::GiveUp(&error)).await;
+            self.write(&claim, Write::GiveUp(&error), by).await;
             return;
         }
 
@@ -331,19 +336,19 @@ impl<S: TaskStore, H: Handler> Shared<S, H> {
         } else {
             warn!(task_kind, task_id, attempt, error = &*error, retry_in = ?delay, "task failed");
         }
-        self.write(&claim, Write::Retry(delay, &error)).await;
+        self.write(&claim, Write::Retry(delay, &error), by).await;
     }
 
-    /// Makes `write` to the task of `claim` within the claim's margin, and logs it when
-    /// it isn't made.
-    async fn write(&self, claim: &Claim, write: Write<'_>) {
+    /// Makes `write` to the task of `claim` by `by`, and logs it when it isn't made.
+    async fn write(&self, claim: &Claim, write: Write<'_>, by: Instant) {
         let store = &self.store;
         let (what, written) = match write {
-            Write::Complete => ("complete", in_time(store.complete(claim)).await),
-            Write::Retry(delay, error) => {
-                ("retry", in_time(store.retry(claim, delay, &**error)).await)
-            }
-            Write::GiveUp(error) => ("give up", in_time(store.give_up(claim, &**error)).await),
+            Write::Complete => ("complete", in_time(by, store.complete(claim)).await),
+            Write::Retry(delay, error) => (
+                "retry",
+                in_time(by, store.retry(claim, delay, &**error)).await,
+            ),
+            Write::GiveUp(error) => ("give up", in_time(by, store.give_up(claim, &**error)).await),
         };
         let (task_kind, task_id, attempt) = fields(H::Task::KIND, claim);
         match written {
@@ -513,9 +518,10 @@ fn spread(claim: &Claim) -> f64 {
     (x >> 11) as f64 / (1_u64 << 53) as f64
 }
 
-/// `written`, unless it outlasts the claim's margin past the task's run.
+/// `written`, unless it isn't made by `by`.
 async fn in_time(
+    by: Instant,
     written: impl Future<Output = PortResult<Written>>,
 ) -> Option<PortResult<Written>> {
-    tokio::time::timeout(LEASE_MARGIN, written).await.ok()
+    tokio::time::timeout_at(by, written).await.ok()
 }
