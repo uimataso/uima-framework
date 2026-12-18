@@ -307,13 +307,12 @@ links the place that holds it, so a change there finds the copy.
   - A change is made in one place, so two sections, or a doc and the file it describes, can't
     disagree; a wrong doc is worse than none.
   - A doc without the details that change often, or that the reader doesn't need, has less to go
-    wrong.
-  - A list of what a rule applies to goes stale as things are added; a rule that names their kind
-    holds for whatever is added later.
+    wrong, and a rule that names the kind of thing it applies to, not a list, holds for whatever is
+    added later.
 - **How to check**: manual.
   - Review: look for a sentence that restates another section's, a copied recipe, dependency list or
-    config block, a detail that will soon go stale, such as a version or a count, and a list of the
-    services, crates or files a rule applies to.
+    config block, a list of the services, crates or files a rule applies to, and a detail that will
+    soon go stale, such as a version or a count.
 - **Example**:
 
   ```markdown
