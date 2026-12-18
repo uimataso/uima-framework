@@ -355,15 +355,4 @@ A project's own `migrations/` has a committed `migrations.lock`, and a test chec
   - Review: look for a project's `migrations/` without the lock or its test.
 - **Exceptions**: migrations a test reads as data, under `testdata/`.
 
-### U-PROPTEST-REGRESSIONS: Commit proptest's regressions
-
-A project commits the `proptest-regressions/` files.
-
-- **Level**: must.
-- **Why**:
-  - A case that once failed runs every time.
-- **How to check**: manual.
-  - Review: look for `proptest-regressions` in `.gitignore`, or a failing case's file left out of a
-    commit.
-
 [nextest]: https://nexte.st
