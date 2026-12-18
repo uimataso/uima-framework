@@ -103,10 +103,10 @@ let
       ++ lib.optional (
         role == "impl" && lib.length clients != 1
       ) "U-FW-PORT-SPLIT: ${name}: impl must depend on one client, not ${toString (lib.length clients)}"
-      # U-FW-ROLE already reports one on a crate of another role.
+      # Only the ones U-FW-ROLE allows, as it reports the rest.
       ++ lib.optionals (name == "uima-testing") (
         map (dep: "U-FW-TESTING: ${name}: must not depend on ${dep}, a crate of this repo") (
-          lib.filter (dep: roles.${dep} == "helper") localDeps
+          lib.filter (dep: roles.${dep} != null && lib.elem roles.${dep} mayDependOn.${role}) localDeps
         )
       )
       ++ (

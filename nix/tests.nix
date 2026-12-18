@@ -488,12 +488,20 @@ let
             dependencies.i = { };
           };
         };
+        asWiring = {
+          i.role = "inside";
+          uima-testing = {
+            role = "wiring";
+            dependencies.i = { };
+          };
+        };
       };
       expected = {
         onHelper = [ "U-FW-TESTING: uima-testing: must not depend on h, a crate of this repo" ];
         onLibrary = [ ];
         otherHelper = [ ];
         onInside = [ "U-FW-ROLE: uima-testing: helper must not depend on i, which is inside" ];
+        asWiring = [ "U-FW-TESTING: uima-testing: must not depend on i, a crate of this repo" ];
       };
     };
     # A crate without a role isn't also reported by the crates that depend on
