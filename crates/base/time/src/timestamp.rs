@@ -2,8 +2,9 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 
-/// The [`Duration`] between two timestamps, and a timestamp in seconds. The
-/// `_since` methods are named after [`std::time::Instant`]'s.
+/// The [`Duration`] between two timestamps, and a timestamp in seconds.
+///
+/// The `_since` methods are named after [`std::time::Instant`]'s.
 pub trait TimestampExt {
     /// How long after `earlier` this is, or `None` when it's before `earlier`.
     fn checked_duration_since(self, earlier: Timestamp) -> Option<Duration>;
@@ -15,6 +16,7 @@ pub trait TimestampExt {
     fn abs_duration_between(self, other: Timestamp) -> Duration;
 
     /// Seconds since the Unix epoch, with the fraction, and negative before the epoch.
+    ///
     /// Metrics hold points in time this way.
     fn unix_seconds(self) -> f64;
 }

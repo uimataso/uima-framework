@@ -92,7 +92,9 @@ impl Builder {
     }
 
     /// Whether to print each event on stdout as one line, with every newline in it as
-    /// `\n`. Off by default.
+    /// `\n`.
+    ///
+    /// Off by default.
     ///
     /// For a log collector that reads line by line, which takes each line of a panic's
     /// message or an error's `Debug` as an event of its own.
@@ -231,8 +233,10 @@ fn log_panic(info: &PanicHookInfo<'_>, backtrace: &Backtrace) {
 }
 
 /// Returns `rust_log` as the filter, or `default` when `rust_log` is unset, blank
-/// or invalid. An invalid `rust_log` also returns its error, for the caller to log
-/// once the subscriber is up.
+/// or invalid.
+///
+/// An invalid `rust_log` also returns its error, for the caller to log once the
+/// subscriber is up.
 ///
 /// # Panics
 ///

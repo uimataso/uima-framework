@@ -131,7 +131,9 @@ pub struct LockGuard {
 
 impl LockGuard {
     /// Cancelled once the lock is lost, as the [`LockDriver`] counts it, or the driver
-    /// stops or is dropped. Also once the guard is released or dropped.
+    /// stops or is dropped.
+    ///
+    /// Also once the guard is released or dropped.
     ///
     /// The work it guards stops early once it is.
     pub fn lost(&self) -> &CancelToken {

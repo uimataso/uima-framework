@@ -55,8 +55,9 @@ mod tests;
 /// How often the server drains the histograms' samples, which otherwise pile up
 /// until a scrape.
 const UPKEEP_EVERY: Duration = Duration::from_secs(5);
-/// How long the server waits, once cancelled, for its connections to finish. Within
-/// Prometheus' default scrape timeout of 10 s.
+/// How long the server waits, once cancelled, for its connections to finish.
+///
+/// Within Prometheus' default scrape timeout of 10 s.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 /// The exporter's setup, installed once for the whole process.

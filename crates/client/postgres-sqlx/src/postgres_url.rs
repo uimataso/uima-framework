@@ -198,15 +198,20 @@ pub enum PostgresUrlErrorKind {
     /// No database as its path, as in `postgres://host` or `postgres://host/`.
     NoDatabase,
     /// A path of more than one segment, such as `/a/b` or `/a%2Fb`, where one names the
-    /// database. It leaves the path out.
+    /// database.
+    ///
+    /// It leaves the path out.
     PathSegments,
     /// An unencoded `@` after the host, which is where a password with an unencoded
-    /// `/`, `?` or `#` ends up, out of the mask's reach. Write one in a database or
-    /// query as `%40`.
+    /// `/`, `?` or `#` ends up, out of the mask's reach.
+    ///
+    /// Write one in a database or query as `%40`.
     UnencodedAt,
     /// A query key other than [`QUERY_KEYS`](PostgresUrl::QUERY_KEYS), such as
     /// `password` or `dbname`, which would override the URL or hide a password from the
-    /// mask. It leaves the key out.
+    /// mask.
+    ///
+    /// It leaves the key out.
     QueryKey,
     /// A fragment, which a Postgres URL has no use for.
     Fragment,

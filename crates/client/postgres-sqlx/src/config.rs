@@ -57,8 +57,9 @@ impl Default for PostgresConfig {
 
 impl PostgresConfig {
     /// Reads `{prefix}_MAX_CONNECTIONS`, `{prefix}_ACQUIRE_TIMEOUT` and
-    /// `{prefix}_LOCK_TIMEOUT`, each falling back to `self`'s value. The timeouts are
-    /// lengths such as `5s`.
+    /// `{prefix}_LOCK_TIMEOUT`, each falling back to `self`'s value.
+    ///
+    /// The timeouts are lengths such as `5s`.
     ///
     /// # Errors
     ///

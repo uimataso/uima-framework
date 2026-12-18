@@ -213,8 +213,9 @@ pub enum Verified {
     Match,
     /// It matched a hash at other parameters than the hasher's; store this new one in
     /// its place, only where the user's hash is still the one checked, so a password
-    /// changed since isn't undone. Dropping it only leaves the user's hash at the old
-    /// parameters.
+    /// changed since isn't undone.
+    ///
+    /// Dropping it only leaves the user's hash at the old parameters.
     Rehashed(HashedPassword),
     /// It isn't, or there was no hash.
     Mismatch,
@@ -286,6 +287,7 @@ pub mod testing {
 
     /// A hasher at Argon2's cheapest parameters, which hashes in a few milliseconds
     /// even in a debug build, with 64 turns, so tests running side by side seldom wait.
+    ///
     /// Never use it outside tests.
     ///
     /// ```
@@ -707,8 +709,9 @@ mod tests {
     }
 
     /// With no hash, `verify` runs Argon2 as with a wrong password, so the time doesn't
-    /// tell whether the user exists. The bound is loose, since parallel tests skew the
-    /// times.
+    /// tell whether the user exists.
+    ///
+    /// The bound is loose, since parallel tests skew the times.
     #[tokio::test]
     async fn no_hash_takes_as_long_as_a_wrong_password() {
         let hasher = PasswordHasher::new();
@@ -778,8 +781,9 @@ mod tests {
     }
 
     /// A hash keeps its turn until Argon2 finishes, even when its caller gives up on
-    /// it, since the CPU is still busy. The windows suit a debug build, where the hash
-    /// takes most of a second.
+    /// it, since the CPU is still busy.
+    ///
+    /// The windows suit a debug build, where the hash takes most of a second.
     #[tokio::test]
     async fn a_running_hash_keeps_its_turn_until_it_finishes() {
         let params = Params::new(19 * 1024, 4, 1, None).unwrap();

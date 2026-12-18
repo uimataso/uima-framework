@@ -17,8 +17,10 @@ use crate::Failure;
 /// A write cancelled after it was sent may still run, so roll back a transaction
 /// whose write was cancelled instead of committing it.
 pub trait Transaction: Send + Sync {
-    /// Keeps every write made through it. When it fails or is cancelled, the writes may
-    /// have been kept, so a caller that retries makes its writes safe to apply twice.
+    /// Keeps every write made through it.
+    ///
+    /// When it fails or is cancelled, the writes may have been kept, so a caller that
+    /// retries makes its writes safe to apply twice.
     ///
     /// # Errors
     ///
@@ -59,8 +61,9 @@ pub trait Transaction: Send + Sync {
 pub trait HasTransaction: Send + Sync {
     type Tx: Transaction;
 
-    /// Starts a transaction. Adapters implement it; usecases call
-    /// [`transaction`](Self::transaction).
+    /// Starts a transaction.
+    ///
+    /// Adapters implement it; usecases call [`transaction`](Self::transaction).
     ///
     /// # Errors
     ///
@@ -88,7 +91,9 @@ pub trait HasTransaction: Send + Sync {
 }
 
 /// A transaction whose begin, commit and rollback errors name the operation it was
-/// started for. It reaches the transaction's ports through `Deref`.
+/// started for.
+///
+/// It reaches the transaction's ports through `Deref`.
 #[derive(Debug)]
 pub struct ScopedTransaction<T> {
     inner: T,
@@ -134,8 +139,9 @@ impl<T> Deref for ScopedTransaction<T> {
 }
 
 /// The cases a [`HasTransaction`] passes, run by each adapter on a context that
-/// also implements [`Probe`](contract::Probe). An adapter also runs
-/// [`concurrency`](contract::concurrency) and
+/// also implements [`Probe`](contract::Probe).
+///
+/// An adapter also runs [`concurrency`](contract::concurrency) and
 /// [`concurrent_writes`](contract::concurrent_writes) when it passes what each
 /// asks.
 #[cfg(feature = "testing")]
@@ -146,8 +152,10 @@ pub mod contract {
     use crate::Uuid;
 
     /// Writes and finds a row by key, so a case can tell which writes a transaction
-    /// kept. An adapter implements it for its context and its transaction, such as over
-    /// a test table.
+    /// kept.
+    ///
+    /// An adapter implements it for its context and its transaction, such as over a
+    /// test table.
     pub trait Probe {
         /// Writes a row with `key`.
         ///
@@ -463,9 +471,11 @@ mod tests {
             FailedWriteDiscards,
         }
 
-        /// Rows in memory. A transaction writes through to them and puts back the rows it
-        /// started from unless committed, so it doesn't isolate its writes; `breaks` breaks
-        /// it one more way.
+        /// Rows in memory.
+        ///
+        /// A transaction writes through to them and puts back the rows it started from
+        /// unless committed, so it doesn't isolate its writes; `breaks` breaks it one more
+        /// way.
         #[derive(Default, Clone)]
         struct Memory {
             rows: Arc<Mutex<HashSet<Uuid>>>,

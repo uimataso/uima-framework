@@ -55,8 +55,9 @@ pub trait SqliteContext<T> {
         C: fmt::Display + Send + Sync + 'static;
 
     /// The outcome `contract` gives for SQLite's error, or else the error as
-    /// [`sqlite_context`](Self::sqlite_context) gives it. `contract` sees only an error
-    /// SQLite returned.
+    /// [`sqlite_context`](Self::sqlite_context) gives it.
+    ///
+    /// `contract` sees only an error SQLite returned.
     ///
     /// # Errors
     ///

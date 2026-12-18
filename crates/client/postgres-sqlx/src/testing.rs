@@ -181,8 +181,10 @@ async fn wait_until_gone(docker: &Docker, name: &str) -> anyhow::Result<()> {
 }
 
 /// Postgres in memory named `name`, without syncing to disk, since a test's data
-/// needn't survive a crash. The container stops after `lifetime` and Docker removes
-/// it then, so one whose test was killed before its drop removed it doesn't stay.
+/// needn't survive a crash.
+///
+/// The container stops after `lifetime` and Docker removes it then, so one whose
+/// test was killed before its drop removed it doesn't stay.
 fn image(name: &str, lifetime: Duration) -> ContainerRequest<GenericImage> {
     let lifetime = lifetime.as_secs_f64().to_string();
     GenericImage::new("postgres", "17.9")

@@ -9,8 +9,10 @@ use crate::Clock;
 use crate::clock::to_micros;
 
 /// A clock for tests that stands still until [`advance`](Self::advance) or
-/// [`advance_to`](Self::advance_to) moves it. Clones share the time, so a test
-/// keeps one and gives another to the code under test.
+/// [`advance_to`](Self::advance_to) moves it.
+///
+/// Clones share the time, so a test keeps one and gives another to the code under
+/// test.
 ///
 /// It holds its time to the microsecond, as `now` gives it, so a step below a
 /// microsecond doesn't move it.

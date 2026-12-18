@@ -15,8 +15,10 @@ use uima_runtime::TimeoutExt as _;
 const EVERY: Period = Period::from_secs(10);
 
 /// Longer than any test's runner takes, so one that keeps waiting fails instead of
-/// hanging. One that never waits still hangs, since the paused clock only moves
-/// while the runtime is idle.
+/// hanging.
+///
+/// One that never waits still hangs, since the paused clock only moves while the
+/// runtime is idle.
 const GIVE_UP: Duration = Duration::from_secs(3600);
 
 /// Spawns `subsystem`, which compiles only while any subsystem can be spawned.
@@ -640,6 +642,7 @@ async fn the_metrics_mark_the_start_each_run_and_each_success() {
 
 /// A clock that keeps pace with tokio's, so a paused runtime moves both, from
 /// [`SimulatedClock::START`] (08:00 in Taipei), and can be set back or forward.
+///
 /// Like every clock, it gives the time to the microsecond.
 #[derive(Clone)]
 #[expect(

@@ -76,8 +76,9 @@ pub struct VerifiedUser {
     pub issuer: OidcIssuer,
     /// Whom the provider issued the token to.
     pub subject: OidcSubject,
-    /// `None` unless the provider says that the user has verified it. It can change, so
-    /// it doesn't identify the user.
+    /// `None` unless the provider says that the user has verified it.
+    ///
+    /// It can change, so it doesn't identify the user.
     pub email: Option<String>,
     /// The name the user goes by.
     pub name: Option<String>,

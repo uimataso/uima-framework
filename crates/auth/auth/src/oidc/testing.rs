@@ -8,7 +8,9 @@ use uima_time::jiff::Timestamp;
 use super::{InvalidIdToken, OidcIssuer, OidcSubject, OidcVerifier, VerifiedUser};
 
 /// An [`OidcVerifier`] that takes any token as the subject of a user, so `alice`
-/// signs alice in. Never use it outside tests.
+/// signs alice in.
+///
+/// Never use it outside tests.
 ///
 /// A token that can't be an [`OidcSubject`], such as an empty one, is invalid.
 #[derive(Debug, Clone, Default)]

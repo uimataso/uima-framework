@@ -202,8 +202,9 @@ mod query {
     // `table` is a checked prefix and a fixed name, never input.
 
     /// Now, in microseconds since the Unix epoch by SQLite's clock, which keeps
-    /// milliseconds. A statement reads it once, after any wait on another connection's
-    /// write.
+    /// milliseconds.
+    ///
+    /// A statement reads it once, after any wait on another connection's write.
     const NOW: &str = "CAST(unixepoch('subsec') * 1000000 AS INTEGER)";
 
     /// Adds a task of `kind` to `table`, due after `delay`.
@@ -226,8 +227,9 @@ mod query {
         Ok(())
     }
 
-    /// Takes up to `limit` due tasks of `kind` in `table`. Writes take turns, so no
-    /// other claim sees them due.
+    /// Takes up to `limit` due tasks of `kind` in `table`.
+    ///
+    /// Writes take turns, so no other claim sees them due.
     pub async fn claim<'c>(
         e: impl SqliteExecutor<'c>,
         table: &str,

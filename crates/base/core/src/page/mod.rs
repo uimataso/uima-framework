@@ -56,7 +56,9 @@ impl PageRule {
     }
 
     /// The offset query a request asks for, with the default limit when it gives none
-    /// and offset 0. A limit above the max is taken as the max.
+    /// and offset 0.
+    ///
+    /// A limit above the max is taken as the max.
     ///
     /// # Errors
     ///

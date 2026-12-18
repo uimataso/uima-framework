@@ -61,9 +61,10 @@ use uima_client_postgres_sqlx::{PgContext as _, Postgres, Schema, Source};
 use uima_core::{Failure, FailureKind, PortResult, Uuid};
 use uima_time::jiff::Timestamp;
 
-/// How many sign-ins a purge deletes at most. Few, since a sign-in has any number
-/// of tokens, and the statement holds the sign-ins' rows until their tokens are
-/// deleted too.
+/// How many sign-ins a purge deletes at most.
+///
+/// Few, since a sign-in has any number of tokens, and the statement holds the
+/// sign-ins' rows until their tokens are deleted too.
 const PURGE_BATCH: u64 = 10;
 
 /// The migrations that make the `uima_refresh_families` and `uima_refresh_tokens`
@@ -738,8 +739,9 @@ mod tests {
     }
 
     /// Two refreshes of one token, each on a transaction, as a client sends them at
-    /// once. The second waits for the first to commit, then takes the token within the
-    /// grace.
+    /// once.
+    ///
+    /// The second waits for the first to commit, then takes the token within the grace.
     async fn refreshes_of_one_token_on_two_transactions_at_once_each_get_a_token(
         postgres: &TestPostgres,
     ) {
