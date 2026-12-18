@@ -98,7 +98,11 @@ macro_rules! duration {
             pub const MAX: Self =
                 Self(*::core::ops::RangeInclusive::<::core::time::Duration>::end(&$range));
 
-            /// `duration`, or `OutOfRange` outside `MIN..=MAX`.
+            /// `duration`.
+            ///
+            /// # Errors
+            ///
+            /// Fails with an `Invalid` of `OutOfRange` outside `MIN..=MAX`.
             pub const fn new(
                 duration: ::core::time::Duration,
             ) -> ::core::result::Result<Self, $crate::Invalid<Self>> {
@@ -116,6 +120,8 @@ macro_rules! duration {
             }
 
             /// `secs` seconds.
+            ///
+            /// # Panics
             ///
             /// Panics outside `MIN..=MAX`, so a constant out of range doesn't compile.
             #[track_caller]

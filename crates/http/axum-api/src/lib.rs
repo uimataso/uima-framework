@@ -72,6 +72,11 @@ pub use uima_http_axum_api_macro::IntoResponse;
 /// has the `www-authenticate` header RFC 6750 asks for.
 ///
 /// [`IntoResponse`](macro@IntoResponse) derives an `IntoResponse` that calls it.
+///
+/// # Panics
+///
+/// When `error`'s `data` panics, as the derived one does in a build with
+/// `debug_assertions` for a field that fails to serialize.
 pub fn error_response(error: &(impl ApiError + fmt::Debug + ?Sized)) -> Response {
     let status = error.status();
     let mut response = (status, axum::Json(ErrorResponse::new(error))).into_response();

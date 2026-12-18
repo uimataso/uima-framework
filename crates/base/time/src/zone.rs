@@ -11,8 +11,9 @@ use jiff::tz::TimeZone;
 /// ```
 /// use uima_time::NamedTimeZone;
 ///
-/// let tz: NamedTimeZone = "Asia/Taipei".parse().unwrap();
+/// let tz: NamedTimeZone = "Asia/Taipei".parse()?;
 /// assert_eq!(tz.name(), "Asia/Taipei");
+/// # Ok::<_, uima_time::InvalidTimeZone>(())
 /// ```
 #[derive(Clone)]
 pub struct NamedTimeZone {
@@ -22,6 +23,10 @@ pub struct NamedTimeZone {
 
 impl NamedTimeZone {
     /// The zone named `name` in the tz database.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`InvalidTimeZone`] when the tz database has no zone named `name`.
     pub fn new(name: impl Into<String>) -> Result<Self, InvalidTimeZone> {
         let mut name = name.into();
         let zone = jiff::tz::db().get(&name).map_err(|_| InvalidTimeZone)?;

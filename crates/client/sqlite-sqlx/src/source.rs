@@ -36,6 +36,12 @@ impl<S: Source> Conn<'_, S> {
     /// On the pool it begins with `BEGIN IMMEDIATE`, and in a transaction it is a
     /// `SAVEPOINT`, so the repo's statements land all or none either way. A repo begins
     /// with this, not with sqlx's `begin`, whose plain `BEGIN` is deferred.
+    ///
+    /// # Errors
+    ///
+    /// Fails with a [`Failure`] of the kind SQLite's error shows when the `BEGIN` or
+    /// `SAVEPOINT` fails, such as [`Timeout`](uima_core::FailureKind::Timeout) when
+    /// another connection holds the write lock past `busy_timeout`.
     pub async fn begin(&mut self) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>, Failure> {
         S::begin(&mut self.inner).await
     }

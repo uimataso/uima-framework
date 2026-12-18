@@ -61,7 +61,7 @@ impl<T> Update<T> {
         }
     }
 
-    /// Converts the value it sets, or returns the conversion's error.
+    /// Converts the value it sets.
     ///
     /// ```
     /// use uima_core::Update;
@@ -69,10 +69,15 @@ impl<T> Update<T> {
     /// uima_core::number!(pub Capacity, u32, range = 2..=6);
     ///
     /// let requested: Option<u32> = Some(4);
-    /// let capacity = Update::from(requested).try_map(Capacity::new).unwrap();
-    /// assert_eq!(capacity, Update::Set(Capacity::new(4).unwrap()));
+    /// let capacity = Update::from(requested).try_map(Capacity::new)?;
+    /// assert_eq!(capacity, Update::Set(Capacity::new(4)?));
     /// assert!(Update::from(Some(9)).try_map(Capacity::new).is_err());
+    /// # Ok::<_, uima_core::Invalid<Capacity>>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Fails with `f`'s error when it fails on the value it sets.
     pub fn try_map<U, E>(self, f: impl FnOnce(T) -> Result<U, E>) -> Result<Update<U>, E> {
         match self {
             Self::Keep => Ok(Update::Keep),
@@ -117,7 +122,11 @@ impl<T> UpdateOption<T> {
         }
     }
 
-    /// Converts the value it sets, or returns the conversion's error.
+    /// Converts the value it sets.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `f`'s error when it fails on the value it sets.
     pub fn try_map<U, E>(self, f: impl FnOnce(T) -> Result<U, E>) -> Result<UpdateOption<U>, E> {
         match self {
             Self::Keep => Ok(UpdateOption::Keep),

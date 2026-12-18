@@ -35,7 +35,9 @@ impl HttpClient {
     /// metrics, so it is short, never empty, and the same for every client to that
     /// system, such as `payment`.
     ///
-    /// Fails when the TLS backend can't start.
+    /// # Errors
+    ///
+    /// Fails with a [`reqwest::Error`] when the TLS backend can't start.
     pub fn new(peer: &'static str) -> Result<Self, reqwest::Error> {
         Ok(Self::with_client(peer, Self::builder().build()?))
     }
@@ -43,7 +45,6 @@ impl HttpClient {
     /// A client for `peer`, as [`new`](Self::new), sending through `client`.
     ///
     /// ```
-    /// # fn run() -> Result<(), uima_client_http_reqwest::reqwest::Error> {
     /// use std::time::Duration;
     ///
     /// use uima_client_http_reqwest::HttpClient;
@@ -56,9 +57,7 @@ impl HttpClient {
     /// let client = HttpClient::builder().build()?;
     /// let payment = HttpClient::with_client("payment", client.clone());
     /// let refund = HttpClient::with_client("refund", client);
-    /// # Ok(())
-    /// # }
-    /// # run().unwrap();
+    /// # Ok::<_, uima_client_http_reqwest::reqwest::Error>(())
     /// ```
     ///
     /// It suits a peer that needs other timeouts or settings, or sharing `client` with
@@ -135,6 +134,8 @@ impl HttpClient {
     /// operation, method, host, the answer's status, how long it took and how it ended.
     /// So is one that fails before it is sent, without its method and host when it
     /// can't be built, and one whose future the caller drops after polling it.
+    ///
+    /// # Errors
     ///
     /// Fails with [`HttpError::Send`] when no answer comes, and [`HttpError::Response`]
     /// when it is not a 2xx.

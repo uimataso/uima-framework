@@ -29,6 +29,11 @@ uima_core::text!(
 
 impl SqlitePath {
     /// Reads `{prefix}_PATH` (required), checked as [`new`](Self::new) checks it.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`EnvError`] when the variable is unset or [`new`](Self::new) fails
+    /// on it.
     pub fn from_env(env: &Env, prefix: &str) -> Result<Self, EnvError> {
         env.var(&format!("{prefix}_PATH"))
             .parse(Self::from_str)

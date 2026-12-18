@@ -8,15 +8,20 @@ use jiff::{SignedDuration, Span, SpanRelativeTo, SpanRound, Unit};
 /// Parses a length of time from config, such as `30s`, `1h 30m`, `30d` or `PT30S`.
 ///
 /// It takes jiff's friendly format and ISO 8601, with a day as 24 hours and a week
-/// as 7 days. It ignores whitespace around the length and takes a bare `0`. A
-/// negative length, or one in months or years, which have no fixed length, is an
-/// error.
+/// as 7 days. It ignores whitespace around the length and takes a bare `0`.
 ///
 /// ```
 /// use std::time::Duration;
 ///
 /// assert_eq!(uima_core::parse_duration("1h 30m"), Ok(Duration::from_secs(5400)));
 /// ```
+///
+/// # Errors
+///
+/// Fails with [`InvalidDuration::Format`] when `s` isn't a length of time,
+/// [`InvalidDuration::Negative`] when it is negative, and
+/// [`InvalidDuration::Calendar`] when it is in months or years, which have no fixed
+/// length.
 #[expect(
     clippy::disallowed_types,
     reason = "U-TIME-TYPES: jiff parses days and weeks only into its own Span"

@@ -21,6 +21,10 @@ const SHORT: Duration = Duration::from_secs(1);
 const ENDED: Duration = Duration::from_millis(1500);
 
 /// Runs every case, each on its own empty store from `isolated`.
+///
+/// # Panics
+///
+/// When any case fails, once every case has run, listing each failed one.
 pub async fn run_all<S: HasTaskQueue + TaskStore>(isolated: impl AsyncFn() -> S) {
     let mut cases = Cases::new(&isolated);
     cases.run(claim_takes_an_added_task).await;

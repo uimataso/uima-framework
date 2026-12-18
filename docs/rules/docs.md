@@ -99,21 +99,30 @@ designed so, which goes in the commit message.
 
 ### U-DOC-SECTIONS: Errors, panics and safety get their own sections
 
-By default, a public function that can fail has an `# Errors` section saying when, one that can
-panic has a `# Panics` section, and an `unsafe` one has a `# Safety` section with what the caller
-must uphold.
+A public function that can fail has an `# Errors` section saying when, one that can panic has a
+`# Panics` section, and an `unsafe` one has a `# Safety` section with what the caller must uphold.
 
-- **Level**: should.
+- **Level**: must.
 - **Why**:
   - A caller finds how an item fails in the same place on every item, as in std's docs.
   - Cost: a function whose failure fits in a sentence still gets a heading for it.
-- **How to check**: manual.
-  - Tool: clippy's `missing_errors_doc`, `missing_panics_doc` and `missing_safety_doc` find a
-    missing section, run by hand until they are turned on.
-  - Review: look for a public function returning `Result`, calling something that panics, or marked
-    `unsafe`, without its section.
+- **How to check**: partly automated.
+  - Lint: clippy's `missing_errors_doc`, `missing_panics_doc` and `missing_safety_doc` find a
+    missing section.
+  - Review: look for a section that doesn't say when the function fails or panics, and for what the
+    lints miss:
+    - a trait method declared `-> impl Future<Output = Result<..>>`;
+    - a function a `macro_rules!` macro defines, which `missing_panics_doc` never checks and
+      `missing_errors_doc` misses only for a macro from another crate;
+    - an impl a derive generates;
+    - a panic in a trait's implementations, which the trait's section covers, or in a default
+      method;
+    - a panic through a called function, indexing, `debug_assert!`, or overflowing arithmetic such
+      as `Timestamp + Duration`.
 - **Exceptions**: a panic that only a bug in the crate itself can cause, such as an `expect` on an
-  invariant the crate keeps.
+  invariant the crate keeps. Where the lint flags it, its site has
+  `#[expect(clippy::missing_panics_doc, reason = "U-DOC-SECTIONS: ...")]` saying why only a bug can
+  cause it; elsewhere the `expect` message or a `//` comment at the panic says so.
 - **Example**:
 
   ```rust
@@ -235,9 +244,14 @@ propagates errors with `?`, not `unwrap`.
   - Cost: every public item gets an example to write and keep passing, or a reason at the site when
     it has none.
 - **How to check**: manual.
-  - Review: look for a new public item without an example or a link to one, and for `unwrap` or
-    `expect` in an example.
-- **Exceptions**: an item whose use its signature and summary already show, such as a getter.
+  - Review: look for a new public item without an example or a link to one, for `unwrap` in an
+    example, and for `expect` on what can fail.
+- **Exceptions**:
+  - An item whose use its signature and summary already show, such as a getter, has no example.
+  - An example about an error takes it with `unwrap_err`, and a hidden `#` setup line the reader
+    doesn't copy, such as a test double's `lock().unwrap()`, can `unwrap`.
+  - An example `expect`s what can't fail, such as parsing a literal URL, with a message saying why,
+    as the reader's code should.
 - **Example**:
 
   ````rust

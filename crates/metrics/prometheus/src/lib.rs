@@ -97,10 +97,13 @@ impl Prometheus {
 
     /// Installs the exporter as the recorder of the whole process.
     ///
+    /// # Errors
+    ///
     /// Fails when a recorder is installed already, when a name is added again as
     /// another metric or clashes with the series of a histogram, when the sha is empty
     /// or has whitespace or a control character or `build_info` is added besides it,
-    /// and when a global label is given twice or has an empty value.
+    /// when a global label is given twice or has an empty value, and when a histogram's
+    /// buckets are empty.
     pub fn install(self) -> anyhow::Result<Exporter> {
         let recorder = self.build()?;
         let handle = recorder.handle();

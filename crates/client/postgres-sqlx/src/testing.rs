@@ -66,8 +66,8 @@ impl TestPostgres {
     ///
     /// # Panics
     ///
-    /// If the container doesn't start, its server can't be reached, or a migration
-    /// fails.
+    /// If the container doesn't start, its server can't be reached, the template
+    /// database can't be created or connected to, or a migration fails.
     pub async fn start(migrator: &Migrator) -> Self {
         let name = container_name();
         let container = start_container(image(&name, LIFETIME), &name).await;
@@ -100,7 +100,7 @@ impl TestPostgres {
     ///
     /// # Panics
     ///
-    /// If the database can't be created or connected to, or `config` is invalid.
+    /// If the database can't be created or connected to.
     pub async fn isolated_with(&self, config: &PostgresConfig) -> Postgres {
         let name = format!("case_{}", self.created.fetch_add(1, Ordering::Relaxed));
         // `name` and `TEMPLATE` are fixed identifiers, never input.
