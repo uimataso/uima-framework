@@ -28,6 +28,30 @@
 //! - `serde`: turns on jiff's, and adds the `serde` module.
 //! - `tzdb-bundle-always`: turns on jiff's, for an image without
 //!   `/usr/share/zoneinfo`.
+//!
+//! # Clippy
+//!
+//! The time rules hold only if code can't go around this crate, so a project bans
+//! reading the time other than from a [`Clock`], waiting or measuring other than on
+//! tokio's clock, and a point or length of time in another type, in its
+//! `clippy.toml`, as U-CLIPPY-TOML in the framework's rules asks:
+//!
+//! ```toml
+//! disallowed-methods = [
+//!   { path = "jiff::Timestamp::now", reason = "U-CLOCK: read the time from a Clock" },
+//!   { path = "jiff::ZonedDateTime::now", reason = "U-CLOCK: read the time from a Clock" },
+//!   { path = "std::time::SystemTime::now", reason = "U-CLOCK: read the time from a Clock" },
+//!   { path = "std::time::SystemTime::elapsed", reason = "U-CLOCK: read the time from a Clock" },
+//!   { path = "std::thread::sleep", reason = "U-TOKIO-TIME: wait with tokio::time::sleep" },
+//! ]
+//!
+//! disallowed-types = [
+//!   { path = "std::time::Instant", reason = "U-TOKIO-TIME: measure with tokio::time::Instant" },
+//!   { path = "std::time::SystemTime", reason = "U-TIME-TYPES: use jiff::Timestamp for a point in time" },
+//!   { path = "jiff::SignedDuration", reason = "U-TIME-TYPES: use std::time::Duration for a length" },
+//!   { path = "jiff::Span", reason = "U-TIME-TYPES: use std::time::Duration for a length" },
+//! ]
+//! ```
 
 mod clock;
 #[cfg(feature = "serde")]

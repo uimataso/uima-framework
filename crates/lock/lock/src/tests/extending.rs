@@ -255,6 +255,10 @@ async fn a_lock_being_extended_isnt_sent_again_with_one_that_comes_due() {
 /// On the real clock, as it takes holding up the driver's thread, which the paused
 /// clock can't.
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "U-TOKIO-TIME: the test blocks the driver's thread, so its reply goes unread"
+)]
 async fn a_lock_extended_in_time_is_kept_by_a_driver_that_ran_late() {
     let ttl = Ttl::MIN;
     let store = Faulty::default();

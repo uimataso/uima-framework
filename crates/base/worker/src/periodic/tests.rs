@@ -642,6 +642,10 @@ async fn the_metrics_mark_the_start_each_run_and_each_success() {
 /// [`SimulatedClock::START`] (08:00 in Taipei), and can be set back or forward.
 /// Like every clock, it gives the time to the microsecond.
 #[derive(Clone)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "U-TIME-TYPES: how far the test sets the clock can be negative"
+)]
 struct PacedClock {
     launched: Instant,
     set_by: Arc<Mutex<uima_time::jiff::SignedDuration>>,
@@ -656,6 +660,10 @@ impl PacedClock {
     }
 
     /// Sets the clock `by` seconds forward, or back when negative.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "U-TIME-TYPES: how far the test sets the clock can be negative"
+    )]
     fn set(&self, by: i64) {
         *self.set_by.lock().unwrap() += uima_time::jiff::SignedDuration::from_secs(by);
     }

@@ -39,7 +39,8 @@ A flake sees only files git tracks, so `git add` each new file before running a 
    - `.config/nextest.toml`, `.envrc` and `.gitignore`;
    - `[workspace.lints]` from `Cargo.toml`, with `[lints] workspace = true` in every crate
      (U-LINTS);
-   - `clippy.toml` from U-CLIPPY-TOML's example, with the lists for the crates the service uses;
+   - `clippy.toml` from U-CLIPPY-TOML's example, plus the `# Clippy` list of each framework crate
+     the service uses, which `grep -l '^//! # Clippy' crates/*/*/src/lib.rs` finds;
    - the `justfile` recipes (U-RECIPES). Drop `test-nix` from `test` until the service has a
      `test-*` check, as it fails when there is none, drop `cargo test --doc` until a crate has a
      library target, and drop `mutants` unless `cargo-mutants` is in `devPackages`.

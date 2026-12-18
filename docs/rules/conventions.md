@@ -175,15 +175,18 @@ A point in time is a `jiff::Timestamp` and a length of time is a `std::time::Dur
 - **Why**:
   - One type for each, so a time passes between crates and services without a conversion.
   - The type carries the unit, so no code reads seconds as milliseconds.
-- **How to check**: manual.
-  - Review: look for `SystemTime`, another time crate, `SignedDuration`, `Span`, or an integer that
-    holds a time.
+- **How to check**: partly automated.
+  - Lint: clippy's `disallowed-types` in `clippy.toml` rejects `SystemTime`, `SignedDuration` and
+    `Span`.
+  - Review: look for another time crate, an integer that holds a time, a `Span` or `SignedDuration`
+    the code never names, such as from `5.seconds()` or `duration_until`, or a `SystemTime` the code
+    never names, such as from `Metadata::modified()` or `UNIX_EPOCH`.
 - **Exceptions**:
   - An integer where a time enters or leaves, such as a database column or a JSON field, or the
     argument of a test helper, such as `advance(5)` or `set(-3600)`.
   - A length that can be negative, such as how far a test sets a clock back, is a `SignedDuration`.
-  - A conversion inside a function, for an API that takes only jiff's types, such as formatting a
-    length in `uima-core`.
+  - A conversion inside a function, for an API that takes only jiff's types, such as parsing and
+    formatting a length in `uima-core`, and the tests that write a length in jiff's formats.
 - **Example**:
 
   ```rust
@@ -218,8 +221,11 @@ or SQLite's `unixepoch()`, and an ID that orders by time, such as a UUID v7, tak
 - **Level**: must.
 - **Why**:
   - A test controls the time with a `SimulatedClock`.
-- **How to check**: manual.
-  - Review: look for `Timestamp::now()`.
+- **How to check**: partly automated.
+  - Lint: clippy's `disallowed-methods` in `clippy.toml` rejects `Timestamp::now()`,
+    `ZonedDateTime::now()`, and std's `SystemTime::now()` and `SystemTime::elapsed()`. Clippy
+    doesn't lint a doc example.
+  - Review: look for the current time read another way, such as another time crate's `now`.
 - **Exceptions**:
   - `SystemClock`, the `Clock` that reads it, and its tests.
   - A doc example, which shows how to use the item rather than testing it.
@@ -234,9 +240,11 @@ Measuring or waiting out a length of time, such as a timeout or a retry delay, a
   - The wall clock can jump, and tokio's clock can't.
   - A test controls tokio's clock with `#[tokio::test(start_paused = true)]`. std's `Instant`
     doesn't follow it, so a paused test would measure nothing.
-- **How to check**: manual.
-  - Review: look for a length measured from two `Clock` readings, or for std's `Instant` or
-    `thread::sleep`.
+- **How to check**: partly automated.
+  - Lint: clippy's `disallowed-types` and `disallowed-methods` in `clippy.toml` reject std's
+    `Instant` and `thread::sleep`.
+  - Review: look for a length measured from two `Clock` readings, or std's clock reached another
+    way, such as `into_std()` or a std `*_timeout` wait.
 - **Exceptions**: a test that has to block the runtime's thread, such as holding up a driver so its
   reply goes unread, uses `std::thread::sleep` on the real clock, which the paused clock can't do.
 
