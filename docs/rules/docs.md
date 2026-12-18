@@ -21,7 +21,8 @@ impl Invitation {
 
 By default, a doc comment opens with one sentence of what the item is or does, alone in its
 paragraph, in the third person present ("Returns", not "Return"), without repeating the item's name.
-Many items need nothing more.
+Many items need nothing more. A test takes a `//` comment instead, since rustdoc shows no test, and
+says only what its name doesn't, such as why.
 
 - **Level**: should.
 - **Why**:
@@ -37,10 +38,6 @@ Many items need nothing more.
     that is one under about 200 characters, or one on a method, a trait item, a field, a variant, a
     private item, a crate's `lib.rs` doc or a doc of one paragraph. Look for a first sentence that
     doesn't say what the item is or does, isn't in the third person, or repeats the item's name.
-- **Exceptions**:
-  - A test, whose name already says what it shows. Its doc, when it has one, gives only what the
-    name doesn't, such as why, in sentences that name their own subject rather than lean on the
-    name. A test that needs nothing more has no doc.
 - **Example**:
 
   ```rust

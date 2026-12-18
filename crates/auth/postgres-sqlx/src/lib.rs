@@ -782,8 +782,8 @@ mod tests {
         }
     }
 
-    /// A refresh goes on the pool, since the revoke of a reuse found on a transaction
-    /// that is then dropped rolls back, keeping the thief's sign-in.
+    // A refresh goes on the pool, since the revoke of a reuse found on a transaction
+    // that is then dropped rolls back, keeping the thief's sign-in.
     async fn a_reuse_found_on_a_transaction_rolls_back_with_it(postgres: &TestPostgres) {
         let (postgres, store) = isolated(postgres).await;
         let now = Timestamp::from_second(1_798_761_600).unwrap();
@@ -808,7 +808,7 @@ mod tests {
         );
     }
 
-    /// The refresh finds the sign-in gone once the transaction commits.
+    // The refresh finds the sign-in gone once the transaction commits.
     async fn a_refresh_waits_for_a_transaction_that_revoked_its_sign_in(postgres: &TestPostgres) {
         let (postgres, store) = isolated(postgres).await;
         let now = Timestamp::from_second(1_798_761_600).unwrap();

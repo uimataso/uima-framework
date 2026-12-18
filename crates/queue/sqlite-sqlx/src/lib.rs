@@ -478,7 +478,7 @@ mod tests {
         (sqlite, store)
     }
 
-    /// Writes take turns, so a claim sees none of the tasks another took.
+    // Writes take turns, so a claim sees none of the tasks another took.
     async fn claims_at_once_never_take_one_task_twice(sqlite: &TestSqlite) {
         let (_, store) = isolated(sqlite).await;
         for i in 0..50 {
@@ -547,8 +547,8 @@ mod tests {
         check!(claim(&store).await == [file("deleted")]);
     }
 
-    /// A temporary table shadows the store's on the connection that made it, so the
-    /// trigger's task would go nowhere.
+    // A temporary table shadows the store's on the connection that made it, so the
+    // trigger's task would go nowhere.
     async fn a_trigger_s_task_is_kept_from_a_temporary_table(sqlite: &TestSqlite) {
         let (sqlite, store) = isolated(sqlite).await;
         with_photos(&sqlite).await;
@@ -565,7 +565,7 @@ mod tests {
         check!(claim(&store).await == [file("deleted")]);
     }
 
-    /// No [`TaskKind`] could claim such a task, or no [`Task`] read it.
+    // No `TaskKind` could claim such a task, or no `Task` read it.
     async fn a_trigger_s_task_of_an_invalid_kind_or_payload_fails(sqlite: &TestSqlite) {
         let (sqlite, store) = isolated(sqlite).await;
         let add = async |kind: &str, payload: &str| {
@@ -639,8 +639,8 @@ mod tests {
         check!(last_error().await.as_deref() == Some("failed to send: second"));
     }
 
-    /// A claim on the task before, from a worker that lost it, must not reach the new
-    /// one.
+    // A claim on the task before, from a worker that lost it, must not reach the new
+    // one.
     async fn a_completed_task_s_id_isnt_given_again(sqlite: &TestSqlite) {
         let (_, store) = isolated(sqlite).await;
         store.enqueue(&file("first")).await.unwrap();

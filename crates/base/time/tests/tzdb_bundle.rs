@@ -1,5 +1,5 @@
-//! Tests that `tzdb-bundle-always` builds the tz database into the binary, for an
-//! image without `/usr/share/zoneinfo`.
+// Tests that `tzdb-bundle-always` builds the tz database into the binary, for an
+// image without `/usr/share/zoneinfo`.
 #![cfg(feature = "tzdb-bundle-always")]
 
 use uima_testing::check;
