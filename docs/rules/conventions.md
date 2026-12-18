@@ -264,6 +264,30 @@ a time zone with `uima_time::NamedTimeZone`.
 
 ## Logging
 
+### U-LOG-TRACING: Log with `tracing`, not print
+
+By default, code reports what happened through a `tracing` event, not `println!` or `eprintln!`.
+
+- **Level**: should.
+- **Why**:
+  - An event has a level, fields and the span it happened in, such as a request's, and `RUST_LOG`
+    filters it; a printed line has none of these.
+  - Every line goes through the subscriber, so the service's logs read and filter one way.
+- **How to check**: partly automated.
+  - Lint: clippy's `print_stdout` and `print_stderr` reject the print macros.
+  - Review: look for a write to `std::io::stdout()` or `stderr()`, which the lints don't see.
+- **Exceptions**: output that is the program's result rather than a log, such as a CLI's answer, and
+  a test's message where no subscriber is left to show it, such as during a panic.
+- **Example**:
+
+  ```rust
+  // Bad
+  println!("job {job} failed: {error}");
+
+  // Good
+  warn!(%job, %error, "job failed");
+  ```
+
 ### U-TRACING-IMPORT: Call `tracing` macros by name
 
 By default, import the `tracing` macros a file logs with and call them by name.
@@ -295,7 +319,8 @@ By default, silence a lint with `#[expect(lint, reason = "...")]`, not `#[allow(
 - **Why**:
   - Once the lint no longer fires, `expect` warns, so the attribute doesn't outlive its reason.
 - **How to check**: partly automated.
-  - Lint: clippy's `allow_attributes`, set in the workspace's `Cargo.toml`, rejects `#[allow(...)]`.
+  - Lint: clippy's `allow_attributes`, set in the workspace's `Cargo.toml`, rejects `#[allow(...)]`,
+    and `allow_attributes_without_reason` an `expect` without a `reason`.
   - Review: look for `#![allow(...)]`, which `allow_attributes` doesn't lint.
 
 ## Dependencies
