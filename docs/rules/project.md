@@ -281,16 +281,20 @@ By default, silence a lint with `#[expect(lint, reason = "...")]`, not `#[allow(
 
 ### U-CLIPPY-TOML: `clippy.toml` bans what the framework replaces
 
-A project's `clippy.toml` has the `disallowed-macros` below. A project that uses
-`uima-http-axum-api` adds the `disallowed-types`, and one that uses `uima-client-http-reqwest` the
-`disallowed-methods`.
+A project's `clippy.toml` has the `disallowed-macros` below, plus the lists that each framework
+crate it uses gives in the `# Clippy` section of its crate doc. Entries for the same key, such as
+two crates' `disallowed-types`, go in one list.
 
 - **Level**: must.
 - **Why**:
   - Code can't go around what the framework adds, such as `check!`'s report, the error body, or a
     request's log and metrics.
+  - A crate's list lives beside the items it names, so it changes in the same commit as they do.
 - **How to check**: manual.
-  - Review: look for a project whose `clippy.toml` lacks a list for a crate it uses.
+  - Review: look for a project whose `clippy.toml` lacks, or differs from, the `# Clippy` list of a
+    crate it uses.
+  - Review: in this repo, look for a crate with an item an app must use in place of a dependency's,
+    whose crate doc has no `# Clippy` section banning the dependency's item.
 - **Exceptions**: this repo's crates that implement those wrappers need the banned items, so its
   `clippy.toml` has only `disallowed-macros`.
 - **Example**:
@@ -301,20 +305,6 @@ A project's `clippy.toml` has the `disallowed-macros` below. A project that uses
   disallowed-macros = [
     { path = "std::assert_eq", reason = "U-CHECK: use uima_testing::check" },
     { path = "std::assert_ne", reason = "U-CHECK: use uima_testing::check" },
-  ]
-
-  # A body, query or path axum's own extractors would refuse answers the error body.
-  disallowed-types = [
-    { path = "axum::Json", reason = "U-CLIPPY-TOML: use uima_http_axum_api::ApiJson" },
-    { path = "axum::extract::Query", reason = "U-CLIPPY-TOML: use uima_http_axum_api::ApiQuery" },
-    { path = "axum::extract::Path", reason = "U-CLIPPY-TOML: use uima_http_axum_api::ApiPath" },
-  ]
-
-  # A request sent around HttpClient::send has no log or metrics, and its errors hold the URL.
-  disallowed-methods = [
-    { path = "reqwest::RequestBuilder::send", reason = "U-CLIPPY-TOML: use uima_client_http_reqwest::HttpClient::send" },
-    { path = "reqwest::Client::execute", reason = "U-CLIPPY-TOML: use uima_client_http_reqwest::HttpClient::send" },
-    { path = "reqwest::get", reason = "U-CLIPPY-TOML: use uima_client_http_reqwest::HttpClient::send" },
   ]
   ```
 

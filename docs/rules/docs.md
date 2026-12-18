@@ -285,8 +285,9 @@ it. The example propagates errors with `?`, not `unwrap`.
 By default, a crate's `lib.rs` doc has one short sentence of what the crate is for, enough for a
 reader to tell whether it is the crate they need, then `# Examples` with its common use and
 `# Features` listing what each feature adds. It adds a section only for what no single item holds,
-such as a rule shared by several items or how they fit together. A public module's doc has the same
-shape, without `# Features`.
+such as a rule shared by several items or how they fit together. A crate whose items an app uses in
+place of a dependency's has `# Clippy`, with the lists U-CLIPPY-TOML has a project add to its
+`clippy.toml`. A public module's doc has the same shape, without `# Features`.
 
 - **Level**: should.
 - **Why**:
