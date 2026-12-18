@@ -1,3 +1,5 @@
+//! Reading a derive's attributes, one key at a time.
+
 use syn::meta::ParseNestedMeta;
 
 /// Reads every `#[<name>(..)]` among `attrs`, one key at a time.
@@ -56,8 +58,8 @@ fn expected(keys: &[&str]) -> String {
     }
 }
 
-/// The path to the crate a derive's code goes through: what
-/// `#[<attr>(crate = path)]` on `input` gives, or `default`, such as
+/// The path to the crate a derive's code goes through, which is what
+/// `#[<attr>(crate = path)]` on `input` gives, or else `default`, such as
 /// `::uima_metrics`.
 ///
 /// `crate` is the only key `attr` takes on the type itself.
@@ -103,7 +105,8 @@ mod tests {
             .join("::"))
     }
 
-    /// What `#[api(..)]` on `input` gives: `code`, once, and the flag `no_data`.
+    /// What `#[api(..)]` on `input` gives, which is `code`, once, and the flag
+    /// `no_data`.
     fn keys(input: &str) -> syn::Result<(Option<String>, bool)> {
         let input: syn::DeriveInput = syn::parse_str(input).unwrap();
         let (mut code, mut no_data) = (None, false);

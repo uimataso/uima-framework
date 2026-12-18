@@ -243,7 +243,7 @@ async fn a_request_left_unanswered_may_be_sent() {
     let metrics = MetricsCapture::new();
     let _recording = metrics.start();
 
-    // Closed, then reset, before an answer: a lost connection.
+    // A connection closed or reset before an answer is a lost one.
     for url in [raw_peer(b"").await, reset_peer().await] {
         let error = http.send("get", http.get(&url)).await.unwrap_err();
 
