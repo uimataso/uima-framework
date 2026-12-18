@@ -4,6 +4,10 @@
 use syn::punctuated::Punctuated;
 
 /// Refuses an item with generics. `what` is the macro's name, for the message.
+///
+/// # Errors
+///
+/// Fails with a [`syn::Error`] at the generics when there are any.
 pub fn no_generics(generics: &syn::Generics, what: &str) -> syn::Result<()> {
     if generics.params.is_empty() {
         return Ok(());
@@ -14,7 +18,11 @@ pub fn no_generics(generics: &syn::Generics, what: &str) -> syn::Result<()> {
     ))
 }
 
-/// The enum `input` is, or an error at its name.
+/// The enum `input` is.
+///
+/// # Errors
+///
+/// Fails with a [`syn::Error`] at the type's name when `input` isn't an enum.
 pub fn data_enum<'a>(input: &'a syn::DeriveInput, what: &str) -> syn::Result<&'a syn::DataEnum> {
     match &input.data {
         syn::Data::Enum(data) => Ok(data),
@@ -25,8 +33,12 @@ pub fn data_enum<'a>(input: &'a syn::DeriveInput, what: &str) -> syn::Result<&'a
     }
 }
 
-/// The named fields of the struct `input` is, or an error at its name, or at the
-/// fields that aren't named.
+/// The named fields of the struct `input` is.
+///
+/// # Errors
+///
+/// Fails with a [`syn::Error`] at the type's name when `input` isn't a struct or is
+/// a unit struct, and at its fields when they aren't named.
 pub fn named_fields<'a>(
     input: &'a syn::DeriveInput,
     what: &str,

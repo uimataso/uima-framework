@@ -2,8 +2,12 @@
 
 use crate::FrameworkError;
 
-/// The distinct `uids` a request names, sorted, refusing more than `max` of them
-/// with `too-many-items`. A uid named twice counts once.
+/// The distinct `uids` a request names, sorted. A uid named twice counts once.
+///
+/// # Errors
+///
+/// Fails with [`FrameworkError::TooManyItems`] when there are more than `max`
+/// distinct uids.
 pub fn distinct_uids<T: Ord>(mut uids: Vec<T>, max: usize) -> Result<Vec<T>, FrameworkError> {
     uids.sort_unstable();
     uids.dedup();

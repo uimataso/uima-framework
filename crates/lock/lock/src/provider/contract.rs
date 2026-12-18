@@ -17,6 +17,10 @@ const TTL: Ttl = Ttl::MIN;
 const EXPIRED: Duration = Duration::from_millis(1500);
 
 /// Runs every case, each on its own provider from `isolated`.
+///
+/// # Panics
+///
+/// When any case fails, once every case has run, listing each failed one.
 pub async fn run_all<P: LockProvider>(isolated: impl AsyncFn() -> P) {
     let mut cases = Cases::new(&isolated);
     cases.run(acquire_takes_a_free_key).await;

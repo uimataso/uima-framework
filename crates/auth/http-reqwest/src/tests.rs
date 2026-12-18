@@ -137,6 +137,18 @@ async fn a_token_is_valid_for_its_time_give_or_take_a_minute() {
 }
 
 #[tokio::test]
+async fn refuses_a_token_checked_at_either_end_of_time() {
+    let issuer = TestIssuer::start().await;
+    let verifier = issuer.verifier();
+    let token = token(&claims());
+
+    for now in [Timestamp::MIN, Timestamp::MAX] {
+        check!(is_invalid(&verifier, &token, now).await, "{now}");
+    }
+    check!(issuer.fetches() == 0);
+}
+
+#[tokio::test]
 async fn fetches_the_keys_once_until_they_expire() {
     for (headers, kept_for) in [
         (vec![("cache-control", "public, max-age=3600")], 3600),
