@@ -63,13 +63,27 @@
           devPackages = pkgs: [ pkgs.cargo-mutants ];
         };
         pkgs = nixpkgs.legacyPackages.${system};
-        crates = map nixpkgs.lib.importTOML (
-          nixpkgs.lib.filter (path: baseNameOf path == "Cargo.toml") (
-            nixpkgs.lib.filesystem.listFilesRecursive ./crates
-          )
+        cargoTomls = nixpkgs.lib.filter (path: baseNameOf path == "Cargo.toml") (
+          nixpkgs.lib.filesystem.listFilesRecursive ./crates
         );
+        crates = map nixpkgs.lib.importTOML cargoTomls;
         roleViolations = import ./nix/crate-roles.nix { inherit (nixpkgs) lib; } crates;
+        dirViolations = import ./nix/crate-dirs.nix { inherit (nixpkgs) lib; } (
+          map (path: {
+            dir = nixpkgs.lib.removePrefix "./" (nixpkgs.lib.path.removePrefix ./. (dirOf path));
+            toml = nixpkgs.lib.importTOML path;
+          }) cargoTomls
+        );
         withoutLints = nixpkgs.lib.filter (crate: !(crate.lints.workspace or false)) crates;
+        ruleChecks = pkgs.callPackage ./nix/rule-checks.nix { };
+        # The flake check that runs `rule-checks <check>` on the tracked files.
+        ruleCheck =
+          name: check:
+          pkgs.runCommand name { } ''
+            cd ${self}
+            ${nixpkgs.lib.getExe ruleChecks} ${check}
+            touch $out
+          '';
       in
       {
         inherit (project) formatter;
@@ -82,6 +96,16 @@
                 pkgs.runCommand "test-crate-roles" { } "touch $out"
               else
                 throw "crates break their roles:\n${nixpkgs.lib.concatLines roleViolations}";
+            # Each crate's directory and package name follow U-FW-CRATE-DIR.
+            test-crate-dirs =
+              if dirViolations == [ ] then
+                pkgs.runCommand "test-crate-dirs" { } "touch $out"
+              else
+                throw "crates break their directories:\n${nixpkgs.lib.concatLines dirViolations}";
+            # The rules nix/rule-checks.nix finds a break of.
+            test-text-chars = ruleCheck "test-text-chars" "text";
+            test-test-files = ruleCheck "test-test-files" "test-files";
+            test-migrations-tables = ruleCheck "test-migrations-tables" "migrations-tables";
             # Each crate opts in to the workspace's lints, which cargo doesn't ask for.
             test-crate-lints =
               if withoutLints == [ ] then
