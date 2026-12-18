@@ -5,8 +5,6 @@
 The example below follows U-DECL-ORDER and U-ASSOC-CONST.
 
 ```rust
-/// Length of an invite code.
-pub const INVITE_CODE_LEN: usize = 8;
 /// Characters an invite code is made of, shared by generating and checking a code.
 const INVITE_CODE_CHARS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -33,7 +31,7 @@ pub enum RedeemError {
     UsedUp,
 }
 
-// private helpers, declared in the order they're first used above
+// private helpers, below the public items that use them
 fn check_not_expired(expires_at: Timestamp, now: Timestamp) -> Result<(), RedeemError> { ... }
 fn take_one_use(uses_left: &mut u32) -> Result<(), RedeemError> { ... }
 ```
@@ -45,7 +43,7 @@ before private ones, and high-level logic before the supporting types and functi
 
 - **Level**: should.
 - **Why**:
-  - Rust needs no forward declarations, so the order is free to serve the reader.
+  - A reader meets what a file offers before how it does it.
   - A private helper declared above the public item that uses it makes the reader hold onto context
     they can't place yet while they look for where it's used.
 - **How to check**: manual.
@@ -54,9 +52,8 @@ before private ones, and high-level logic before the supporting types and functi
 
 ### U-ASSOC-CONST: A type's constant is an associated constant
 
-By default, a constant that belongs to one type is an associated constant (`Invitation::MAX_USES`),
-at the top of its `impl` block; other constants (`INVITE_CODE_LEN`, `INVITE_CODE_CHARS`) go at the
-top of the file.
+By default, a constant that belongs to one type is an associated constant, such as
+`Invitation::MAX_USES`, at the top of its `impl` block.
 
 - **Level**: should.
 - **Why**:
@@ -70,9 +67,9 @@ The example below defines a newtype as U-NEWTYPE-MACRO says.
 
 ```rust
 uima_core::text!(
-    /// An invitation code of `INVITE_CODE_LEN` characters from `INVITE_CODE_CHARS`.
+    /// An invitation code of 8 characters from an alphabet without look-alikes such as `0` and `O`.
     pub InviteCode,
-    len = INVITE_CODE_LEN..=INVITE_CODE_LEN,
+    len = 8..=8,
     chars = |c| c.is_ascii() && INVITE_CODE_CHARS.contains(&(c as u8)),
 );
 ```
@@ -80,7 +77,7 @@ uima_core::text!(
 ### U-NEWTYPE: Wrap a primitive with a meaning in a newtype
 
 By default, wrap a primitive in a newtype when the value has a meaning or a rule the primitive
-doesn't, such as an ID, a count that can't go negative, or a name with a length limit.
+doesn't, such as an ID, a page size from 1 to 100, or a name with a length limit.
 
 - **Level**: should.
 - **Why**:
@@ -90,19 +87,47 @@ doesn't, such as an ID, a count that can't go negative, or a name with a length 
   - Cost: a type for each such value, and a conversion where it enters and leaves.
 - **How to check**: manual.
   - Review: look for a new field or parameter of a primitive type that holds an ID or has a rule.
+- **Example**:
+
+  ```rust
+  // Bad
+  fn revoke(user: Uuid, invitation: Uuid) { ... }
+
+  // Good
+  fn revoke(user: UserId, invitation: InvitationId) { ... }
+  ```
 
 ### U-NEWTYPE-MACRO: Define a newtype with a `uima-core` macro
 
 By default, define a newtype with one of `uima-core`'s macros, such as `uid!` for an ID or `text!`
-for a string; `uima-core`'s docs list the others.
+for a string; `uima-core`'s docs list the others. By default, a newtype written by hand implements
+neither `Deref` nor `DerefMut`, as the macros don't.
 
 - **Level**: should.
 - **Why**:
   - The field is private and the only way in is a constructor that checks the rule, so every value
     of the type is valid.
   - The constructor's error is `Invalid<T>`, whose message names the type and states the rule.
+  - With no `Deref`, the primitive isn't handed out at every use, and with no `DerefMut`, a caller
+    can't change the value past the rule.
 - **How to check**: manual.
   - Review: look for a hand-written struct with one field of a primitive type.
+  - Review: look for `impl Deref for` or `impl DerefMut for` on a newtype.
+- **Exceptions**: a newtype whose value isn't built by checking a primitive, such as the queue's
+  `Payload`, the JSON it writes from a task, is written by hand; it still implements neither `Deref`
+  nor `DerefMut`.
+- **Example**:
+
+  ```rust
+  // Bad
+  impl Deref for InviteCode {
+      type Target = str;
+      fn deref(&self) -> &str { &self.0 }
+  }
+
+  // Good: the `text!` macro gives it `as_str`
+  let code = invite_code.as_str();
+  ```
 
 ### U-PARSE-AT-EDGE: Convert at the edges
 
@@ -115,16 +140,15 @@ or config, and turn it back into a primitive only where it leaves.
 - **How to check**: manual.
   - Review: look for a primitive passed inward from where it entered, or a newtype turned back into
     a primitive before it leaves.
+- **Example**:
 
-### U-NO-DEREF: A newtype doesn't deref to its primitive
+  ```rust
+  // Bad
+  pub async fn redeem(&self, code: &str, now: Timestamp) -> Result<(), RedeemError> { ... }
 
-A newtype never implements `Deref` to the primitive it wraps.
-
-- **Level**: must.
-- **Why**:
-  - `Deref` hands out the primitive at every use, which loses the point of the newtype.
-- **How to check**: manual.
-  - Review: look for `impl Deref for` on a newtype.
+  // Good
+  pub async fn redeem(&self, code: &InviteCode, now: Timestamp) -> Result<(), RedeemError> { ... }
+  ```
 
 ## Time
 
@@ -189,7 +213,10 @@ itself.
 
 ### U-CLOCK: The current time comes from a `Clock`
 
-The current time comes from a `Clock` in the context, through `HasClock`, never `Timestamp::now()`.
+The current time, as a time, comes from a `Clock`, such as the context's through `HasClock`, never
+`Timestamp::now()` or another read of the instance's clock such as `SystemTime::now()`. A time the
+store reads in its own query so every instance on it agrees, such as Postgres's `clock_timestamp()`
+or SQLite's `unixepoch()`, and an ID that orders by time, such as a UUID v7, take no `Clock`.
 
 - **Level**: must.
 - **Why**:
@@ -224,23 +251,50 @@ Measuring or waiting out a length of time, such as a timeout or a retry delay, a
 ### U-CONFIG-DURATION: Parse lengths and time zones in config the same way
 
 By default, a length in config parses with `uima_core::parse_duration` (`30s`, `1h 30m`, `30d`) and
-a time zone with `NamedTimeZone`.
+a time zone with `uima_time::NamedTimeZone`.
 
 - **Level**: should.
 - **Why**:
   - Every service's config writes lengths and time zones the same way.
+  - A length with no unit, other than `0`, is refused, so no one reads `30` as seconds that meant
+    minutes.
 - **How to check**: manual.
   - Review: look at the type and parser of a new length or time zone in a config struct.
+- **Example**:
+
+  ```rust
+  // Bad
+  let ttl = env.var("SESSION_TTL_SECS").parse(u64::from_str).required()?;
+
+  // Good
+  let ttl = env.var("SESSION_TTL").parse(parse_duration).required()?;
+  ```
 
 ## Logging
 
-The example below follows U-TRACING-IMPORT.
+### U-LOG-TRACING: Log with `tracing`, not print
 
-```rust
-use tracing::{info, warn};
+By default, code reports what happened through a `tracing` event, not `println!` or `eprintln!`.
 
-info!(%url, %database, "connected to postgres");
-```
+- **Level**: should.
+- **Why**:
+  - An event has a level, fields and the span it happened in, such as a request's, and `RUST_LOG`
+    filters it; a printed line has none of these.
+  - Every line goes through the subscriber, so the service's logs read and filter one way.
+- **How to check**: partly automated.
+  - Lint: clippy's `print_stdout` and `print_stderr` reject the print macros.
+  - Review: look for a write to `std::io::stdout()` or `stderr()`, which the lints don't see.
+- **Exceptions**: output that is the program's result rather than a log, such as a CLI's answer, and
+  a test's message where no subscriber is left to show it, such as during a panic.
+- **Example**:
+
+  ```rust
+  // Bad
+  println!("job {job} failed: {error}");
+
+  // Good
+  warn!(%job, %error, "job failed");
+  ```
 
 ### U-TRACING-IMPORT: Call `tracing` macros by name
 
@@ -251,6 +305,17 @@ By default, import the `tracing` macros a file logs with and call them by name.
   - A log line reads the same in every file, and stays short.
 - **How to check**: manual.
   - Review: look for `tracing::info!` and the other macros called by path.
+- **Example**:
+
+  ```rust
+  // Bad
+  tracing::info!(%url, %database, "connected to postgres");
+
+  // Good
+  use tracing::info;
+
+  info!(%url, %database, "connected to postgres");
+  ```
 
 ## Lint attributes
 
@@ -262,7 +327,8 @@ By default, silence a lint with `#[expect(lint, reason = "...")]`, not `#[allow(
 - **Why**:
   - Once the lint no longer fires, `expect` warns, so the attribute doesn't outlive its reason.
 - **How to check**: partly automated.
-  - Lint: clippy's `allow_attributes`, set in the workspace's `Cargo.toml`, rejects `#[allow(...)]`.
+  - Lint: clippy's `allow_attributes`, set in the workspace's `Cargo.toml`, rejects `#[allow(...)]`,
+    and `allow_attributes_without_reason` an `expect` without a `reason`.
   - Review: look for `#![allow(...)]`, which `allow_attributes` doesn't lint.
 
 ## Dependencies
@@ -299,10 +365,6 @@ uima-testing = { workspace = true }
 workspace = true
 ```
 
-A dependency U-DEP-SHARED doesn't cover can go either way. A workspace dependency keeps its version
-in one place, but a major bump then moves every crate at once; a crate-local one lets each crate
-bump on its own.
-
 ### U-DEP-BLOCKS: Group dependencies in blocks
 
 By default, each dependency table goes in blocks under a comment, in the order local crates,
@@ -327,10 +389,13 @@ holds global state, is in the root `[workspace.dependencies]`, and each crate ta
 - **Why**:
   - Cargo builds one version for each semver-compatible range. Two crates on different majors build
     two copies, whose types don't match and whose state, such as `tracing`'s subscriber, is apart.
-  - Cost: a major bump of it moves every crate at once.
+  - Cost: a major bump of it moves every crate at once, where a crate-local one lets each crate bump
+    on its own.
 - **How to check**: manual.
   - Review: look for a crate-local dependency that another crate also takes, whose types appear in a
     `pub` item or that holds global state.
+- **Exceptions**: a dependency whose types and state stay inside each crate that takes it, which can
+  be a workspace or a crate-local one.
 - **Example**:
 
   ```toml

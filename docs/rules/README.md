@@ -79,10 +79,13 @@ written out; one rule says to run the tool.
 
 ### Retired rules
 
-| ID                | Retired    | Why, or what replaced it                                                          |
-| ----------------- | ---------- | --------------------------------------------------------------------------------- |
-| U-DOC-READER      | 2026-12-18 | Merged into U-DOC-CONTRACT, which now also leaves out how the item works and why. |
-| U-DOC-TERMS       | 2026-12-18 | Its backticks moved to U-DOC-LINKS; "precise terms" was too vague to review.      |
-| U-MD-LINK         | 2026-12-18 | Merged into U-MD-ONCE, as linking a file is saying a thing once.                  |
-| U-MD-NO-LISTS     | 2026-12-18 | Merged into U-MD-DURABLE, as a list of what a rule applies to goes stale.         |
-| U-FW-CLIENT-PORTS | 2026-12-18 | Merged into U-FW-PORT-SPLIT, which says where each implementation goes.           |
+| ID                | Retired    | Why, or what replaced it                                                                      |
+| ----------------- | ---------- | --------------------------------------------------------------------------------------------- |
+| U-DOC-READER      | 2026-12-18 | Merged into U-DOC-CONTRACT, which now also leaves out how the item works and why.             |
+| U-DOC-TERMS       | 2026-12-18 | Its backticks moved to U-DOC-LINKS; "precise terms" was too vague to review.                  |
+| U-MD-LINK         | 2026-12-18 | Merged into U-MD-ONCE, as linking a file is saying a thing once.                              |
+| U-MD-NO-LISTS     | 2026-12-18 | Merged into U-MD-DURABLE, as a list of what a rule applies to goes stale.                     |
+| U-FW-CLIENT-PORTS | 2026-12-18 | Merged into U-FW-PORT-SPLIT, which says where each implementation goes.                       |
+| U-TESTS-DECL      | 2026-12-18 | Folded into U-TESTS-MODULE, as where `mod tests;` sits is part of the module's layout.        |
+| U-HARNESS-VARIANT | 2026-12-18 | Merged into U-HARNESS-START, as `start()`, `new()` and `isolated()` are how a harness starts. |
+| U-NO-DEREF        | 2026-12-18 | Merged into U-NEWTYPE-MACRO, as its macros generate no `Deref` and no newtype has one.        |
