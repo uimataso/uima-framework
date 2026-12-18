@@ -59,8 +59,7 @@ async fn fails_in_a_directory_that_isnt_there(sqlite: &TestSqlite) {
     check!(!path.as_path().exists());
 }
 
-/// Opening a database in a directory it can't read fails saying so, rather than
-/// that the directory isn't there.
+/// The error says the directory can't be read, rather than that it isn't there.
 async fn fails_in_a_directory_it_cant_read(sqlite: &TestSqlite) {
     use std::os::unix::fs::PermissionsExt as _;
 

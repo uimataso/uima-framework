@@ -547,8 +547,8 @@ mod tests {
         check!(claim(&store).await == [file("deleted")]);
     }
 
-    /// A temporary table shadowing the store's on the connection that made it doesn't
-    /// get the trigger's task, which would then go nowhere.
+    /// A temporary table shadows the store's on the connection that made it, so the
+    /// trigger's task would go nowhere.
     async fn a_trigger_s_task_is_kept_from_a_temporary_table(sqlite: &TestSqlite) {
         let (sqlite, store) = isolated(sqlite).await;
         with_photos(&sqlite).await;
@@ -565,8 +565,7 @@ mod tests {
         check!(claim(&store).await == [file("deleted")]);
     }
 
-    /// A trigger's task of an invalid kind or payload fails, as no [`TaskKind`] could
-    /// claim it, or no [`Task`] read it.
+    /// No [`TaskKind`] could claim it, or no [`Task`] read it.
     async fn a_trigger_s_task_of_an_invalid_kind_or_payload_fails(sqlite: &TestSqlite) {
         let (sqlite, store) = isolated(sqlite).await;
         let add = async |kind: &str, payload: &str| {

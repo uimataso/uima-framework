@@ -130,8 +130,7 @@ mod tests {
             }
         }
 
-        /// Runs the fake through the contract, all but `contract::expiry`, as the fake
-        /// doesn't tell when a token expires.
+        /// It leaves out `contract::expiry`, as the fake doesn't tell when a token expires.
         #[tokio::test]
         async fn the_fake_passes_the_contract() {
             contract::run_all(async || FakeProvider::new()).await;
