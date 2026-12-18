@@ -244,6 +244,18 @@ By default, import the `tracing` macros a file logs with and call them by name.
 - **How to check**: manual.
   - Review: look for `tracing::info!` and the other macros called by path.
 
+## Lints
+
+### U-EXPECT: Silence a lint with `expect`
+
+By default, silence a lint with `#[expect(lint, reason = "...")]`, not `#[allow(...)]`.
+
+- **Level**: should.
+- **Why**:
+  - Once the lint no longer fires, `expect` warns, so the attribute doesn't outlive its reason.
+- **How to check**: manual.
+  - Review: look for `#[allow(...)]`.
+
 ## Dependencies
 
 The example below follows U-DEP-BLOCKS and U-DEP-SHARED.
@@ -319,3 +331,13 @@ holds global state, is in the root `[workspace.dependencies]`, and each crate ta
   # Good
   syn = { workspace = true, features = ["full"] }
   ```
+
+### U-RUSTLS: TLS is rustls
+
+A project's TLS is rustls, never OpenSSL.
+
+- **Level**: must.
+- **Why**:
+  - Neither the build nor the image needs a system library.
+- **How to check**: manual.
+  - Review: look for a package named `openssl`, `openssl-sys` or `native-tls` in `Cargo.lock`.

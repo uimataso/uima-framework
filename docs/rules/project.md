@@ -133,16 +133,6 @@ The build sets `BUILD_SHA` to the commit's short sha, which also tags the images
 with `option_env!("BUILD_SHA")`, falling back to `"unknown"` for a build outside nix. A library
 takes the sha as a value from the app, since it's built with the app's dependencies.
 
-### U-RUSTLS: TLS is rustls
-
-A project's TLS is rustls, never OpenSSL.
-
-- **Level**: must.
-- **Why**:
-  - Neither the build nor the image needs a system library.
-- **How to check**: manual.
-  - Review: look for a package named `openssl`, `openssl-sys` or `native-tls` in `Cargo.lock`.
-
 ## Image
 
 `mkRustService` builds an image per binary in `images` with nix's `dockerTools`, with no Dockerfile,
@@ -238,16 +228,6 @@ A project's `[workspace.lints]` is a copy of this repo's in [`Cargo.toml`](../..
   - Review: look for a lint table that differs from this repo's, or a crate in another project
     without `workspace = true`.
 
-### U-EXPECT: Silence a lint with `expect`
-
-By default, silence a lint with `#[expect(lint, reason = "...")]`, not `#[allow(...)]`.
-
-- **Level**: should.
-- **Why**:
-  - Once the lint no longer fires, `expect` warns, so the attribute doesn't outlive its reason.
-- **How to check**: manual.
-  - Review: look for `#[allow(...)]`.
-
 ### U-CLIPPY-TOML: `clippy.toml` bans what the framework replaces
 
 A project's `clippy.toml` has the `disallowed-macros` below. A project that uses
@@ -287,39 +267,6 @@ A project's `clippy.toml` has the `disallowed-macros` below. A project that uses
   ]
   ```
 
-## Tests
-
-The tests run with [nextest], and the doctests with `cargo test --doc`, which nextest doesn't run,
-both with every feature on. They run in the dev shell, not in `nix flake check`, so they can reach
-Docker and the project's other tools. A flake check named `test-*` is a test nix runs, and
-`just test` builds it with the rest.
-
-### U-MIGRATIONS-LOCK: Lock the migrations
-
-A project's own `migrations/` has a committed `migrations.lock`, and a test checks it with
-`uima-migrations-lock`'s `check_migrations_lock`.
-
-- **Level**: must.
-- **Why**:
-  - A merged migration can't change unnoticed, and two branches can't merge migrations with the same
-    number.
-- **How to check**: partly automated.
-  - Test: `check_migrations_lock` fails when a migration differs from the lock.
-  - Review: look for a project's `migrations/` without the lock or its test.
-- **Exceptions**: migrations a test reads as data, under `testdata/`.
-
-### U-PROPTEST-REGRESSIONS: Commit proptest's regressions
-
-A project commits the `proptest-regressions/` files.
-
-- **Level**: must.
-- **Why**:
-  - A case that once failed runs every time.
-- **How to check**: manual.
-  - Review: look for `proptest-regressions` in `.gitignore`, or a failing case's file left out of a
-    commit.
-
 [crane]: https://crane.dev
-[nextest]: https://nexte.st
 [rust-overlay]: https://github.com/oxalica/rust-overlay
 [treefmt]: https://github.com/numtide/treefmt
