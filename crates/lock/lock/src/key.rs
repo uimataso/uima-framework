@@ -44,8 +44,8 @@ impl LockKey {
         Ok(Self(Cow::Owned(key)))
     }
 
-    /// The key `key` from static text, checked against the type's rule when compiled in
-    /// a const.
+    /// The key `key` from static text, checked against the type's rule, at compile time
+    /// in a const.
     ///
     /// # Panics
     ///
