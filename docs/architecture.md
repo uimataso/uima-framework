@@ -159,18 +159,22 @@ depends on directly.
 
 ### U-FW-LIGHT: A crate is light unless its purpose is heavy
 
-A crate is heavy when its purpose is a database, OpenAPI or containers, and light otherwise. A light
-crate pulls in none of them, and depends only on other light crates.
+A crate is heavy when its purpose is a database, an HTTP API with its OpenAPI schema, or containers,
+and says so with `heavy = true` under `[package.metadata.uima]`. Every other crate is light, and
+pulls in none of them, through a library or a heavy crate.
 
 - **Level**: must.
 - **Why**:
-  - An app that needs no database or OpenAPI doesn't build them, even through another crate.
+  - An app that needs no database, OpenAPI or containers doesn't build them, even through another
+    crate.
+  - The JSON API's crates are heavy, as the apps that serve one also publish its schema, so an
+    `openapi` feature would be on in every app that uses them.
   - Cost: a heavy part gets a crate of its own.
 - **How to check**: partly automated.
-  - CI: `test-crate-roles` fails on an inside crate depending directly on a heavy library, as
-    `nix/crate-roles.nix` lists them.
-  - Review: look for a heavy dependency in a light crate of another role, and for one reaching a
-    light crate through another crate, such as `uima-migrations-lock`, a heavy helper.
+  - CI: `test-crate-roles` fails on a light crate that depends on a library `nix/crate-roles.nix`
+    lists as heavy, or on a crate marked heavy, and on a crate marked heavy that depends on neither.
+  - Review: look for a crate marked heavy only to let a heavy dependency in, when its purpose isn't
+    heavy.
 
 ## Database tables
 

@@ -54,6 +54,10 @@ let
     if lib.elem role (lib.attrNames mayDependOn) then role else null;
   roles = lib.listToAttrs (map (crate: lib.nameValuePair crate.package.name (roleOf crate)) crates);
 
+  # Whether a crate says it is heavy, as U-FW-LIGHT asks of one whose purpose is.
+  isHeavy = crate: crate.package.metadata.uima.heavy or false;
+  heavyCrates = map (crate: crate.package.name) (lib.filter isHeavy crates);
+
   # The packages a crate depends on, for every target. Dev-dependencies are
   # left out, since no app builds them. One renamed in the workspace's
   # Cargo.toml goes unseen.
@@ -76,6 +80,8 @@ let
       deps = depsOf crate;
       localDeps = lib.filter (dep: roles ? ${dep}) deps;
       clients = lib.filter (dep: roles.${dep} == "client") localDeps;
+      heavyLibs = lib.intersectLists heavy deps;
+      heavyCrateDeps = lib.intersectLists heavyCrates localDeps;
     in
     if role == null then
       [
@@ -96,6 +102,17 @@ let
       )
       ++ lib.optional (
         role == "impl" && lib.length clients != 1
-      ) "U-FW-PORT-SPLIT: ${name}: impl must depend on one client, not ${toString (lib.length clients)}";
+      ) "U-FW-PORT-SPLIT: ${name}: impl must depend on one client, not ${toString (lib.length clients)}"
+      ++ (
+        if isHeavy crate then
+          lib.optional (
+            heavyLibs ++ heavyCrateDeps == [ ]
+          ) "U-FW-LIGHT: ${name}: heavy, but depends on nothing heavy"
+        else
+          # An inside crate's heavy libraries are reported above, as outside ones.
+          map (dep: "U-FW-LIGHT: ${name}: a light crate must not depend on ${dep}, which is heavy") (
+            lib.optionals (role != "inside") heavyLibs ++ heavyCrateDeps
+          )
+      );
 in
 lib.concatMap violationsOf crates

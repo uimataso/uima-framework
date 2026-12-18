@@ -44,18 +44,24 @@ let
       root = ./tests/actions-${fixture};
     };
 
-  # The role violations of crates given as `{ <name> = { role, <Cargo.toml> }; }`.
+  # The role violations of crates given as
+  # `{ <name> = { role, heavy, <Cargo.toml> }; }`.
   findRoleViolations =
     crates:
     import ./crate-roles.nix { inherit lib; } (
       lib.mapAttrsToList (
         name: crate:
-        removeAttrs crate [ "role" ]
+        removeAttrs crate [
+          "role"
+          "heavy"
+        ]
         // {
           package = {
             inherit name;
-          }
-          // lib.optionalAttrs (crate ? role) { metadata.uima.role = crate.role; };
+            metadata.uima =
+              lib.optionalAttrs (crate ? role) { inherit (crate) role; }
+              // lib.optionalAttrs (crate ? heavy) { inherit (crate) heavy; };
+          };
         }
       ) crates
     );
@@ -349,7 +355,8 @@ let
         false
       ];
     };
-    # Only an inside crate is kept from an outside technology.
+    # Only an inside crate is kept from an outside technology; a light crate of
+    # another role is kept from a heavy one.
     testCrateRoleOutside = {
       expr = lib.genAttrs [ "inside" "client" ] (
         role:
@@ -383,7 +390,73 @@ let
             "testcontainers"
             "utoipa"
           ];
-        client = [ ];
+        client = map (dep: "U-FW-LIGHT: a: a light crate must not depend on ${dep}, which is heavy") [
+          "sqlx"
+          "testcontainers"
+          "utoipa"
+        ];
+      };
+    };
+    # A crate of another role that depends on a heavy library, or on a crate
+    # marked heavy, is heavy too, and one marked heavy depends on one of them.
+    testCrateLight = {
+      expr = lib.mapAttrs (_: findRoleViolations) {
+        lightOnLibrary.a = {
+          role = "wiring";
+          dependencies.utoipa = "1";
+        };
+        lightOnCrate = {
+          h = {
+            role = "helper";
+            heavy = true;
+            dependencies.sqlx = "1";
+          };
+          a = {
+            role = "inside";
+            dependencies.h = { };
+          };
+        };
+        heavyOnLibrary.a = {
+          role = "client";
+          heavy = true;
+          dependencies.testcontainers = "1";
+        };
+        heavyOnCrate = {
+          h = {
+            role = "wiring";
+            heavy = true;
+            dependencies.utoipa = "1";
+          };
+          a = {
+            role = "wiring";
+            heavy = true;
+            dependencies.h = { };
+          };
+        };
+        heavyOnNothing.a = {
+          role = "wiring";
+          heavy = true;
+          dependencies.serde = "1";
+        };
+        notMarked.a = {
+          role = "wiring";
+          heavy = false;
+          dependencies.sqlx = "1";
+        };
+        heavyInside.a = {
+          role = "inside";
+          heavy = true;
+          dependencies.sqlx = "1";
+        };
+      };
+      expected = {
+        lightOnLibrary = [ "U-FW-LIGHT: a: a light crate must not depend on utoipa, which is heavy" ];
+        lightOnCrate = [ "U-FW-LIGHT: a: a light crate must not depend on h, which is heavy" ];
+        heavyOnLibrary = [ ];
+        heavyOnCrate = [ ];
+        heavyOnNothing = [ "U-FW-LIGHT: a: heavy, but depends on nothing heavy" ];
+        notMarked = [ "U-FW-LIGHT: a: a light crate must not depend on sqlx, which is heavy" ];
+        heavyInside = [ "U-FW-ROLE, U-FW-LIGHT: a: inside must not depend on sqlx, an outside technology" ];
       };
     };
     # A crate without a role isn't also reported by the crates that depend on
