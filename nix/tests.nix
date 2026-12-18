@@ -460,7 +460,7 @@ let
       };
     };
     # uima-testing depends on no local crate, though a helper may depend on a
-    # helper.
+    # helper, and one U-FW-ROLE reports gets no second message.
     testCrateTesting = {
       expr = lib.mapAttrs (_: findRoleViolations) {
         onHelper = {
@@ -481,11 +481,19 @@ let
             dependencies.h = { };
           };
         };
+        onInside = {
+          i.role = "inside";
+          uima-testing = {
+            role = "helper";
+            dependencies.i = { };
+          };
+        };
       };
       expected = {
-        onHelper = [ "U-FW-TESTING: uima-testing must not depend on h, which is a local crate" ];
+        onHelper = [ "U-FW-TESTING: uima-testing: must not depend on h, a crate of this repo" ];
         onLibrary = [ ];
         otherHelper = [ ];
+        onInside = [ "U-FW-ROLE: uima-testing: helper must not depend on i, which is inside" ];
       };
     };
     # A crate without a role isn't also reported by the crates that depend on
