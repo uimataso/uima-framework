@@ -68,7 +68,7 @@ writeShellApplication {
         done <<<"$words"
       done
       if $stale; then
-        echo "sync-actions: these aren't uima-framework's actions at flake.lock's ${rev}; run \`nix run .#sync-actions\`, which leaves another owner, host or case for you to fix" >&2
+        echo "U-ACTIONS-PIN: these aren't uima-framework's actions at flake.lock's ${rev}; run \`nix run .#sync-actions\`, which leaves another owner, host or case for you to fix" >&2
         exit 1
       fi
     elif ((''${#files[@]} > 0)); then

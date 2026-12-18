@@ -32,6 +32,10 @@ use uima_core::{Failure, FailureKind, PortError, PortResult};
 /// ```
 pub trait PgContext<T> {
     /// The error wrapped in `context`, with the [`FailureKind`] its cause shows.
+    ///
+    /// # Errors
+    ///
+    /// Fails with that [`Failure`] when `self` is an error.
     fn pg_context<C>(self, context: C) -> Result<T, Failure>
     where
         C: fmt::Display + Send + Sync + 'static;
@@ -39,6 +43,11 @@ pub trait PgContext<T> {
     /// The outcome `contract` gives for the server's error, or else the error as
     /// [`pg_context`](Self::pg_context) gives it. `contract` sees only an error the
     /// server sent.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::Contract`] when `contract` gives an outcome, and with
+    /// [`PortError::Failed`] for any other error.
     fn pg_contract<C, E>(
         self,
         context: C,

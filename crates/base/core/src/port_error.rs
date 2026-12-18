@@ -8,9 +8,10 @@ use std::time::Duration;
 /// default.
 pub type PortResult<T, E = !> = Result<T, PortError<E>>;
 
-/// Why a port call didn't succeed: an outcome its contract defines, such as not
-/// found, which callers handle case by case, or a [`Failure`] of whatever carries
-/// it out.
+/// Why a port call didn't succeed.
+///
+/// It is an outcome its contract defines, such as not found, which callers handle
+/// case by case, or a [`Failure`] of whatever carries it out.
 ///
 /// A port whose contract defines no error uses `!`, so callers match only `Failed`:
 ///
@@ -117,6 +118,10 @@ pub trait FailureContext<T> {
     /// The failure wrapped in `context`, keeping its kind and wait; an outcome of a
     /// port's contract the caller doesn't handle becomes an
     /// [`Other`](FailureKind::Other) failure.
+    ///
+    /// # Errors
+    ///
+    /// Fails with the wrapped [`Failure`] when `self` is an error.
     fn failure_context<C>(self, context: C) -> Result<T, Failure>
     where
         C: fmt::Display + Send + Sync + 'static;
@@ -189,7 +194,7 @@ impl<E: Error> Error for PortError<E> {
     }
 }
 
-/// An unclassified failure: [`FailureKind::Other`].
+/// An unclassified failure, whose kind is [`FailureKind::Other`].
 impl From<anyhow::Error> for Failure {
     fn from(source: anyhow::Error) -> Self {
         Self::new(FailureKind::Other, source)

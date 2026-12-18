@@ -97,15 +97,20 @@ pub struct Postgres<S = Pool> {
 impl<S: Source> Postgres<S> {
     /// A connection from the source, given back when dropped.
     ///
-    /// In a transaction it fails as [`Other`](uima_core::FailureKind::Other), rather
-    /// than waiting, while a connection taken before is still held, as one taken while
-    /// calling another port of the same transaction would wait for itself.
-    ///
     /// A repo changes no setting on it. One changed for the session stays on a pooled
     /// connection for whoever takes it next, and one changed with `SET LOCAL` in a
     /// repo's own transaction outlives a `SAVEPOINT`'s release. A repo takes an
     /// advisory lock inside a transaction with `pg_advisory_xact_lock`, which ends with
     /// it.
+    ///
+    /// # Errors
+    ///
+    /// On the pool, fails with a [`Failure`](uima_core::Failure) when no connection
+    /// comes within `acquire_timeout`, opening a new connection fails, or the pool was
+    /// closed through [`pool`](Postgres::pool). In a transaction it fails as
+    /// [`Other`](uima_core::FailureKind::Other), rather than waiting, while a
+    /// connection taken before is still held, as one taken while calling another port
+    /// of the same transaction would wait for itself.
     pub async fn conn(&self) -> Result<Conn<'_, S>, uima_core::Failure> {
         Ok(Conn {
             inner: self.source.conn().await?,
@@ -116,11 +121,14 @@ impl<S: Source> Postgres<S> {
 impl Postgres {
     /// Connects to the URL's database, giving up after `acquire_timeout`.
     ///
-    /// Fails when the database doesn't exist, as the app doesn't create it. Fails with
-    /// `PGHOSTADDR` set, as sqlx would take it over the URL's host.
-    ///
     /// Connect directly or through a pooler in session mode, since one in transaction
     /// mode doesn't keep session state such as `lock_timeout`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when it can't connect within `acquire_timeout`, and when the database
+    /// doesn't exist, as the app doesn't create it. Fails with `PGHOSTADDR` set, as
+    /// sqlx would take it over the URL's host.
     pub async fn connect(url: &PostgresUrl, config: &PostgresConfig) -> anyhow::Result<Self> {
         /// SQLSTATE `invalid_catalog_name`, for a database that doesn't exist.
         const MISSING_DATABASE: &str = "3D000";
@@ -164,6 +172,10 @@ impl Postgres {
     /// takes. A migration waiting on a lock blocks every later statement on that table,
     /// so running instances' queries on it fail on their `lock_timeout` until the lock
     /// is released.
+    ///
+    /// # Errors
+    ///
+    /// Fails when it can't connect within `acquire_timeout`, or a migration fails.
     pub async fn migrate(&self, migrator: &Migrator) -> anyhow::Result<()> {
         let pool = self.migrating(None).await?;
         let migrated = migrator.run(&pool).await;
@@ -178,8 +190,12 @@ impl Postgres {
     /// Runs `migrator` as [`migrate`](Self::migrate) does, with `schema` alone on
     /// `search_path`.
     ///
-    /// Creates `schema` when it doesn't exist. Fails when it is named for the
-    /// connecting role, since the app's own tables would go there too.
+    /// Creates `schema` when it doesn't exist.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`migrate`](Self::migrate) does, and when `schema` can't be created or
+    /// is named for the connecting role, since the app's own tables would go there too.
     pub async fn migrate_in(&self, schema: &Schema, migrator: &Migrator) -> anyhow::Result<()> {
         let pool = self.migrating(Some(schema)).await?;
         let migrated = async {

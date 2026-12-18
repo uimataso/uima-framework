@@ -109,8 +109,6 @@ fn the_body_type_is_axums() {
 }
 
 mod shadowed {
-    #![allow(dead_code, reason = "only here to shadow the crate's name")]
-
     /// A module with the crate's name, which a relative path in the derive would find
     /// first.
     mod uima_http_axum_api {}

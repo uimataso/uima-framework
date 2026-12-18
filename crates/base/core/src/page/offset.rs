@@ -1,9 +1,11 @@
-//! Offset pages: [`OffsetQuery`] reads `limit` rows from `offset`, and
+//! Offset pages, where [`OffsetQuery`] reads `limit` rows from `offset`, and
 //! [`OffsetPage`] or [`CountedPage`] holds what the read returns.
 
-/// Which rows of a list to read: `limit` rows from `offset`. A request's query
-/// comes from [`PageRule::offset_query`](crate::PageRule::offset_query);
-/// [`OffsetQuery::new`] makes one the code itself asks for.
+/// Which rows of a list to read, `limit` rows from `offset`.
+///
+/// A request's query comes from
+/// [`PageRule::offset_query`](crate::PageRule::offset_query); [`OffsetQuery::new`]
+/// makes one the code itself asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OffsetQuery {
     limit: u32,
@@ -64,14 +66,20 @@ impl<T> OffsetPage<T> {
     ///
     /// const LOG_PAGE: PageRule = PageRule::new(2, 50);
     ///
-    /// let query = LOG_PAGE.offset_query(None, None).unwrap();
+    /// let query = LOG_PAGE.offset_query(None, None)?;
     /// // a read with `LIMIT query.fetch_limit()`, which is 3
     /// let rows = vec!["a", "b", "c"];
     ///
     /// let page = OffsetPage::from_rows(rows, query);
     /// assert_eq!(page.items, ["a", "b"]);
     /// assert!(page.has_more);
+    /// # Ok::<_, uima_core::InvalidPage>(())
     /// ```
+    ///
+    /// # Panics
+    ///
+    /// In a build with `debug_assertions`, when `rows` has more than
+    /// `query.fetch_limit()` rows.
     pub fn from_rows(mut rows: Vec<T>, query: OffsetQuery) -> Self {
         let limit = usize::try_from(query.limit).unwrap_or(usize::MAX);
 

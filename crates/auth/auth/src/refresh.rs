@@ -1,7 +1,8 @@
-//! [`RefreshTokenIssuer`], which issues and revokes the refresh tokens a service's
-//! users trade for new access tokens, [`RefreshTokenRotator`], which trades them
-//! and rotates them as RFC 9700 asks of a mobile app's or a browser's, and
-//! [`RefreshTokenManager`], which does both with a [`RefreshTokenStore`].
+//! The refresh tokens a service's users trade for new access tokens.
+//!
+//! [`RefreshTokenIssuer`] issues and revokes them, [`RefreshTokenRotator`] trades
+//! them and rotates them as RFC 9700 asks of a mobile app's or a browser's, and
+//! [`RefreshTokenManager`] does both with a [`RefreshTokenStore`].
 //!
 //! Each sign-in is a family of the tokens rotated from its first, the grant of RFC
 //! 9700 and the token family of Auth0. A refresh gives the next token and spends
@@ -57,15 +58,16 @@
 //!     assert_eq!(refreshed.subject, user);
 //!     Ok(())
 //! }
+//! # #[tokio::main(flavor = "current_thread")]
+//! # async fn main() -> Result<(), RefreshError> {
 //! # let ctx = Ctx {
 //! #     refresh_tokens: RefreshTokenManager::new(
 //! #         MemoryRefreshTokenStore::default(),
 //! #         RefreshPolicy::new(IDLE).with_max(MAX),
 //! #     ),
 //! # };
-//! # tokio::runtime::Builder::new_current_thread().build().unwrap()
-//! #     .block_on(sign_in_and_refresh(&ctx, SystemClock.now()))
-//! #     .unwrap();
+//! # sign_in_and_refresh(&ctx, SystemClock.now()).await
+//! # }
 //! ```
 
 use std::fmt::{self, Display};
@@ -111,12 +113,15 @@ const ATTEMPTS: usize = 2;
 pub trait RefreshTokenIssuer: Send + Sync {
     /// The first token of a new sign-in of `subject`, at `now`.
     ///
-    /// Fails when `subject`'s text isn't a [`Subject`], or doesn't parse back as a `T`
-    /// with the same text.
+    /// # Errors
+    ///
+    /// Fails with a [`Failure`] when `subject`'s text isn't a [`Subject`], or doesn't
+    /// parse back as a `T` with the same text, and when the store fails.
     ///
     /// # Panics
     ///
-    /// When `now` is so near the end of time that the sign-in's expiry is past it.
+    /// When `now` is so near the end of time that the sign-in's expiry is past it, when
+    /// the OS can't give random bytes, or when the system clock is before 1970.
     fn issue<T: Display + FromStr + Sync>(
         &self,
         subject: &T,
@@ -128,8 +133,12 @@ pub trait RefreshTokenIssuer: Send + Sync {
     ///
     /// A spent token, or one whose sign-in expired but isn't purged yet, revokes its
     /// sign-in too, without counting as a reuse, since a client that lost its newer
-    /// token signs out with the one it has. Fails, revoking nothing, when the subject
-    /// kept doesn't parse as a `T`.
+    /// token signs out with the one it has.
+    ///
+    /// # Errors
+    ///
+    /// Fails with a [`Failure`] when the store fails, and, revoking nothing, when the
+    /// subject kept doesn't parse as a `T`.
     fn revoke<T: FromStr + Send>(
         &self,
         token: &RefreshToken,
@@ -142,6 +151,10 @@ pub trait RefreshTokenIssuer: Send + Sync {
     /// keeps signing in and changing the password from running at once.
     ///
     /// Gives how many it revoked, 0 for a `subject` whose text isn't a [`Subject`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with a [`Failure`] when the store fails.
     fn revoke_subject<T: Display + Sync>(
         &self,
         subject: &T,
@@ -241,11 +254,18 @@ pub trait RefreshTokenRotator: Send + Sync {
     /// Who signed in may have been disabled since; the service checks they still may
     /// sign in, or revokes their sign-ins with
     /// [`revoke_subject`](RefreshTokenIssuer::revoke_subject) when it disables them.
-    /// Fails with a [`RefreshError`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`RefreshError::Invalid`] for a token unknown, revoked or expired,
+    /// with [`RefreshError::Reused`] for a spent one traded again, and with
+    /// [`RefreshError::Failed`] when the store fails, other refreshes of the sign-in
+    /// keep writing first, or the subject kept doesn't parse as a `T`.
     ///
     /// # Panics
     ///
-    /// When `now` is so near the end of time that the sign-in's expiry is past it.
+    /// When `now` is so near the end of time that the sign-in's expiry is past it, or
+    /// when the OS can't give random bytes.
     fn refresh<T: FromStr + Send>(
         &self,
         token: &RefreshToken,

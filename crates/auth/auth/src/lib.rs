@@ -8,9 +8,9 @@
 //! such as the user's role, and verifies the token the user sends back:
 //!
 //! ```
-//! use uima_auth::jwt::{
-//!     AccessTokenKey as _, AccessTokenSecret, AccessTtl, Hs256AccessTokenKey, VerifyError,
-//! };
+//! use std::error::Error;
+//!
+//! use uima_auth::jwt::{AccessTokenKey as _, AccessTokenSecret, AccessTtl, Hs256AccessTokenKey};
 //! use uima_time::jiff::Timestamp;
 //! # use uima_time::{Clock as _, SystemClock};
 //!
@@ -19,19 +19,20 @@
 //!     role: String,
 //! }
 //!
-//! fn check(now: Timestamp) -> Result<(), VerifyError> {
-//!     let secret = AccessTokenSecret::new("from-the-env-at-least-32-characters").unwrap();
+//! fn check(now: Timestamp) -> Result<(), Box<dyn Error>> {
+//!     let secret = AccessTokenSecret::new("from-the-env-at-least-32-characters")?;
 //!     let key = Hs256AccessTokenKey::new(secret, "payment", AccessTtl::from_secs(60 * 60));
 //!
 //!     let access = Access { role: "member".into() };
-//!     let issued = key.sign("user-7", &access, now).unwrap();
+//!     let issued = key.sign("user-7", &access, now)?;
 //!
 //!     let claims = key.verify::<Access>(issued.token.expose(), now)?;
 //!     assert_eq!(claims.subject, "user-7");
 //!     assert_eq!(claims.payload.role, "member");
 //!     Ok(())
 //! }
-//! # check(SystemClock.now()).unwrap();
+//! # check(SystemClock.now())?;
+//! # Ok::<_, Box<dyn Error>>(())
 //! ```
 //!
 //! A service signs a user in with a password, giving an access token and a refresh
@@ -51,7 +52,7 @@
 //! };
 //! # use uima_auth::refresh::{RefreshIdleTtl, RefreshPolicy};
 //! # use uima_auth::{password::testing::fast_hasher, refresh::testing::MemoryRefreshTokenStore};
-//! use uima_core::{Failure, Uuid};
+//! use uima_core::{Failure, FailureKind, Uuid};
 //! use uima_port_macro::HasPort;
 //! use uima_time::jiff::Timestamp;
 //! use uima_time::{Clock as _, HasClock, SystemClock};
@@ -127,7 +128,7 @@
 //!     };
 //!     let now = ctx.clock().now();
 //!     let issued = ctx.refresh_token_issuer().issue(&id, now).await?;
-//!     Ok(Some(tokens(ctx, id, issued.token, now)))
+//!     Ok(Some(tokens(ctx, id, issued.token, now)?))
 //! }
 //!
 //! /// A new pair for `token`, which a JSON API refuses with `invalid-refresh-token` on a
@@ -140,7 +141,7 @@
 //!     let refreshed = ctx.refresh_token_rotator().refresh::<Uuid>(token, now).await?;
 //!     // Here the service checks the user may still sign in, unless it revokes their sign-ins
 //!     // when it disables them.
-//!     Ok(tokens(ctx, refreshed.subject, refreshed.token, now))
+//!     Ok(tokens(ctx, refreshed.subject, refreshed.token, now)?)
 //! }
 //!
 //! fn tokens(
@@ -148,14 +149,16 @@
 //!     id: Uuid,
 //!     refresh: RefreshToken,
 //!     now: Timestamp,
-//! ) -> Tokens {
+//! ) -> Result<Tokens, Failure> {
 //!     let access = ctx
 //!         .access_token_key()
 //!         .sign(&id.to_string(), &Access {}, now)
-//!         .expect("a user id and an object always sign");
-//!     Tokens { access, refresh }
+//!         .map_err(|error| Failure::new(FailureKind::Other, error))?;
+//!     Ok(Tokens { access, refresh })
 //! }
-//! # let secret = AccessTokenSecret::new("from-the-env-at-least-32-characters").unwrap();
+//! # #[tokio::main(flavor = "current_thread")]
+//! # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! # let secret = AccessTokenSecret::new("from-the-env-at-least-32-characters")?;
 //! # let ctx = Ctx {
 //! #     access_tokens: Hs256AccessTokenKey::new(secret, "payment", AccessTtl::from_secs(60 * 60)),
 //! #     refresh_tokens: RefreshTokenManager::new(
@@ -165,37 +168,40 @@
 //! #     clock: SystemClock,
 //! #     users: MemoryUsers::default(),
 //! # };
-//! # tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
 //! # let hasher = fast_hasher();
-//! # let password = Password::new("correct horse").unwrap();
+//! # let password = Password::new("correct horse")?;
 //! # let id = Uuid::now_v7();
-//! # let kept = || ctx.users.0.lock().unwrap().as_ref().unwrap().1.expose().to_owned();
+//! # let kept = || {
+//! #     let users = ctx.users.0.lock().unwrap();
+//! #     users.as_ref().map_or_else(String::new, |(_, hash)| hash.expose().to_owned())
+//! # };
 //! # // A hash at other parameters than the hasher's, which the sign-in replaces.
 //! # let old = PasswordHasher::new().hash(&password).await;
 //! # *ctx.users.0.lock().unwrap() = Some((id, old.clone()));
-//! # let wrong = Password::new("wrong horse").unwrap();
-//! # assert!(sign_in(&ctx, &hasher, Some((id, old.clone())), &wrong).await.unwrap().is_none());
-//! # assert!(sign_in(&ctx, &hasher, None, &password).await.unwrap().is_none());
+//! # let wrong = Password::new("wrong horse")?;
+//! # assert!(sign_in(&ctx, &hasher, Some((id, old.clone())), &wrong).await?.is_none());
+//! # assert!(sign_in(&ctx, &hasher, None, &password).await?.is_none());
 //! # assert_eq!(kept(), old.expose());
-//! # sign_in(&ctx, &hasher, Some((id, old.clone())), &password).await.unwrap().unwrap();
+//! # sign_in(&ctx, &hasher, Some((id, old.clone())), &password).await?.ok_or("no tokens")?;
 //! # let rehash = kept();
 //! # assert_ne!(rehash, old.expose());
-//! # let user = Some((id, HashedPassword::new(rehash.clone()).unwrap()));
-//! # let signed_in = sign_in(&ctx, &hasher, user, &password).await.unwrap().unwrap();
+//! # let user = Some((id, HashedPassword::new(rehash.clone())?));
+//! # let signed_in = sign_in(&ctx, &hasher, user, &password).await?.ok_or("no tokens")?;
 //! # assert_eq!(kept(), rehash);
 //! # // A sign-in that read the old hash before the password changed doesn't undo the change.
-//! # let changed = hasher.hash(&Password::new("new horse").unwrap()).await;
+//! # let changed = hasher.hash(&Password::new("new horse")?).await;
 //! # *ctx.users.0.lock().unwrap() = Some((id, changed.clone()));
-//! # sign_in(&ctx, &hasher, Some((id, old)), &password).await.unwrap().unwrap();
+//! # sign_in(&ctx, &hasher, Some((id, old)), &password).await?.ok_or("no tokens")?;
 //! # assert_eq!(kept(), changed.expose());
-//! # let refreshed = refresh(&ctx, &signed_in.refresh).await.unwrap();
+//! # let refreshed = refresh(&ctx, &signed_in.refresh).await?;
 //! # assert_ne!(refreshed.refresh.expose(), signed_in.refresh.expose());
 //! # for tokens in [signed_in, refreshed] {
 //! #     let claims = ctx.access_tokens.verify::<serde_json::Value>(
-//! #         tokens.access.token.expose(), ctx.clock.now()).unwrap();
+//! #         tokens.access.token.expose(), ctx.clock.now())?;
 //! #     assert_eq!(claims.subject, id.to_string());
 //! # }
-//! # });
+//! # Ok(())
+//! # }
 //! ```
 //!
 //! With OpenID Connect, [`oidc::OidcVerifier::verify`] takes the password's place,

@@ -59,6 +59,10 @@ impl PostgresConfig {
     /// Reads `{prefix}_MAX_CONNECTIONS`, `{prefix}_ACQUIRE_TIMEOUT` and
     /// `{prefix}_LOCK_TIMEOUT`, each falling back to `self`'s value. The timeouts are
     /// lengths such as `5s`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`EnvError`] when a variable is set to a value that doesn't parse.
     pub fn with_env(self, env: &Env, prefix: &str) -> Result<Self, EnvError> {
         Ok(Self {
             max_connections: env

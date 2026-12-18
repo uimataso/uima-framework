@@ -31,7 +31,7 @@ use crate::clock::to_micros;
 pub struct SimulatedClock(Arc<Mutex<Timestamp>>);
 
 impl SimulatedClock {
-    /// The time a new clock starts at: 2026-01-01T00:00:00Z.
+    /// The time a new clock starts at, 2026-01-01T00:00:00Z.
     pub const START: Timestamp = Timestamp::constant(1_767_225_600, 0);
 
     /// A clock at [`START`](Self::START).

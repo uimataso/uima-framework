@@ -8,6 +8,10 @@ use super::*;
 use crate::refresh::RefreshToken;
 
 /// Runs every case, each on its own store from `isolated`.
+///
+/// # Panics
+///
+/// When any case fails, once every case has run, listing each failed one.
 pub async fn run_all<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) {
     let mut cases = Cases::new(&isolated);
     cases.run(create_keeps_a_family_at_generation_0).await;
@@ -424,6 +428,10 @@ pub mod concurrency {
     const AT_ONCE: usize = 20;
 
     /// Runs every case, each on its own store from `isolated`.
+    ///
+    /// # Panics
+    ///
+    /// When any case fails, once every case has run, listing each failed one.
     pub async fn run_all<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) {
         let mut cases = Cases::new(&isolated);
         cases.run(rotates_at_once_move_the_family_once).await;

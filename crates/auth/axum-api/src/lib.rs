@@ -38,10 +38,11 @@
 //!     format!("{} is a {}", claims.subject, claims.payload.role)
 //! }
 //!
-//! let secret = AccessTokenSecret::new("from-the-env-at-least-32-characters").unwrap();
+//! let secret = AccessTokenSecret::new("from-the-env-at-least-32-characters")?;
 //! let key = Hs256AccessTokenKey::new(secret, "payment", AccessTtl::from_secs(60 * 60));
 //! let ctx = Ctx { key: Arc::new(key), clock: SystemClock };
 //! let router: Router = Router::new().route("/whoami", get(whoami)).with_state(ctx);
+//! # Ok::<_, Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! A service that checks more, such as that the user still exists, takes
@@ -78,6 +79,11 @@ pub const BEARER_SCHEME: &str = "bearer_token";
 /// Refuses a request without one with `unauthorized`, and one whose token the
 /// state's [`AccessTokenKey`](uima_auth::jwt::AccessTokenKey) refuses with
 /// `invalid-auth-token`. As an `Option`, it is `None` for a request without one.
+///
+/// # Panics
+///
+/// Extracting it panics when the state's clock's [`now`](uima_time::Clock::now)
+/// panics.
 #[derive(Debug)]
 pub struct AccessToken<P>(pub Claims<P>);
 

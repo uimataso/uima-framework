@@ -14,9 +14,10 @@
 //!     pub GroupName, len = 1..=40, chars = |c| !c.is_control()
 //! );
 //!
-//! let name: GroupName = serde_json::from_str(r#"" Friends ""#).unwrap();
-//! assert_eq!(serde_json::to_string(&name).unwrap(), r#""Friends""#);
+//! let name: GroupName = serde_json::from_str(r#"" Friends ""#)?;
+//! assert_eq!(serde_json::to_string(&name)?, r#""Friends""#);
 //! assert!(serde_json::from_str::<GroupName>(r#""""#).is_err());
+//! # Ok::<_, serde_json::Error>(())
 //! ```
 //!
 //! # Newtypes

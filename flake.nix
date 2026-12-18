@@ -87,7 +87,7 @@
               if withoutLints == [ ] then
                 pkgs.runCommand "test-crate-lints" { } "touch $out"
               else
-                throw "crates without `[lints] workspace = true`:\n${
+                throw "U-LINTS: crates without `[lints] workspace = true`:\n${
                   nixpkgs.lib.concatMapStrings (crate: "${crate.package.name}\n") withoutLints
                 }";
           }
