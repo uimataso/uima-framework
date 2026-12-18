@@ -146,8 +146,9 @@ fn case_name<F>(_: &F) -> String {
         return "a closure".to_owned();
     }
     // `type_name` drops a pointer's `for<...>` binder, so a pointer starts with `fn(`
-    // or its ABI.
-    if name.starts_with("fn(") || name.starts_with("extern \"") {
+    // or its ABI, after the `&` of a case taken by reference.
+    let pointer = name.trim_start_matches('&');
+    if pointer.starts_with("fn(") || pointer.starts_with("extern \"") {
         return "a function pointer".to_owned();
     }
     // Drop every `<...>`, as in `passes<Ctx>` or `<Postgres as Suite>::reads_one`.
@@ -401,6 +402,8 @@ mod tests {
     fn a_function_pointer_case_is_named_a_function_pointer() {
         let pointer: fn(&Ctx) -> Pin<Box<dyn Future<Output = ()>>> = |_| Box::pin(async {});
         check!(case_name(&pointer) == "a function pointer");
+        // As a case taken from an array of them by reference.
+        check!(case_name(&&pointer) == "a function pointer");
         extern "C" fn takes_a_byte(_: u8) {}
         let c_pointer: extern "C" fn(u8) = takes_a_byte;
         check!(case_name(&c_pointer) == "a function pointer");
