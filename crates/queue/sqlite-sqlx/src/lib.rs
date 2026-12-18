@@ -565,7 +565,8 @@ mod tests {
         check!(claim(&store).await == [file("deleted")]);
     }
 
-    // No `TaskKind` could claim such a task, or no `Task` read it.
+    // No `TaskKind` could claim a task of an invalid kind, or no `Task` read one of an
+    // invalid payload.
     async fn a_trigger_s_task_of_an_invalid_kind_or_payload_fails(sqlite: &TestSqlite) {
         let (sqlite, store) = isolated(sqlite).await;
         let add = async |kind: &str, payload: &str| {

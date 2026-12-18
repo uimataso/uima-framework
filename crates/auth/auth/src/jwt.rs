@@ -523,7 +523,7 @@ mod tests {
         check!(body == claims());
     }
 
-    // A map payload of a token this crate signed can then be signed again.
+    // A map payload holding only the service's fields can be signed again.
     #[test]
     fn a_map_payload_holds_only_the_service_s_fields() {
         let key = key();
@@ -702,8 +702,8 @@ mod tests {
         }
     }
 
-    // Such a token is invalid even signed with the key, and so is one with an `iss`
-    // that isn't the service's name alone.
+    // A token missing a registered claim is invalid even signed with the key, and so
+    // is one with an `iss` that isn't the service's name alone.
     #[test]
     fn a_token_without_its_registered_claims_is_invalid() {
         let key = key();

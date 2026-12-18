@@ -21,8 +21,8 @@ impl Invitation {
 
 By default, a doc comment opens with one sentence of what the item is or does, alone in its
 paragraph, in the third person present ("Returns", not "Return"), without repeating the item's name.
-Many items need nothing more. A test takes a `//` comment instead, since rustdoc shows no test, and
-says only what its name doesn't, such as why.
+Many items need nothing more. A test, or a check that only compiles, takes a `//` comment instead,
+since rustdoc shows neither, and says only what its name doesn't, such as why.
 
 - **Level**: should.
 - **Why**:

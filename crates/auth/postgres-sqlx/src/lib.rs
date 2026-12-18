@@ -739,8 +739,8 @@ mod tests {
         }
     }
 
-    // A client sends them at once, and the second waits for the first to commit, then
-    // takes the token within the grace.
+    // A client sends two refreshes at once, and the second waits for the first to
+    // commit, then takes the token within the grace.
     async fn refreshes_of_one_token_on_two_transactions_at_once_each_get_a_token(
         postgres: &TestPostgres,
     ) {
