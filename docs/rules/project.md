@@ -203,22 +203,21 @@ A project's `[workspace.lints]` is a copy of this repo's in [`Cargo.toml`](../..
 
 ### U-CLIPPY-TOML: `clippy.toml` bans what the framework replaces
 
-A project's `clippy.toml` has the `disallowed-macros` below and the time entries of
-`disallowed-methods` and `disallowed-types`. A project that uses `uima-http-axum-api` adds the axum
-entries, and one that uses `uima-client-http-reqwest` the reqwest entries.
+A project's `clippy.toml` has the `disallowed-macros` below, plus the lists that each framework
+crate it uses gives in the `# Clippy` section of its crate doc. Entries for the same key, such as
+two crates' `disallowed-types`, go in one list.
 
 - **Level**: must.
 - **Why**:
   - Code can't go around what the framework adds, such as `check!`'s report, the error body, or a
     request's log and metrics.
-  - The time rules, U-CLOCK, U-TOKIO-TIME and U-TIME-TYPES, hold in every project, since a lint
-    finds the code that breaks them, not only review.
+  - A crate's list lives beside the items it names, so it changes in the same commit as they do.
 - **How to check**: manual.
-  - Review: look for a project whose `clippy.toml` lacks an entry for a crate it uses, or a time
-    entry.
-- **Exceptions**: this repo's crates that implement those wrappers need the banned axum and reqwest
-  items, so its `clippy.toml` has `disallowed-macros` and the time entries, but not the axum and
-  reqwest ones.
+  - Review: look for a project whose `clippy.toml` lacks an entry from, or changes an entry of, the
+    `# Clippy` list of a crate it uses.
+- **Exceptions**: this repo's crates that implement those wrappers need the banned items, so its
+  `clippy.toml` has `disallowed-macros` and `uima-time`'s list, with an `expect` where a crate needs
+  a banned time item, but not the other crates' lists.
 - **Example**:
 
   ```toml
@@ -227,33 +226,6 @@ entries, and one that uses `uima-client-http-reqwest` the reqwest entries.
   disallowed-macros = [
     { path = "std::assert_eq", reason = "U-CHECK: use uima_testing::check" },
     { path = "std::assert_ne", reason = "U-CHECK: use uima_testing::check" },
-  ]
-
-  disallowed-methods = [
-    # The current time comes from a Clock, and a wait from tokio's clock.
-    { path = "jiff::Timestamp::now", reason = "U-CLOCK: read the time from a Clock" },
-    { path = "jiff::ZonedDateTime::now", reason = "U-CLOCK: read the time from a Clock" },
-    { path = "std::time::SystemTime::now", reason = "U-CLOCK: read the time from a Clock" },
-    { path = "std::time::SystemTime::elapsed", reason = "U-CLOCK: read the time from a Clock" },
-    { path = "std::thread::sleep", reason = "U-TOKIO-TIME: wait with tokio::time::sleep" },
-    # With uima-client-http-reqwest: a request sent around HttpClient::send has no log or metrics,
-    # and its errors hold the URL.
-    { path = "reqwest::RequestBuilder::send", reason = "U-CLIPPY-TOML: use uima_client_http_reqwest::HttpClient::send" },
-    { path = "reqwest::Client::execute", reason = "U-CLIPPY-TOML: use uima_client_http_reqwest::HttpClient::send" },
-    { path = "reqwest::get", reason = "U-CLIPPY-TOML: use uima_client_http_reqwest::HttpClient::send" },
-  ]
-
-  disallowed-types = [
-    # A length is measured on tokio's clock, and a time is a Timestamp or a Duration.
-    { path = "std::time::Instant", reason = "U-TOKIO-TIME: measure with tokio::time::Instant" },
-    { path = "std::time::SystemTime", reason = "U-TIME-TYPES: use jiff::Timestamp for a point in time" },
-    { path = "jiff::SignedDuration", reason = "U-TIME-TYPES: use std::time::Duration for a length" },
-    { path = "jiff::Span", reason = "U-TIME-TYPES: use std::time::Duration for a length" },
-    # With uima-http-axum-api: a body, query or path axum's own extractors would refuse answers the
-    # error body.
-    { path = "axum::Json", reason = "U-CLIPPY-TOML: use uima_http_axum_api::ApiJson" },
-    { path = "axum::extract::Query", reason = "U-CLIPPY-TOML: use uima_http_axum_api::ApiQuery" },
-    { path = "axum::extract::Path", reason = "U-CLIPPY-TOML: use uima_http_axum_api::ApiPath" },
   ]
   ```
 
