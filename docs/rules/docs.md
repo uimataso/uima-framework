@@ -276,10 +276,10 @@ propagates errors with `?`, not `unwrap`.
 
 By default, a crate's `lib.rs` doc opens with one sentence of what the crate is for, then has
 `# Examples` with its common use and `# Features` listing what each feature adds. It adds a section
-only for what no single item holds, such as how several items fit together. A crate that replaces a
-dependency's items that projects are to ban lists the `clippy.toml` entries that ban them in
-`# Clippy`, each with its reason. A public module's doc opens with a sentence of what it holds, and
-leaves the examples to its items.
+only for what no single item holds, such as how several items fit together. When projects are to ban
+a dependency's items in favor of a crate's, the crate lists the `clippy.toml` entries that ban them
+in `# Clippy`, each with its reason. A public module's doc opens with a sentence of what it holds,
+and leaves the examples to its items.
 
 - **Level**: should.
 - **Why**:
