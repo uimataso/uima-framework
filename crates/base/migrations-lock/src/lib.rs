@@ -48,7 +48,7 @@ const UPDATE: &str = "UPDATE_MIGRATIONS_LOCK";
 pub async fn check_migrations_lock(dir: impl AsRef<Path>) {
     let update = env::var_os(UPDATE).is_some();
     if let Err(problem) = check_dir(dir.as_ref(), update).await {
-        panic!("{problem}");
+        panic!("U-MIGRATIONS-LOCK: {problem}");
     }
 }
 

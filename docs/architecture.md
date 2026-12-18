@@ -2,8 +2,8 @@
 
 How the crates in this repo are laid out and named. These rules hold for the framework's own crates,
 not for a service built on them, so their IDs start with `U-FW-`. For how to write each crate's
-`Cargo.toml` and code, and how an app depends on them, see the [rules](rules/README.md). Rules here
-are written as [Rules](rules/README.md#rules) says.
+`Cargo.toml` and code, and how an app depends on them, see the [rules](rules/README.md), whose
+format the rules here follow.
 
 ## Roles
 
@@ -182,7 +182,7 @@ A crate that keeps tables in Postgres takes a `Schema` from the app when it buil
 the app runs its migrator there with `Postgres::migrate_in`. In SQLite, which has no schemas, the
 app gives a `TablePrefix` instead, and runs the migrator with `Sqlite::migrate_in`. Its migrations
 write `{prefix}` in front of every table and index name, which the client replaces. Migrations are
-locked as [a service's are](rules/project.md#tests).
+locked, as U-MIGRATIONS-LOCK says.
 
 ### U-FW-TABLE-SCHEMA: Tables go where the app says
 

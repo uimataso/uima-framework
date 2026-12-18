@@ -3,12 +3,11 @@
 How code is written in uima-framework and every service built on it, and what each one's repo has
 around its code.
 
-How strictly a rule holds depends on its level; see [Rules](#rules). A rule not yet written in that
-format counts as should, except prose that says its design is still settling, which isn't a rule.
+How strictly a rule holds depends on its level; see [Rules](#rules).
 
 - [Conventions](conventions.md): how code is organized and written.
 - [Docs](docs.md): how rustdoc, Markdown docs and other prose are written.
-- [Testing](testing.md): how tests are organized and written.
+- [Testing](testing.md): how tests are organized, written and run.
 - [Project](project.md): what a project's repo has around its code, and how an app depends on the
   framework.
 
