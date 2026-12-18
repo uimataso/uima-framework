@@ -298,8 +298,9 @@ with a sentence of what it holds, and leaves the examples to its items.
 By default, a Markdown doc states the point and links the file that holds the details, such as the
 `justfile`, `Cargo.toml` or config, instead of copying it, and says each thing once, in the section
 it belongs to, linking it from elsewhere. It leaves out what will soon go stale or is more specific
-than the reader needs. Where repeating a thing helps the reader, such as a one-line summary of
-another section, the copy links the place that holds it, so a change there finds the copy.
+than the reader needs, such as a list of the things a rule applies to, naming their kind instead.
+Where repeating a thing helps the reader, such as a one-line summary of another section, the copy
+links the place that holds it, so a change there finds the copy.
 
 - **Level**: should.
 - **Why**:
@@ -307,9 +308,12 @@ another section, the copy links the place that holds it, so a change there finds
     disagree; a wrong doc is worse than none.
   - A doc without the details that change often, or that the reader doesn't need, has less to go
     wrong.
+  - A list of what a rule applies to goes stale as things are added; a rule that names their kind
+    holds for whatever is added later.
 - **How to check**: manual.
   - Review: look for a sentence that restates another section's, a copied recipe, dependency list or
-    config block, and a detail that will soon go stale, such as a version or a count.
+    config block, a detail that will soon go stale, such as a version or a count, and a list of the
+    services, crates or files a rule applies to.
 - **Example**:
 
   ```markdown
@@ -337,21 +341,8 @@ another section, the copy links the place that holds it, so a change there finds
   ## Lints
 
   Keep the lints at `warn`; the toolchain is pinned, as [Toolchain](#toolchain) says.
-  ```
 
-### U-MD-NO-LISTS: Don't list what a rule applies to
-
-By default, a rule doesn't list the things it applies to, such as which services use a tool.
-
-- **Level**: should.
-- **Why**:
-  - The list goes stale as things are added, and the rule holds without it, whatever is added later.
-- **How to check**: manual.
-  - Review: look for a list of services, crates or files a rule applies to.
-- **Example**:
-
-  ```markdown
-  <!-- Bad -->
+  <!-- Bad: lists the crates the rule applies to -->
 
   `uima-auth-postgres-sqlx`, `uima-lock-postgres-sqlx` and `uima-queue-postgres-sqlx` keep their
   tables in a schema the app gives.
