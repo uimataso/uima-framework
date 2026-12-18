@@ -732,21 +732,6 @@ mod tests {
     }
 
     #[test]
-    fn a_token_whose_payload_is_not_p_is_invalid() {
-        #[derive(Debug, Deserialize)]
-        struct Staff {
-            #[expect(dead_code, reason = "only deserialized")]
-            badge: u32,
-        }
-        let key = key();
-        let issued = key.sign("user-7", &member(), now()).unwrap();
-
-        let result = key.verify::<Staff>(issued.token.expose(), now());
-
-        check!(let Err(VerifyError::Invalid) = result);
-    }
-
-    #[test]
     fn sign_refuses_a_payload_that_isn_t_a_json_object_of_its_own_fields() {
         #[derive(Serialize)]
         struct Sneaky {

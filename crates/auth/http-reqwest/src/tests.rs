@@ -19,7 +19,7 @@ use uima_time::jiff::Timestamp;
 
 use crate::FirebaseOidcVerifier;
 use crate::keys::Keys;
-use crate::testing::{PROJECT, TestIssuer, at, claims, public_key, sign, token};
+use crate::testing::{EXPIRES, ISSUED, PROJECT, TestIssuer, at, claims, public_key, sign, token};
 
 #[tokio::test]
 async fn passes_the_contract() {
@@ -365,11 +365,11 @@ impl Provider for Firebase {
 
 impl ExpiringProvider for Firebase {
     fn issued_at(&self) -> Timestamp {
-        at(-60)
+        at(ISSUED)
     }
 
     fn expires_at(&self) -> Timestamp {
-        at(3600)
+        at(EXPIRES)
     }
 }
 

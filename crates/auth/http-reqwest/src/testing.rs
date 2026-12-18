@@ -19,6 +19,10 @@ use crate::{FirebaseOidcVerifier, FirebaseProjectId};
 pub(crate) const PROJECT: &str = "demo-project";
 /// The time tokens from [`claims`] are valid at.
 pub(crate) const NOW: i64 = 1_700_000_000;
+/// When a token from [`claims`] was issued, in seconds after [`NOW`].
+pub(crate) const ISSUED: i64 = -60;
+/// When a token from [`claims`] expires, in seconds after [`NOW`].
+pub(crate) const EXPIRES: i64 = 3600;
 
 /// The time `seconds` after [`NOW`].
 pub(crate) fn at(seconds: i64) -> Timestamp {
@@ -32,9 +36,9 @@ pub(crate) fn claims() -> Value {
         "iss": format!("https://securetoken.google.com/{PROJECT}"),
         "aud": PROJECT,
         "sub": "amy",
-        "iat": NOW - 60,
-        "auth_time": NOW - 60,
-        "exp": NOW + 3600,
+        "iat": NOW + ISSUED,
+        "auth_time": NOW + ISSUED,
+        "exp": NOW + EXPIRES,
         "email": "amy@example.com",
         "email_verified": true,
         "name": "Amy",
