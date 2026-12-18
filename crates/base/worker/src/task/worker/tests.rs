@@ -236,6 +236,24 @@ async fn once_cancelled_it_claims_no_more_and_ends_with_the_tasks_it_runs() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_claim_not_answered_in_30_seconds_is_logged_and_made_again_a_poll_later() {
+    let (store, worker, handled) = setup(config());
+    store.add("ok").await;
+    *store.claims_take.lock().unwrap() = secs(60 * 60);
+    let logs = LogCapture::start();
+
+    run_until(worker, async {
+        tokio::time::sleep(secs(30) + millis(500)).await;
+        check!(logs.has_message(Level::WARN, "failed to claim tasks in time"));
+        *store.claims_take.lock().unwrap() = Duration::ZERO;
+        tokio::time::sleep(secs(1)).await;
+    })
+    .await;
+
+    check!(handled.starts() == [secs(31)]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_failed_claim_is_logged_and_made_again_a_poll_later() {
     for (kind, level, message) in [
         (

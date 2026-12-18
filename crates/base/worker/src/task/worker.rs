@@ -138,8 +138,8 @@ pub struct WorkerMetrics {
 ///
 /// A task that can't be read as its kind fails, with an error log that leaves its
 /// payload out. A task claimed past its last attempt, as when the instances running
-/// it keep stopping, is given up without running. A claim that fails is logged and
-/// made again later.
+/// it keep stopping, is given up without running. A claim that fails, or isn't
+/// answered within 30 seconds, is logged and made again a poll later.
 ///
 /// Once cancelled, it claims no more and ends when its tasks do, at most 30 seconds
 /// past [`Config::timeout`]. A task cut off by a stop runs again once its claim
@@ -194,10 +194,11 @@ impl<S: TaskStore, H: Handler> Subsystem for Worker<S, H> {
                     let Some(claimed) = claim.await else {
                         continue;
                     };
-                    // Fewer than it had room for, so none was left due.
+                    // Fewer than it had room for, so none was left due, or it failed.
+                    let answered = Instant::now();
                     next_claim = match claimed.len() == room as usize {
-                        true => now,
-                        false => now + config.poll.get(),
+                        true => answered,
+                        false => answered + config.poll.get(),
                     };
                     for task in claimed {
                         running.spawn(Arc::clone(&shared).settle(task, now));
@@ -236,12 +237,17 @@ struct Shared<S, H> {
 }
 
 impl<S: TaskStore, H: Handler> Shared<S, H> {
-    /// Claims up to `limit` due tasks for `lease`, or none when the claim fails, which
-    /// it logs.
+    /// Claims up to `limit` due tasks for `lease`, or none when the claim fails or
+    /// isn't answered within [`LEASE_MARGIN`], which it logs.
     async fn claim(&self, limit: u32, lease: Duration) -> Vec<ClaimedTask> {
         let kind = H::Task::KIND;
         let task_kind = kind.as_str();
-        let error = match caught(self.store.claim(kind, limit, lease)).await {
+        let claim = caught(self.store.claim(kind, limit, lease));
+        let Ok(claimed) = tokio::time::timeout(LEASE_MARGIN, claim).await else {
+            warn!(task_kind, "failed to claim tasks in time");
+            return Vec::new();
+        };
+        let error = match claimed {
             Ok(Ok(claimed)) => return claimed,
             Ok(Err(PortError::Failed(failure))) if failure.kind() == FailureKind::Conflict => {
                 let error = anyhow::Error::from(failure);
