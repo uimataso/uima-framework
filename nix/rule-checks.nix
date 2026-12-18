@@ -1,5 +1,5 @@
 # The ways the files in the current directory break U-NO-EMOJI, U-NO-DASH,
-# U-ASCII-PUNCT (docs/rules/docs.md), U-NO-TEST-PATH, U-TESTDATA
+# U-ASCII-PUNCT (docs/rules/docs.md), U-NO-TEST-PATH, U-TEST-ONLY-KEY
 # (docs/rules/testing.md) and U-FW-MIGRATIONS-TABLE (docs/architecture.md),
 # one message each. `rule-checks <check>` prints the messages of one check,
 # and fails when there are any.
@@ -104,7 +104,7 @@ writeShellApplication {
     }
 
     # U-NO-TEST-PATH, for a `#[path]` attribute that starts its line, also
-    # in a `cfg_attr` on that line, and U-TESTDATA, for a private key in
+    # in a `cfg_attr` on that line, and U-TEST-ONLY-KEY, for a private key in
     # a crate's testdata/.
     test_files() {
       matches -rnE --include='*.rs' '^[[:space:]]*#\[[[:space:]]*(path[[:space:]]*[]=]|cfg_attr\(.*[(,][[:space:]]*path[[:space:]]*=)' crates | sort -t: -k1,1 -k2,2n |
@@ -116,7 +116,7 @@ writeShellApplication {
         matches -rlE -e '-----BEGIN [A-Z ]*PRIVATE KEY[A-Z ]*-----' "''${testdata[@]}" | sort |
           while read -r file; do
             if [[ ''${file##*/} != test-only-* ]]; then
-              echo "U-TESTDATA: $file: a private key not named test-only-*"
+              echo "U-TEST-ONLY-KEY: $file: a private key not named test-only-*"
             fi
           done
       fi

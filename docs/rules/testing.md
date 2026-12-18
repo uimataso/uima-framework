@@ -90,20 +90,28 @@ is behind `cfg(test)`.
 ### U-TESTDATA: Files a test reads go in `testdata/`
 
 By default, a file a test reads, such as a migration, a key or media, goes in `testdata/` at the
-crate root, and a key or credential there is named `test-only-*`.
+crate root.
 
 - **Level**: should.
 - **Why**:
   - A crate's test files are found in one place, apart from its code.
-  - A key or credential named `test-only-*` reads as one no service trusts.
+- **How to check**: manual.
+  - Review: look at where a new `include_str!`, `include_bytes!` or file path in a test points.
+- **Exceptions**: trybuild's cases and their expected output, which go in `tests/ui/` beside the
+  test that runs them.
+
+### U-TEST-ONLY-KEY: Name a test key `test-only-*`
+
+A key or credential in `testdata/` is named `test-only-*`.
+
+- **Level**: must.
+- **Why**:
+  - It reads as one no service trusts.
 - **How to check**: partly automated.
   - CI (this repo only): the `test-test-files` flake check fails on a file in a crate's `testdata/`
     holding a PEM private key whose name doesn't start with `test-only-`.
-  - Review: look at where a new `include_str!`, `include_bytes!` or file path in a test points, and
-    at the name of a new key or credential file in `testdata/` in another format, such as a JWK or a
-    token, and of a new key in a `testdata/` elsewhere.
-- **Exceptions**: trybuild's cases and their expected output, which go in `tests/ui/` beside the
-  test that runs them.
+  - Review: look at the name of a new key or credential file in `testdata/` in another format, such
+    as a JWK or a token, and of a new key in a `testdata/` elsewhere.
 
 ## Assertions
 
@@ -376,8 +384,13 @@ its own `run_all`. An adapter calls the `run_all` of each capability it has.
 - **Example**:
 
   ```rust
-  // Bad: in `contract::run_all`, a case only some adapters pass, commented out for all of them
-  // cases.run(concurrent_writes_both_land).await;
+  // Bad: in `contract::run_all`, a case only some adapters pass, made to pass on the others
+  async fn concurrent_writes_both_land<R: UserRepo>(repo: R) {
+      if std::any::type_name::<R>().contains("Sqlite") {
+          return;
+      }
+      // ...
+  }
 
   // Good: in `contract::concurrency::run_all`
   cases.run(concurrent_writes_both_land).await;

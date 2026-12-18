@@ -983,10 +983,10 @@ in
         U-NO-TEST-PATH: crates/a/b/src/z_test.rs: tests in a file named for a topic
         U-NO-TEST-PATH: crates/a/b/tests/store_tests.rs: tests in a file named for a topic
         U-NO-TEST-PATH: nix/x_test.rs: tests in a file named for a topic
-        U-TESTDATA: crates/a/b/testdata/a-test-only-key.pem: a private key not named test-only-*
-        U-TESTDATA: crates/a/b/testdata/key.asc: a private key not named test-only-*
-        U-TESTDATA: crates/a/b/testdata/key.pem: a private key not named test-only-*
-        U-TESTDATA: crates/a/b/testdata/only-test-key.pem: a private key not named test-only-*
+        U-TEST-ONLY-KEY: crates/a/b/testdata/a-test-only-key.pem: a private key not named test-only-*
+        U-TEST-ONLY-KEY: crates/a/b/testdata/key.asc: a private key not named test-only-*
+        U-TEST-ONLY-KEY: crates/a/b/testdata/key.pem: a private key not named test-only-*
+        U-TEST-ONLY-KEY: crates/a/b/testdata/only-test-key.pem: a private key not named test-only-*
       '';
 
   # A crate in crates/<group>/ records its migrations in
