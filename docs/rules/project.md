@@ -131,7 +131,8 @@ in the build.
 
 The build sets `BUILD_SHA` to the commit's short sha, which also tags the images. An app reads it
 with `option_env!("BUILD_SHA")`, falling back to `"unknown"` for a build outside nix. A library
-takes the sha as a value from the app, since it's built with the app's dependencies.
+takes the sha as a value from the app, since it's built with the app's dependencies, before
+`BUILD_SHA` is set.
 
 ## Image
 

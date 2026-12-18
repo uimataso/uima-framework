@@ -244,7 +244,7 @@ By default, import the `tracing` macros a file logs with and call them by name.
 - **How to check**: manual.
   - Review: look for `tracing::info!` and the other macros called by path.
 
-## Lints
+## Lint attributes
 
 ### U-EXPECT: Silence a lint with `expect`
 

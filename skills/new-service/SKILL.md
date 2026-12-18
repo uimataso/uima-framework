@@ -10,8 +10,8 @@ description:
 
 Set up a service from a checkout of uima-framework, where the service's repo is the path the user
 names; maintain it from the service's repo, whose `AGENTS.md` links this skill. The rules in
-[`docs/rules/project.md`](../../docs/rules/project.md) are the spec, and each step names the rules
-it meets.
+`docs/rules/` are the spec, most of them in [`project.md`](../../docs/rules/project.md), and each
+step names the rules it meets.
 
 This repo is the example for the flake and the copied files. For the parts only a service has, the
 examples are [techo](https://git.uimataso.com/uima/techo)'s image, whose `contents` is a CLI it
@@ -94,7 +94,8 @@ A flake sees only files git tracks, so `git add` each new file before running a 
 9. **Pointer.** Add a line to the service's `AGENTS.md` naming this skill
    (`https://github.com/uimataso/uima-framework/blob/main/skills/new-service/SKILL.md`) for bumps
    and releases, since a session in the service's repo doesn't load it. Done when every rule in
-   project.md holds for the service's repo.
+   project.md, and U-MIGRATIONS-LOCK, U-PROPTEST-REGRESSIONS and U-RUSTLS, holds for the service's
+   repo.
 
 ## Maintaining
 
