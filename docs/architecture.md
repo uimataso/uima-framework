@@ -42,7 +42,7 @@ database or a network service.
     `sqlx`.
   - Review: look for an inside crate reaching an outside system some other way.
 
-### U-FW-PORT-SPLIT: A port is inside, its implementations on a client are impl crates
+### U-FW-PORT-SPLIT: A port is inside, its implementations that use a client are impl crates
 
 A port and its contract are in an inside crate, and each implementation that uses a client is an
 impl crate, which depends on exactly one client. An implementation that uses no client, such as

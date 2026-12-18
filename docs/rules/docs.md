@@ -272,9 +272,9 @@ with a sentence of what it holds, and leaves the examples to its items.
 - **How to check**: manual.
   - Review: look at a new crate's `lib.rs` doc, a new feature's line in `# Features`, and a new
     public module's opening sentence.
-- **Exceptions**: a crate an app doesn't use directly, such as a proc macro crate whose macros
-  another crate re-exports or `uima-macro-util`, has no `# Examples`, and its sentence says what
-  uses it.
+- **Exceptions**: a crate an app doesn't use directly, such as `uima-macro-util`, or a proc macro
+  crate whose macros another crate re-exports, has no `# Examples`, and its sentence says what uses
+  it.
 - **Example**:
 
   ````rust
