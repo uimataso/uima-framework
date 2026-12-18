@@ -40,6 +40,21 @@
 //!
 //! let router: Router = with_fallbacks(Router::new().route("/users", post(create)));
 //! ```
+//!
+//! # Clippy
+//!
+//! A request that axum's own [`Json`](axum::Json), [`Query`](axum::extract::Query)
+//! or [`Path`](axum::extract::Path) refuses answers with axum's text, not the error
+//! body. So a project that uses this crate bans them in its `clippy.toml`, as
+//! U-CLIPPY-TOML in the framework's rules asks:
+//!
+//! ```toml
+//! disallowed-types = [
+//!   { path = "axum::Json", reason = "U-CLIPPY-TOML: use uima_http_axum_api::ApiJson" },
+//!   { path = "axum::extract::Query", reason = "U-CLIPPY-TOML: use uima_http_axum_api::ApiQuery" },
+//!   { path = "axum::extract::Path", reason = "U-CLIPPY-TOML: use uima_http_axum_api::ApiPath" },
+//! ]
+//! ```
 
 mod extract;
 

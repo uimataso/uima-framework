@@ -214,8 +214,11 @@ intra-doc link, such as ``[`SimulatedClock`]``, but not the item being documente
 - **How to check**: partly automated.
   - Lint: clippy's `doc_markdown` rejects a CamelCase or snake_case word outside backticks, unless
     clippy's defaults or `doc-valid-idents` in `clippy.toml` name it.
-  - Review: look for a value or another identifier without backticks, and for an item named in
-    backticks without a link.
+  - CI: the `doc` flake check runs `cargo doc` with rustdoc's warnings as errors, so it fails on an
+    intra-doc link that doesn't resolve in an item the crate's docs show.
+  - Review: look for a value or another identifier without backticks, an item named in backticks
+    without a link, or a link in an item `cargo doc` leaves out, such as a private one or a `pub`
+    one in a private module, a test, or a binary named like its package's library.
 - **Example**:
 
   ```rust
@@ -276,16 +279,20 @@ propagates errors with `?`, not `unwrap`.
 
 By default, a crate's `lib.rs` doc opens with one sentence of what the crate is for, then has
 `# Examples` with its common use and `# Features` listing what each feature adds. It adds a section
-only for what no single item holds, such as how several items fit together. A public module's doc
-opens with a sentence of what it holds, and leaves the examples to its items.
+only for what no single item holds, such as how several items fit together. When projects are to ban
+a dependency's items in favor of a crate's, the crate lists the `clippy.toml` entries that ban them
+in `# Clippy`, each with its reason. A public module's doc opens with a sentence of what it holds,
+and leaves the examples to its items.
 
 - **Level**: should.
 - **Why**:
   - Every crate's front page reads the same way, from what it is for to how to use it.
   - The sentence is enough for a reader to tell whether it is the crate they need.
+  - A project finds the bans a crate asks for in the crate's own doc.
 - **How to check**: manual.
   - Review: look at a new crate's `lib.rs` doc, a new feature's line in `# Features`, and a new
-    public module's opening sentence.
+    public module's opening sentence, and at `# Clippy` when a crate gains an item that replaces a
+    dependency's.
 - **Exceptions**: a crate an app doesn't use directly, such as `uima-macro-util`, or a proc macro
   crate whose macros another crate re-exports, has no `# Examples`, and its sentence says what uses
   it.

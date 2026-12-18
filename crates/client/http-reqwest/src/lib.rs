@@ -58,6 +58,20 @@
 //! holds them. The log has the peer, the request's operation, method and host, and
 //! the answer's status, and an error's message what failed and the status, never
 //! the URL or a body.
+//!
+//! # Clippy
+//!
+//! A request sent around [`HttpClient::send`] has no log or metrics, and its errors
+//! hold the URL. So a project that uses this crate bans reqwest's own ways to send
+//! one in its `clippy.toml`, as U-CLIPPY-TOML in the framework's rules asks:
+//!
+//! ```toml
+//! disallowed-methods = [
+//!   { path = "reqwest::RequestBuilder::send", reason = "U-CLIPPY-TOML: use uima_client_http_reqwest::HttpClient::send" },
+//!   { path = "reqwest::Client::execute", reason = "U-CLIPPY-TOML: use uima_client_http_reqwest::HttpClient::send" },
+//!   { path = "reqwest::get", reason = "U-CLIPPY-TOML: use uima_client_http_reqwest::HttpClient::send" },
+//! ]
+//! ```
 
 pub use reqwest;
 

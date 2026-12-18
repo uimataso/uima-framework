@@ -22,6 +22,10 @@ use jiff::{SignedDuration, Span, SpanRelativeTo, SpanRound, Unit};
 /// [`InvalidDuration::Negative`] when it is negative, and
 /// [`InvalidDuration::Calendar`] when it is in months or years, which have no fixed
 /// length.
+#[expect(
+    clippy::disallowed_types,
+    reason = "U-TIME-TYPES: jiff parses days and weeks only into its own Span"
+)]
 pub fn parse_duration(s: &str) -> Result<Duration, InvalidDuration> {
     let s = s.trim();
     if s == "0" {
@@ -89,6 +93,10 @@ impl fmt::Display for DisplayDuration {
 }
 
 /// `duration` in units up to days, or `None` when jiff can't hold it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "U-TIME-TYPES: jiff writes units up to days only from its own Span"
+)]
 fn in_days(duration: Duration) -> Option<Span> {
     let span = Span::try_from(SignedDuration::try_from(duration).ok()?).ok()?;
     span.round(SpanRound::new().largest(Unit::Day).days_are_24_hours())
@@ -226,6 +234,10 @@ mod tests {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "U-TIME-TYPES: the tests write a length in jiff's formats, from its SignedDuration"
+)]
 mod props {
     use jiff::SignedDuration;
     use proptest::prelude::*;
