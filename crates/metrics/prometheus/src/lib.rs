@@ -57,7 +57,7 @@ mod tests;
 const UPKEEP_EVERY: Duration = Duration::from_secs(5);
 /// How long the server waits, once cancelled, for its connections to finish.
 ///
-/// Within Prometheus' default scrape timeout of 10 s.
+/// It stays within Prometheus' default scrape timeout of 10 s.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 /// The exporter's setup, installed once for the whole process.
@@ -232,7 +232,7 @@ impl Subsystem for MetricsServer {
 
 #[metrics(labels(sha: &str))]
 struct BuildInfoMetrics {
-    /// Always 1, labelled with the commit the binary was built from.
+    /// The value 1, labelled with the commit the binary was built from.
     #[metric(name = "build_info")]
     build_info: Gauge,
 }

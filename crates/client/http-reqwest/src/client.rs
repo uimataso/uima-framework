@@ -167,7 +167,8 @@ impl HttpClient {
     }
 }
 
-/// Only the peer, since the reqwest client's default headers can carry secrets.
+/// Shows only the peer, since the reqwest client's default headers can carry
+/// secrets.
 impl fmt::Debug for HttpClient {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("HttpClient")

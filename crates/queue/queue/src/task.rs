@@ -122,7 +122,7 @@ impl<U: TaskQueueOn> TaskQueue for U {
 pub trait Task: Serialize + DeserializeOwned + Send + Sync + 'static {
     /// Names the task in the queue.
     ///
-    /// Each task in a service needs its own.
+    /// Each task in a service needs its own `KIND`.
     const KIND: TaskKind;
 }
 
@@ -136,7 +136,8 @@ impl TaskKind {
     /// The longest kind.
     pub const MAX_LEN: usize = 63;
 
-    /// `kind`.
+    /// The kind `kind` from static text, checked against the type's rule, at compile
+    /// time in a const.
     ///
     /// # Panics
     ///
@@ -300,7 +301,7 @@ mod tests {
         const KIND: TaskKind = TaskKind::from_static("charge.v2");
     }
 
-    /// One whose `Serialize` fails, with the secret in its message.
+    /// A task whose `Serialize` fails, with the secret in its message.
     #[derive(Deserialize)]
     struct Unwritable;
 

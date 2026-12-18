@@ -67,8 +67,8 @@ mod tests;
 
 /// How many sign-ins a purge deletes at most.
 ///
-/// Few, since a sign-in has any number of tokens, and every other write waits for
-/// the statement.
+/// The batch is small, since a sign-in has any number of tokens, and every other
+/// write waits for the statement.
 const PURGE_BATCH: u64 = 10;
 
 /// The migrations that make the `uima_refresh_families` and `uima_refresh_tokens`
@@ -519,7 +519,9 @@ mod query {
         Timestamp::from_microsecond(micros).map_err(kept_wrong)
     }
 
-    /// Whether a write of `rows` rows wrote; a stale one writes none.
+    /// Whether a write of `rows` rows wrote.
+    ///
+    /// A stale one writes none.
     fn written_by(rows: u64) -> Written {
         if rows == 0 {
             Written::Stale
@@ -529,7 +531,8 @@ mod query {
     }
 }
 
-/// An issuer can't be used once its transaction ends:
+/// Examples that don't compile, as an issuer can't be used once its transaction
+/// ends:
 ///
 /// ```compile_fail
 /// # use uima_auth::refresh::{RefreshPolicy, RefreshTokenIssuer as _, RefreshTokenManager};

@@ -123,17 +123,18 @@ impl<P: LockProvider> Lock for LockClient<P> {
 #[derive(Debug)]
 #[must_use = "dropping it lets the lock go"]
 pub struct LockGuard {
-    /// Taken by `release`, so dropping it after sends nothing.
+    /// The guard's lease, until `release` takes it, so dropping the guard after sends
+    /// nothing.
     lease: Option<Lease>,
     lost: CancelToken,
     driver: ToDriver,
 }
 
 impl LockGuard {
-    /// Cancelled once the lock is lost, as the [`LockDriver`] counts it, or the driver
-    /// stops or is dropped.
+    /// A token cancelled once the lock is lost, as the [`LockDriver`] counts it, or the
+    /// driver stops or is dropped.
     ///
-    /// Also once the guard is released or dropped.
+    /// It is also cancelled once the guard is released or dropped.
     ///
     /// The work it guards stops early once it is.
     pub fn lost(&self) -> &CancelToken {

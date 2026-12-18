@@ -43,7 +43,7 @@ pub trait RefreshTokenStore: Send + Sync {
     /// Moves the family to the generation after `rotation.from`, as of `rotation.at`,
     /// with `rotation.token` as a token of it.
     ///
-    /// Its earlier tokens stay, each at its own generation.
+    /// The family's earlier tokens stay, each at its own generation.
     ///
     /// Writes nothing and gives [`Written::Stale`] when the family is at another
     /// generation or is gone.
@@ -152,6 +152,8 @@ pub struct Rotation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Written {
     Done,
-    /// The family moved on or is gone since it was found; nothing was written.
+    /// The family moved on or is gone since it was found.
+    ///
+    /// Nothing was written.
     Stale,
 }

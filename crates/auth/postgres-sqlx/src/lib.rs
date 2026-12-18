@@ -63,8 +63,8 @@ use uima_time::jiff::Timestamp;
 
 /// How many sign-ins a purge deletes at most.
 ///
-/// Few, since a sign-in has any number of tokens, and the statement holds the
-/// sign-ins' rows until their tokens are deleted too.
+/// The batch is small, since a sign-in has any number of tokens, and the statement
+/// holds the sign-ins' rows until their tokens are deleted too.
 const PURGE_BATCH: u64 = 10;
 
 /// The migrations that make the `uima_refresh_families` and `uima_refresh_tokens`
@@ -472,8 +472,9 @@ mod query {
     pub struct Purged {
         /// How many families it found ended.
         pub found: u64,
-        /// How many of them it deleted; another write may have deleted or rotated the rest
-        /// since.
+        /// How many of them it deleted.
+        ///
+        /// Another write may have deleted or rotated the rest since.
         pub deleted: u64,
     }
 
@@ -554,7 +555,9 @@ mod query {
         Timestamp::from_microsecond(micros).map_err(kept_wrong)
     }
 
-    /// Whether a write of `rows` rows wrote; a stale one writes none.
+    /// Whether a write of `rows` rows wrote.
+    ///
+    /// A stale one writes none.
     fn written_by(rows: u64) -> Written {
         if rows == 0 {
             Written::Stale
@@ -564,7 +567,8 @@ mod query {
     }
 }
 
-/// An issuer can't be used once its transaction ends:
+/// Examples that don't compile, as an issuer can't be used once its transaction
+/// ends:
 ///
 /// ```compile_fail
 /// # use uima_auth::refresh::{RefreshPolicy, RefreshTokenIssuer as _, RefreshTokenManager};
@@ -738,10 +742,8 @@ mod tests {
         }
     }
 
-    /// Two refreshes of one token, each on a transaction, as a client sends them at
-    /// once.
-    ///
-    /// The second waits for the first to commit, then takes the token within the grace.
+    // A client sends two refreshes at once, and the second waits for the first to
+    // commit, then takes the token within the grace.
     async fn refreshes_of_one_token_on_two_transactions_at_once_each_get_a_token(
         postgres: &TestPostgres,
     ) {
@@ -781,10 +783,8 @@ mod tests {
         }
     }
 
-    /// Shows why a refresh goes on the pool.
-    ///
-    /// The revoke of a reuse found on a transaction that is then dropped rolls back,
-    /// keeping the thief's sign-in.
+    // A refresh goes on the pool, since the revoke of a reuse found on a transaction
+    // that is then dropped rolls back, keeping the thief's sign-in.
     async fn a_reuse_found_on_a_transaction_rolls_back_with_it(postgres: &TestPostgres) {
         let (postgres, store) = isolated(postgres).await;
         let now = Timestamp::from_second(1_798_761_600).unwrap();
@@ -809,8 +809,7 @@ mod tests {
         );
     }
 
-    /// A refresh of a sign-in a transaction revoked waits for it, and finds it gone
-    /// once it commits.
+    // The refresh finds the sign-in gone once the transaction commits.
     async fn a_refresh_waits_for_a_transaction_that_revoked_its_sign_in(postgres: &TestPostgres) {
         let (postgres, store) = isolated(postgres).await;
         let now = Timestamp::from_second(1_798_761_600).unwrap();
@@ -854,9 +853,9 @@ mod tests {
         (postgres, store)
     }
 
-    /// On a table big enough that a purge goes by when each sign-in ends, while a
-    /// subject's revoke goes by where its rows lie, the two meet on families of the
-    /// subject, which each would lock in another order.
+    // On a table big enough that a purge goes by when each sign-in ends, while a
+    // subject's revoke goes by where its rows lie, the two meet on families of the
+    // subject, which each would lock in another order.
     async fn revoke_subject_and_purge_at_once_on_a_big_table_both_delete(
         postgres: &TestPostgres,
         uids: [u128; 4],

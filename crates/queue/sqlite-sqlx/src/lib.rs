@@ -229,7 +229,7 @@ mod query {
 
     /// Takes up to `limit` due tasks of `kind` in `table`.
     ///
-    /// Writes take turns, so no other claim sees them due.
+    /// Writes take turns, so no other claim sees the tasks taken as due.
     pub async fn claim<'c>(
         e: impl SqliteExecutor<'c>,
         table: &str,
@@ -374,7 +374,7 @@ mod query {
     }
 }
 
-/// A queue can't be used once its transaction ends:
+/// Examples that don't compile, as a queue can't be used once its transaction ends:
 ///
 /// ```compile_fail
 /// # use uima_client_sqlite_sqlx::Sqlite;
@@ -478,7 +478,7 @@ mod tests {
         (sqlite, store)
     }
 
-    /// As writes take turns, a claim sees none of the tasks another took.
+    // Writes take turns, so a claim sees none of the tasks another took.
     async fn claims_at_once_never_take_one_task_twice(sqlite: &TestSqlite) {
         let (_, store) = isolated(sqlite).await;
         for i in 0..50 {
@@ -547,8 +547,8 @@ mod tests {
         check!(claim(&store).await == [file("deleted")]);
     }
 
-    /// Such a table, shadowing the store's on the connection that made it, mustn't get
-    /// the trigger's task, which would then go nowhere.
+    // A temporary table shadows the store's on the connection that made it, so the
+    // trigger's task would go nowhere.
     async fn a_trigger_s_task_is_kept_from_a_temporary_table(sqlite: &TestSqlite) {
         let (sqlite, store) = isolated(sqlite).await;
         with_photos(&sqlite).await;
@@ -565,7 +565,8 @@ mod tests {
         check!(claim(&store).await == [file("deleted")]);
     }
 
-    /// As no [`TaskKind`] could claim it, or no [`Task`] read it.
+    // No `TaskKind` could claim a task of an invalid kind, or no `Task` read one of an
+    // invalid payload.
     async fn a_trigger_s_task_of_an_invalid_kind_or_payload_fails(sqlite: &TestSqlite) {
         let (sqlite, store) = isolated(sqlite).await;
         let add = async |kind: &str, payload: &str| {
@@ -639,8 +640,8 @@ mod tests {
         check!(last_error().await.as_deref() == Some("failed to send: second"));
     }
 
-    /// A claim on the task before, from a worker that lost it, must not reach the new
-    /// one.
+    // A claim on the task before, from a worker that lost it, must not reach the new
+    // one.
     async fn a_completed_task_s_id_isnt_given_again(sqlite: &TestSqlite) {
         let (_, store) = isolated(sqlite).await;
         store.enqueue(&file("first")).await.unwrap();

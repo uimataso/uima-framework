@@ -190,7 +190,9 @@ macro_rules! text {
     };
     (@extras secret $name:ident) => {
         impl $name {
-            /// The value itself; keep it out of logs.
+            /// The value itself.
+            ///
+            /// Keep it out of logs.
             pub fn expose(&self) -> &::core::primitive::str {
                 &self.0
             }
@@ -238,7 +240,7 @@ macro_rules! text {
             pub const MAX_LENGTH: ::core::primitive::usize =
                 *::core::ops::RangeInclusive::<::core::primitive::usize>::end(&$len);
 
-            /// `text`.
+            /// The text `text`, trimmed unless the type keeps whitespace, and checked.
             ///
             /// # Errors
             ///

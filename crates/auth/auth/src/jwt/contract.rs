@@ -13,7 +13,7 @@ const NOW: i64 = 1_796_464_800;
 
 const MICRO: Duration = Duration::from_micros(1);
 
-/// Longer than any access token lasts.
+/// A month, longer than any access token lasts.
 const MONTH: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// Runs every case, each on its own key from `isolated`.

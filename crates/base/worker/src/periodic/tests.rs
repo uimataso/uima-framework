@@ -14,11 +14,11 @@ use uima_runtime::TimeoutExt as _;
 
 const EVERY: Period = Period::from_secs(10);
 
-/// Longer than any test's runner takes, so one that keeps waiting fails instead of
-/// hanging.
+/// How long a test waits for its runner, longer than any runner takes, so one that
+/// keeps waiting fails instead of hanging.
 ///
-/// One that never waits still hangs, since the paused clock only moves while the
-/// runtime is idle.
+/// A runner that never waits still hangs, since the paused clock only moves while
+/// the runtime is idle.
 const GIVE_UP: Duration = Duration::from_secs(3600);
 
 /// Spawns `subsystem`, which compiles only while any subsystem can be spawned.

@@ -383,7 +383,7 @@ mod query {
     }
 }
 
-/// A queue can't be used once its transaction ends:
+/// Examples that don't compile, as a queue can't be used once its transaction ends:
 ///
 /// ```compile_fail
 /// # use uima_client_postgres_sqlx::Postgres;
@@ -550,8 +550,8 @@ mod tests {
         check!(claim(&store).await == [file("free")]);
     }
 
-    /// Such a table's triggers would run as the owner of a `SECURITY DEFINER` function
-    /// that adds the task.
+    // A temporary table's triggers would run as the owner of the `SECURITY DEFINER`
+    // function that adds the task.
     async fn a_trigger_s_task_is_kept_from_a_temporary_table(postgres: &TestPostgres) {
         let (postgres, store) = isolated(postgres).await;
         let mut conn = postgres.conn().await.unwrap();
@@ -566,7 +566,7 @@ mod tests {
         check!(claim(&store).await == [file("a")]);
     }
 
-    /// As no [`TaskKind`] could claim it.
+    // No `TaskKind` could claim a task of an invalid kind.
     async fn a_trigger_s_task_of_an_invalid_kind_fails(postgres: &TestPostgres) {
         let (postgres, store) = isolated(postgres).await;
 

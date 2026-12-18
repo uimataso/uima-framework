@@ -32,7 +32,7 @@ impl LockKey {
     /// The longest key, as a DNS label is.
     pub const MAX_LEN: usize = 63;
 
-    /// A key of `key`.
+    /// The key `key`, checked against the type's rule.
     ///
     /// # Errors
     ///
@@ -44,7 +44,8 @@ impl LockKey {
         Ok(Self(Cow::Owned(key)))
     }
 
-    /// `key`.
+    /// The key `key` from static text, checked against the type's rule, at compile time
+    /// in a const.
     ///
     /// # Panics
     ///

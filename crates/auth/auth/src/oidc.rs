@@ -63,7 +63,8 @@ pub trait OidcVerifier: Send + Sync {
     ) -> impl Future<Output = PortResult<VerifiedUser, InvalidIdToken>> + Send;
 }
 
-/// The token isn't one the provider issued for this service, or it has expired.
+/// The error for a token that the provider didn't issue for this service, or that
+/// has expired.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("the ID token is invalid")]
 pub struct InvalidIdToken;
@@ -76,7 +77,8 @@ pub struct VerifiedUser {
     pub issuer: OidcIssuer,
     /// Whom the provider issued the token to.
     pub subject: OidcSubject,
-    /// `None` unless the provider says that the user has verified it.
+    /// The user's email, which is `None` unless the provider says that the user has
+    /// verified it.
     ///
     /// It can change, so it doesn't identify the user.
     pub email: Option<String>,

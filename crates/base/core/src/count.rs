@@ -86,7 +86,7 @@ macro_rules! count {
             /// The highest count, the `max` given or else `i64::MAX`.
             pub const MAX: ::core::primitive::u64 = $max;
 
-            /// `count`.
+            /// The count `count`, checked against `MAX`.
             ///
             /// # Errors
             ///

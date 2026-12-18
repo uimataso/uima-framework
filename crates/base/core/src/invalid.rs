@@ -16,7 +16,9 @@ pub trait Newtype {
     type Kind: fmt::Debug + fmt::Display;
 }
 
-/// A value `T` rejects; [`kind`](Self::kind) tells what was wrong.
+/// A value `T` rejects.
+///
+/// [`kind`](Self::kind) tells what was wrong.
 ///
 /// ```
 /// use uima_core::{CountErrorKind, Invalid};

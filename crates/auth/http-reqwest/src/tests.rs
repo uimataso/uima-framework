@@ -352,8 +352,8 @@ impl Provider for Firebase {
         with("email_verified", json!(false))
     }
 
-    /// Only its audience is another project's, one whose id starts with this one's, so
-    /// neither the issuer nor a prefix of the audience gives it away.
+    /// A token whose audience alone is another project's, one whose id starts with this
+    /// one's, so neither the issuer nor a prefix of the audience gives it away.
     fn for_another_service(&self) -> String {
         with("aud", json!(format!("{PROJECT}-2")))
     }

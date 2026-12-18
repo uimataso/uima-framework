@@ -1,4 +1,4 @@
-//! The derive macro of `uima-http-axum-api`; use it from there.
+//! The derive macro of `uima-http-axum-api`, to use from there.
 
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;

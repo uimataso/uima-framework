@@ -1011,9 +1011,9 @@ async fn the_purge_job_stops_after_the_batch_it_is_cancelled_in() {
     );
 }
 
-/// A use case generic over the context serving the ports and over the store,
-/// spawning each call as a request handler does, so each future is `Send` for any
-/// of them.
+// A use case generic over the context serving the ports and over the store,
+// spawning each call as a request handler does, so each future is `Send` for any
+// of them.
 #[expect(dead_code, reason = "it only has to compile")]
 fn spawns_each_call<C, S>(ctx: Arc<C>, store: S, token: RefreshToken, user: UserUid)
 where

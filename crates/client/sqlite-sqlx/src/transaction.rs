@@ -131,7 +131,7 @@ mod tests {
 
     /// Polls `future` up to `polls` times, then drops it and what it returned.
     ///
-    /// Gives whether it finished.
+    /// It returns whether `future` finished.
     async fn polled(future: impl Future, polls: usize) -> bool {
         let mut future = pin!(future);
         let mut left = polls;

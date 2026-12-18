@@ -67,7 +67,8 @@ mod tests {
     use super::*;
     use crate::oidc::SignInProvider;
 
-    /// The fake told of the provider's tokens, beside them.
+    // The tests of the fake once it is told of the provider's tokens, next to its other
+    // tests.
     #[cfg(feature = "testing")]
     mod provider {
         use super::*;
@@ -130,7 +131,7 @@ mod tests {
             }
         }
 
-        /// It doesn't tell when a token expires, so it runs no `contract::expiry`.
+        // The test runs no `contract::expiry`, as the fake doesn't tell when a token expires.
         #[tokio::test]
         async fn the_fake_passes_the_contract() {
             contract::run_all(async || FakeProvider::new()).await;

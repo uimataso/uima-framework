@@ -74,16 +74,20 @@ uima_core::duration!(
 /// How the next run is scheduled from the last one.
 #[derive(Clone, Debug)]
 pub enum Behavior {
-    /// `every` after the last run started; a run that takes longer is followed right
-    /// away.
+    /// `every` after the last run started.
+    ///
+    /// A run that takes longer is followed right away.
     AfterStart { every: Period },
     /// `every` after the last run ended.
     AfterEnd { every: Period },
-    /// On a grid of `every` from when the first run is due, without scheduling drift; a
-    /// run that takes longer skips the slots it overran.
+    /// On a grid of `every` from when the first run is due, without scheduling drift.
+    ///
+    /// A run that takes longer skips the slots it overran.
     Aligned { every: Period },
-    /// At each time `schedule` matches on the clock; a run that takes longer skips the
-    /// times it overran, and a time missed while no runner ran isn't made up.
+    /// At each time `schedule` matches on the clock.
+    ///
+    /// A run that takes longer skips the times it overran, and a time missed while no
+    /// runner ran isn't made up.
     ///
     /// [`Runner::on_one_instance`] runs one instance at a time, not each time once. Its
     /// lock is let go once a run ends, so an instance whose clock is behind another's

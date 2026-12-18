@@ -74,7 +74,7 @@ macro_rules! number {
             /// The highest number it takes.
             pub const MAX: $t = *::core::ops::RangeInclusive::<$t>::end(&$range);
 
-            /// `number`.
+            /// The number `number`, checked against `MIN` and `MAX`.
             ///
             /// # Errors
             ///

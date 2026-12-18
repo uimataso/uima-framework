@@ -1,4 +1,4 @@
-//! The derive macro of `uima-http-api`; use it from there.
+//! The derive macro of `uima-http-api`, to use from there.
 
 mod derive;
 

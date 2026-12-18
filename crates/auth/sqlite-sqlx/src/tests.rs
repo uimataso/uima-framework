@@ -117,10 +117,8 @@ async fn revoke_subject_on_a_transaction_signs_out_once_it_commits(sqlite: &Test
     }
 }
 
-/// Two refreshes of one token, each on a transaction, as a client sends them at
-/// once.
-///
-/// The second begins once the first commits, then takes the token within the grace.
+// A client sends two refreshes at once, and the second begins once the first
+// commits, then takes the token within the grace.
 async fn refreshes_of_one_token_on_two_transactions_at_once_each_get_a_token(sqlite: &TestSqlite) {
     let (sqlite, store) = isolated(sqlite).await;
     let now = Timestamp::from_second(1_798_761_600).unwrap();
@@ -158,10 +156,8 @@ async fn refreshes_of_one_token_on_two_transactions_at_once_each_get_a_token(sql
     }
 }
 
-/// Why a refresh goes on the pool.
-///
-/// The revoke of a reuse found on a transaction that is then dropped rolls back,
-/// keeping the thief's sign-in.
+// A refresh goes on the pool, since the revoke of a reuse found on a transaction
+// that is then dropped rolls back, keeping the thief's sign-in.
 async fn a_reuse_found_on_a_transaction_rolls_back_with_it(sqlite: &TestSqlite) {
     let (sqlite, store) = isolated(sqlite).await;
     let now = Timestamp::from_second(1_798_761_600).unwrap();
@@ -186,8 +182,7 @@ async fn a_reuse_found_on_a_transaction_rolls_back_with_it(sqlite: &TestSqlite) 
     );
 }
 
-/// A refresh of a sign-in a transaction revoked waits for it, and finds it gone
-/// once it commits.
+// The refresh finds the sign-in gone once the transaction commits.
 async fn a_refresh_waits_for_a_transaction_that_revoked_its_sign_in(sqlite: &TestSqlite) {
     let (sqlite, store) = isolated(sqlite).await;
     let now = Timestamp::from_second(1_798_761_600).unwrap();
@@ -311,8 +306,8 @@ async fn create_with_a_token_kept_already_keeps_no_family(sqlite: &TestSqlite) {
     check!(kept(&sqlite).await == 1);
 }
 
-/// The failed create rolls back to where it began only, so the transaction goes on
-/// with what it wrote before.
+// The failed create rolls back to where it began only, so the transaction goes on
+// with what it wrote before.
 async fn create_on_a_transaction_with_a_token_kept_already_keeps_the_transaction_s_writes(
     sqlite: &TestSqlite,
 ) {
@@ -396,8 +391,8 @@ async fn purge_finds_a_sign_in_without_a_max_by_its_idle_expiry(sqlite: &TestSql
     check!(kept(&sqlite).await == 0);
 }
 
-/// Rather than reading every sign-in, which an expression that only means the same
-/// as the index's would.
+// The purge reads no other sign-in, as it would with an expression that only means
+// the same as the index's.
 async fn purge_finds_the_sign_ins_that_ended_by_the_index(sqlite: &TestSqlite) {
     let (sqlite, store) = isolated(sqlite).await;
     let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(

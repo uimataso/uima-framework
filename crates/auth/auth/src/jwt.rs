@@ -206,7 +206,7 @@ impl AccessTokenKey for Hs256AccessTokenKey {
     }
 }
 
-/// Only the issuer and lifetime, since the keys sign tokens.
+/// Shows only the issuer and lifetime, since the keys sign tokens.
 impl fmt::Debug for Hs256AccessTokenKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Hs256AccessTokenKey")
@@ -514,7 +514,6 @@ mod tests {
         check!(issued.expires_at == claims.expires_at);
     }
 
-    /// The payload's fields sit beside the registered claims, as in any JWT.
     #[test]
     fn a_token_holds_its_payload_beside_the_registered_claims() {
         let issued = key().sign("user-7", &member(), now()).unwrap();
@@ -524,8 +523,7 @@ mod tests {
         check!(body == claims());
     }
 
-    /// A map payload gets back the service's own fields of a token this crate signed,
-    /// so it can be signed again.
+    // A map payload holding only the service's fields can be signed again.
     #[test]
     fn a_map_payload_holds_only_the_service_s_fields() {
         let key = key();
@@ -586,8 +584,7 @@ mod tests {
         }
     }
 
-    /// A ttl that isn't whole seconds still gives a token's times to the second,
-    /// rounded down.
+    // The times round down, even for a ttl that isn't whole seconds.
     #[test]
     fn a_token_s_times_are_whole_seconds() {
         check!(now().subsec_nanosecond() != 0);
@@ -705,8 +702,8 @@ mod tests {
         }
     }
 
-    /// Even signed with the key, a token missing a registered claim, or with an `iss`
-    /// that isn't the service's name alone, is invalid.
+    // A token missing a registered claim is invalid even signed with the key, and so
+    // is one with an `iss` that isn't the service's name alone.
     #[test]
     fn a_token_without_its_registered_claims_is_invalid() {
         let key = key();
@@ -818,7 +815,6 @@ mod tests {
         check!(ran.is_err_and(|error| error.is_panic()));
     }
 
-    /// The test key's tokens verify until its TTL is up, and only with it.
     #[test]
     fn the_test_key_s_tokens_last_its_ttl_and_need_it() {
         use testing::TestAccessTokenKey;

@@ -160,8 +160,9 @@ pub struct ErrorResponse {
 impl ErrorResponse {
     /// The largest body the `read_` methods read.
     pub const MAX_BODY: usize = 64 * 1024;
-    /// The longest wait [`retry_after`](Self::retry_after) gives; a longer one counts
-    /// as none.
+    /// The longest wait [`retry_after`](Self::retry_after) gives.
+    ///
+    /// A longer one counts as none.
     pub const MAX_RETRY_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
     /// The answer's status.
@@ -242,7 +243,7 @@ impl ErrorResponse {
     }
 }
 
-/// Only the status, since the URL and headers can carry secrets.
+/// Shows only the status, since the URL and headers can carry secrets.
 impl fmt::Debug for ErrorResponse {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ErrorResponse")

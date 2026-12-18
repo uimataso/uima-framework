@@ -153,7 +153,7 @@ mod tests {
         check!(OffsetQuery::new(OffsetQuery::MAX_LIMIT, 0).fetch_limit() == u32::MAX);
     }
 
-    /// A query the code builds itself, such as the first two rows.
+    // The code builds some queries itself, such as one for the first two rows.
     #[test]
     fn new_builds_a_query_in_a_const() {
         const FIRST_TWO: OffsetQuery = OffsetQuery::new(2, 0);

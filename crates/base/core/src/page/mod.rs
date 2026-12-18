@@ -166,7 +166,6 @@ mod tests {
         );
     }
 
-    /// The largest max is the largest limit an offset query takes.
     #[test]
     fn max_reaches_the_largest_offset_query() {
         let rule = PageRule::new(1, OffsetQuery::MAX_LIMIT);
