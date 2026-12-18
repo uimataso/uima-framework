@@ -71,6 +71,9 @@ A flake sees only files git tracks, so `git add` each new file before running a 
    - put the jobs that move tags, with `move-tag` or a release's `tag-image`, in one `concurrency`
      group, so two runs can't move a tag in the wrong order, and publish in a job of its own outside
      it, so every commit on main still gets its images when a host drops a queued tag job;
+   - in the release job, take the version from the tag with `release-version` and tag the image with
+     `tag-image --no-overwrite`, which refuse a pre-release tag and a release already on another
+     image;
    - give the tag and deploy jobs an `origin` they can read, as `is-tip`, `move-tag` and
      `wait-for-build` run `git ls-remote origin`;
    - on GitHub, limit the registry credentials to main and release tags, through an environment or
@@ -93,8 +96,11 @@ A flake sees only files git tracks, so `git add` each new file before running a 
    has those three.
 9. **Pointer.** Add a line to the service's `AGENTS.md` naming this skill
    (`https://github.com/uimataso/uima-framework/blob/main/skills/new-service/SKILL.md`) for bumps
-   and releases, since a session in the service's repo doesn't load it. Done when every rule in
-   project.md, and U-MIGRATIONS-LOCK and U-RUSTLS, holds for the service's repo.
+   and releases, since a session in the service's repo doesn't load it. Done when the line is in
+   `AGENTS.md`.
+
+Setup is done when every rule in project.md, and U-MIGRATIONS-LOCK and U-RUSTLS, holds for the
+service's repo.
 
 ## Maintaining
 
