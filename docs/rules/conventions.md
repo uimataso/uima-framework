@@ -229,6 +229,19 @@ or SQLite's `unixepoch()`, and an ID that orders by time, such as a UUID v7, tak
 - **Exceptions**:
   - `SystemClock`, the `Clock` that reads it, and its tests.
   - A doc example, which shows how to use the item rather than testing it.
+- **Example**:
+
+  ```rust
+  // Bad
+  fn is_expired(invite: &Invite) -> bool {
+      invite.expires_at <= Timestamp::now()
+  }
+
+  // Good
+  fn is_expired(ctx: &impl HasClock, invite: &Invite) -> bool {
+      invite.expires_at <= ctx.clock().now()
+  }
+  ```
 
 ### U-TOKIO-TIME: Measure and wait with tokio's clock
 
