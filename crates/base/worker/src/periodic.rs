@@ -130,6 +130,11 @@ pub enum FirstRun {
 /// [`Subsystem::run`] fails when the run in progress at cancellation fails or
 /// panics, and when a [`CronSchedule`] has no time left to run, such as
 /// `0 0 30 2 *`, at the start or after a run.
+///
+/// # Panics
+///
+/// [`Subsystem::run`] panics when [`SystemClock`]'s `now` does, for a system clock
+/// outside jiff's range.
 pub struct Runner<J> {
     job: J,
     config: Config,

@@ -112,7 +112,8 @@ A public function that can fail has an `# Errors` section saying when, one that 
   - Review: look for a section that doesn't say when the function fails or panics, and for what the
     lints miss:
     - a trait method declared `-> impl Future<Output = Result<..>>`;
-    - a function a `macro_rules!` macro defines, though for `# Errors` only one from another crate;
+    - a function a `macro_rules!` macro defines, which `missing_panics_doc` never checks and
+      `missing_errors_doc` misses only for a macro from another crate;
     - an impl a derive generates;
     - a panic in a trait's implementations, which the trait's section covers, or in a default
       method;
