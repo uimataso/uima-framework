@@ -80,7 +80,8 @@ async fn get_uri(uri: &str) -> (StatusCode, Value) {
     send(Method::GET, uri, None, Body::empty()).await
 }
 
-/// The error body: `error_code`, a `message` saying what went wrong, and no `data`.
+/// The error body, with `error_code`, a `message` saying what went wrong, and no
+/// `data`.
 fn check_error(body: &Value, code: &str) {
     check!(body["error_code"] == code);
     check!(body["message"].as_str().is_some_and(|m| !m.is_empty()));

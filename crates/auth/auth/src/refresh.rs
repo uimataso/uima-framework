@@ -1,7 +1,8 @@
-//! [`RefreshTokenIssuer`], which issues and revokes the refresh tokens a service's
-//! users trade for new access tokens, [`RefreshTokenRotator`], which trades them
-//! and rotates them as RFC 9700 asks of a mobile app's or a browser's, and
-//! [`RefreshTokenManager`], which does both with a [`RefreshTokenStore`].
+//! The refresh tokens a service's users trade for new access tokens.
+//!
+//! [`RefreshTokenIssuer`] issues and revokes them, [`RefreshTokenRotator`] trades
+//! them and rotates them as RFC 9700 asks of a mobile app's or a browser's, and
+//! [`RefreshTokenManager`] does both with a [`RefreshTokenStore`].
 //!
 //! Each sign-in is a family of the tokens rotated from its first, the grant of RFC
 //! 9700 and the token family of Auth0. A refresh gives the next token and spends

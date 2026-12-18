@@ -1,3 +1,6 @@
+//! Checks on the shape of the item a derive takes, such as an enum or a struct with
+//! named fields.
+
 use syn::punctuated::Punctuated;
 
 /// Refuses an item with generics. `what` is the macro's name, for the message.

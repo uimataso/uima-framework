@@ -476,7 +476,7 @@ mod from_a_macro {
 }
 
 mod shadowing {
-    #![allow(non_upper_case_globals, reason = "to shadow the generated locals")]
+    #![expect(non_upper_case_globals, reason = "to shadow the generated locals")]
 
     use super::*;
 

@@ -62,9 +62,11 @@ impl std::fmt::Display for InvalidDuration {
 
 impl std::error::Error for InvalidDuration {}
 
-/// Writes `duration` for a person, such as `1h 30m`, `24d 20h 31m 23s 647ms` or
-/// `500ms`, in units up to days, which [`parse_duration`] reads back. A length past
-/// about 20,000 years is written as [`Duration`]'s `Debug`, in seconds.
+/// Writes `duration` for a person, such as `1h 30m`, which [`parse_duration`] reads
+/// back.
+///
+/// It uses units up to days, as in `24d 20h 31m 23s 647ms` or `500ms`. A length
+/// past about 20,000 years is written as [`Duration`]'s `Debug`, in seconds.
 ///
 /// ```
 /// use std::time::Duration;

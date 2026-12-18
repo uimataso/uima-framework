@@ -273,7 +273,7 @@ impl Error for EnvError {
     }
 }
 
-/// Why [`VarList::parse`] refused a list: an empty item, or an item `parse`
+/// Why [`VarList::parse`] refused a list, either an empty item or an item `parse`
 /// refused, which it stands in for, message and source.
 #[derive(Debug)]
 enum ListError<E> {

@@ -47,7 +47,7 @@ enum Outcome {
     Succeeded,
 }
 
-// The derive's errors are the only ones: the enum still has an impl.
+// The derive's errors are the only ones, since the enum still has an impl.
 fn value(outcome: &Outcome) -> SharedString {
     outcome.label_value()
 }

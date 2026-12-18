@@ -2,6 +2,7 @@
 /result
 /.direnv
 /.envrc.local
+/.cargo/config.toml
 /.env
 *.log
 
