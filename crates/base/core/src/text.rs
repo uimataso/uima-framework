@@ -1,4 +1,4 @@
-//! [`text!`](crate::text) and [`secret!`](crate::secret), newtypes for checked
+//! [`text!`](crate::text!) and [`secret!`](crate::secret!), newtypes for checked
 //! strings.
 
 use std::fmt;
@@ -320,7 +320,7 @@ macro_rules! text {
     };
 }
 
-/// Like [`text!`](crate::text), for a value that must stay out of logs and error
+/// Like [`text!`](crate::text!), for a value that must stay out of logs and error
 /// messages, such as a password or an API key.
 ///
 /// ```
@@ -427,7 +427,7 @@ fn characters(n: usize) -> String {
     }
 }
 
-/// The checks of [`text!`](crate::text) and [`secret!`](crate::secret), in order.
+/// The checks of [`text!`](crate::text!) and [`secret!`](crate::secret!), in order.
 #[doc(hidden)]
 pub fn check<R>(
     text: &str,

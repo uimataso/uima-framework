@@ -1,4 +1,4 @@
-//! [`duration!`](crate::duration), a newtype for a length of time within a range.
+//! [`duration!`](crate::duration!), a newtype for a length of time within a range.
 
 use std::fmt;
 use std::time::Duration;
@@ -41,8 +41,8 @@ pub use text::{InvalidDuration, display_duration, parse_duration};
 /// [`DurationErrorKind`].
 ///
 /// With serde, `try_from = "Duration"` reads serde's `{ "secs": 30, "nanos": 0 }`.
-/// For a length in config, such as `30s`, read a `Duration` with
-/// [`parse_duration`](crate::parse_duration) first, then call `new`.
+/// For a length in config, such as `30s`, read a `Duration` with [`parse_duration`]
+/// first, then call `new`.
 ///
 /// # Limits
 ///
