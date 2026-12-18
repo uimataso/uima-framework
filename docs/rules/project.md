@@ -212,8 +212,8 @@ two crates' `disallowed-types`, go in one list.
     request's log and metrics.
   - A crate's list lives beside the items it names, so it changes in the same commit as they do.
 - **How to check**: manual.
-  - Review: look for a project whose `clippy.toml` lacks, or differs from, the `# Clippy` list of a
-    crate it uses.
+  - Review: look for a project whose `clippy.toml` lacks an entry from, or changes an entry of, the
+    `# Clippy` list of a crate it uses.
 - **Exceptions**: this repo's crates that implement those wrappers need the banned items, so its
   `clippy.toml` has only `disallowed-macros`.
 - **Example**:
