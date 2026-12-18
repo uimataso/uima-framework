@@ -129,11 +129,14 @@ async fn a_failed_task_is_retried_later_each_time_then_given_up() {
 #[tokio::test(start_paused = true)]
 async fn a_failure_s_asked_wait_is_followed_when_longer_than_its_backoff() {
     // Up to a tenth longer than asked, found within a poll, when longer than the first
-    // backoff, of 15 to 30 seconds, and that backoff when shorter or none.
+    // backoff, of 15 to 30 seconds, and that backoff when shorter or none; asked by a
+    // `Failure` in the chain or by a `PortError<!>`.
     for (text, soonest, latest) in [
-        ("busy-port", secs(15), secs(31)),
         ("busy", secs(90), secs(100)),
+        ("busy-soon", secs(15), secs(31)),
         ("busy-now", secs(15), secs(31)),
+        ("busy-port", secs(90), secs(100)),
+        ("busy-port-soon", secs(15), secs(31)),
     ] {
         let (store, worker, handled) = setup(config());
         store.add(text).await;
@@ -826,7 +829,9 @@ async fn handle(handled: &Handled, task: Note) -> anyhow::Result<()> {
         }
         "panic" => panic!("broken"),
         "busy" => Err(anyhow::Error::from(rate_limited(90)).context("delete")),
-        "busy-port" => Err(PortError::<!>::Failed(rate_limited(1)).into()),
+        "busy-soon" => Err(anyhow::Error::from(rate_limited(1)).context("delete")),
+        "busy-port" => Err(PortError::<!>::Failed(rate_limited(90)).into()),
+        "busy-port-soon" => Err(PortError::<!>::Failed(rate_limited(1)).into()),
         "busy-now" => Err(rate_limited(0).into()),
         text => panic!("no such note: {text}"),
     }
