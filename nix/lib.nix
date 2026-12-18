@@ -1,5 +1,4 @@
-# The flake functions a project's flake.nix builds on. The rules a project
-# follows around them are in docs/rules/project.md.
+# The flake functions a project's flake.nix builds on.
 {
   nixpkgs,
   crane,

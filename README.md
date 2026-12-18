@@ -10,5 +10,5 @@ build with.
 
 ## Development
 
-Enter the dev shell with `nix develop` (or `direnv allow`), then run the
-[recipes](docs/rules/project.md#recipes).
+Enter the dev shell with `nix develop` (or `direnv allow`), then run the `justfile` recipes
+(`just --list`).

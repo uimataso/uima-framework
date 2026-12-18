@@ -2,8 +2,8 @@
 
 How the crates in this repo are laid out and named. These rules hold for the framework's own crates,
 not for a service built on them, so their IDs start with `U-FW-`. For how to write each crate's
-`Cargo.toml` and code, and how an app depends on them, see the [rules](rules/README.md). Rules here
-are written as [Rules](rules/README.md#rules) says.
+`Cargo.toml` and code, and how an app depends on them, see the [rules](rules/README.md), whose
+format the rules here follow.
 
 ## Roles
 

@@ -12,6 +12,8 @@ authors = ["uima"]
 unsafe_code = "warn"
 
 [workspace.lints.clippy]
+# U-EXPECT: silence a lint with `expect`, not `allow`
+allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 dbg_macro = "warn"
 print_stderr = "warn"
