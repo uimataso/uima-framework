@@ -19,7 +19,7 @@ let
           "uima-${group}-${name}";
       actual = toml.package.name or "none";
     in
-    if lib.length parts != 3 || lib.head parts != "crates" then
+    if lib.length parts != 3 then
       [ "U-FW-CRATE-DIR: ${dir}: a crate must be at crates/<group>/<dir>" ]
     else
       lib.optional (

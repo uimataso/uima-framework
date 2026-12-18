@@ -421,9 +421,10 @@ Never use emoji in text.
   - CI (this repo only): the `test-text-chars` flake check fails on an emoji in a Markdown file
     outside code, or in a comment line of code or of another file commented with `#`, such as the
     `justfile`, outside backticks.
-  - Review: look for emoji in a trailing or block comment, in a file the check doesn't read, in
-    backticks or a code block unless it's a value the code handles, and in a change's commit message
-    and PR description.
+  - Review: look for emoji where the check doesn't look:
+    - in a trailing or block comment, or a file the check doesn't read;
+    - in backticks or a code block, unless it's a value the code handles;
+    - in a change's commit message and PR description.
 - **Exceptions**: a value the code handles, such as test data.
 - **Example**:
 
@@ -443,12 +444,12 @@ Never use em or en dashes in text, or `--` in a sentence.
   - CI (this repo only): the `test-text-chars` flake check fails on `—` or `–` in a Markdown file
     outside code, or in a comment line of code or of another file commented with `#`, such as the
     `justfile`, outside backticks.
-  - Review: look for `--` in a sentence, and for `—` or `–` in a trailing or block comment, in a
-    file the check doesn't read, in backticks or a code block unless it's a value the code handles,
-    and in a change's commit message and PR description, and for Chinese text outside a `*.zh-TW.md`
-    file, which the check flags.
-- **Exceptions**: `--` in code, such as a command's flag, and Chinese text, such as a `*.zh-TW.md`
-  file, which uses `——`, `……` and `“”` as its own punctuation.
+  - Review: look for `--` in a sentence, and for `—` or `–` where the check doesn't look:
+    - in a trailing or block comment, or a file the check doesn't read;
+    - in backticks or a code block, unless it's a value the code handles;
+    - in a change's commit message and PR description.
+- **Exceptions**: `--` in code, such as a command's flag, and a `*.zh-TW.md` file, whose Chinese
+  uses `——`, `……` and `“”` as its own punctuation.
 - **Example**:
 
   ```text
@@ -505,11 +506,12 @@ Always use straight quotes and `...`, never curly quotes or the ellipsis charact
   - CI (this repo only): the `test-text-chars` flake check fails on `‘`, `’`, `“`, `”` or `…` in a
     Markdown file outside code, or in a comment line of code or of another file commented with `#`,
     such as the `justfile`, outside backticks.
-  - Review: look for them in a trailing or block comment, in a file the check doesn't read, in
-    backticks or a code block unless it's a value the code handles, and in a change's commit message
-    and PR description, and for Chinese text outside a `*.zh-TW.md` file, which the check flags.
-- **Exceptions**: a value the code handles, such as the `…` a truncated text ends with, and Chinese
-  text, such as a `*.zh-TW.md` file, which uses `——`, `……` and `“”` as its own punctuation.
+  - Review: look for them where the check doesn't look:
+    - in a trailing or block comment, or a file the check doesn't read;
+    - in backticks or a code block, unless it's a value the code handles;
+    - in a change's commit message and PR description.
+- **Exceptions**: a value the code handles, such as the `…` a truncated text ends with, and a
+  `*.zh-TW.md` file, whose Chinese uses `——`, `……` and `“”` as its own punctuation.
 - **Example**:
 
   ```text
