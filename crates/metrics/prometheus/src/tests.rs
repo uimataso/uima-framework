@@ -73,7 +73,7 @@ struct DurationSeries {
 /// An app's own `build_info`, as the exporter's is.
 #[metrics(labels(sha: &str))]
 struct AppBuildInfo {
-    /// A gauge always at 1, labelled with the commit the binary was built from.
+    /// The value 1, labelled with the commit the binary was built from.
     #[metric(name = "build_info")]
     build_info: Gauge,
 }
@@ -155,7 +155,7 @@ fn global_labels_and_build_info_are_on_every_series() {
         text.contains(r#"build_info{service="purger",sha="0123abc"} 1"#),
         "{text}"
     );
-    check!(text.contains("# HELP build_info A gauge always at 1, labelled with the commit"));
+    check!(text.contains("# HELP build_info The value 1, labelled with the commit"));
 }
 
 #[test]

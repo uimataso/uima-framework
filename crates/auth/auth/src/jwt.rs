@@ -523,7 +523,7 @@ mod tests {
         check!(body == claims());
     }
 
-    /// Then the payload can be signed again.
+    /// A map payload of a token this crate signed can then be signed again.
     #[test]
     fn a_map_payload_holds_only_the_service_s_fields() {
         let key = key();
@@ -584,7 +584,7 @@ mod tests {
         }
     }
 
-    /// They round down, even for a ttl that isn't whole seconds.
+    /// The times round down, even for a ttl that isn't whole seconds.
     #[test]
     fn a_token_s_times_are_whole_seconds() {
         check!(now().subsec_nanosecond() != 0);
@@ -702,8 +702,8 @@ mod tests {
         }
     }
 
-    /// It is invalid even when signed with the key, and so is one with an `iss` that
-    /// isn't the service's name alone.
+    /// Such a token is invalid even signed with the key, and so is one with an `iss`
+    /// that isn't the service's name alone.
     #[test]
     fn a_token_without_its_registered_claims_is_invalid() {
         let key = key();

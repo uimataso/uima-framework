@@ -232,7 +232,7 @@ impl Subsystem for MetricsServer {
 
 #[metrics(labels(sha: &str))]
 struct BuildInfoMetrics {
-    /// A gauge always at 1, labelled with the commit the binary was built from.
+    /// The value 1, labelled with the commit the binary was built from.
     #[metric(name = "build_info")]
     build_info: Gauge,
 }

@@ -566,7 +566,7 @@ mod tests {
         check!(claim(&store).await == [file("a")]);
     }
 
-    /// No [`TaskKind`] could claim it.
+    /// No [`TaskKind`] could claim such a task.
     async fn a_trigger_s_task_of_an_invalid_kind_fails(postgres: &TestPostgres) {
         let (postgres, store) = isolated(postgres).await;
 

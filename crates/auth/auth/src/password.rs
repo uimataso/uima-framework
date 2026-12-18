@@ -552,7 +552,8 @@ mod tests {
         check!(hasher.verify(&password("ABC123"), Some(&new)).await == Verified::Match);
     }
 
-    /// There is no fallback to the form typed.
+    /// A hash of the password as typed has no fallback, so it doesn't verify when NFKC
+    /// changes the password.
     #[tokio::test]
     async fn a_hash_of_the_un_normalized_password_does_not_verify() {
         let hasher = fast_hasher();
@@ -584,8 +585,8 @@ mod tests {
         check!(hasher.verify(&shorter, Some(&hash)).await == Verified::Mismatch);
     }
 
-    /// A difference in any of algorithm, version, memory, passes, lanes, output length
-    /// or associated data counts, and nothing else does.
+    /// A difference from the hasher's in any of algorithm, version, memory, passes,
+    /// lanes, output length or associated data counts, and nothing else does.
     #[tokio::test]
     async fn a_match_is_rehashed_when_the_hash_is_not_at_the_hasher_s_parameters() {
         let at = |algorithm, version, params: Params| {
@@ -708,7 +709,8 @@ mod tests {
         check!(params(&hasher.inner.missing) == params(&hash));
     }
 
-    /// `verify` runs Argon2 then too, so the time doesn't tell whether the user exists.
+    /// With no hash, `verify` still runs Argon2, so the time doesn't tell whether the
+    /// user exists.
     ///
     /// The bound is loose, since parallel tests skew the times.
     #[tokio::test]
@@ -776,7 +778,7 @@ mod tests {
         check!(hasher.verify(&typed, Some(&hash)).await == Verified::Match);
     }
 
-    /// It does even when its caller gives up on it, since the CPU is still busy.
+    /// A hash whose caller gave up keeps its turn too, since the CPU is still busy.
     ///
     /// The windows suit a debug build, where the hash takes most of a second.
     #[tokio::test]
@@ -796,7 +798,7 @@ mod tests {
         assert!(let Verified::Rehashed(_) = verified);
     }
 
-    /// It counts toward the limit.
+    /// A rehash counts toward the limit.
     #[tokio::test]
     async fn a_rehash_runs_in_its_verify_s_turn() {
         // Other parameters than `fast_hasher`'s, m=8, so its hashes need a rehash.

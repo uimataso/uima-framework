@@ -176,7 +176,7 @@ impl From<Changed> for bool {
     }
 }
 
-/// A change that keeps the field on `None`, and sets it on `Some`.
+/// Converts to a change that keeps the field on `None`, and sets it on `Some`.
 impl<T> From<Option<T>> for Update<T> {
     fn from(value: Option<T>) -> Self {
         match value {
@@ -195,8 +195,8 @@ impl<T> From<Update<T>> for Option<T> {
     }
 }
 
-/// A change that keeps the field on `None`, removes it on `Some(None)`, and sets it
-/// on `Some(Some(_))`.
+/// Converts to a change that keeps the field on `None`, removes it on `Some(None)`,
+/// and sets it on `Some(Some(_))`.
 impl<T> From<Option<Option<T>>> for UpdateOption<T> {
     fn from(value: Option<Option<T>>) -> Self {
         match value {

@@ -252,7 +252,7 @@ async fn a_lock_being_extended_isnt_sent_again_with_one_that_comes_due() {
     check!(extends == [[key("purge")], [key("report")]]);
 }
 
-/// It runs on the real clock, as it takes holding up the driver's thread, which the
+/// The test runs on the real clock, as it holds up the driver's thread, which the
 /// paused clock can't.
 #[tokio::test]
 #[expect(
