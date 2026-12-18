@@ -9,8 +9,9 @@ use utoipa::openapi::RefOr;
 use utoipa::openapi::schema::{ObjectBuilder, OneOfBuilder, Schema, Type};
 use utoipa::{PartialSchema, ToSchema};
 
-/// A request's field that always has a value: left out it keeps the value, and
-/// given it sets a new one. A `null` is refused.
+/// A request's field that always has a value.
+///
+/// Left out it keeps the value, and given it sets a new one. A `null` is refused.
 ///
 /// The field needs `#[serde(default)]`, on the field and not on the struct; without
 /// it a request leaving the field out is refused. It converts into an [`Update`].
@@ -46,8 +47,9 @@ pub enum Patch<T> {
     Set(T),
 }
 
-/// A request's field that may be empty: left out it keeps the value, `null` removes
-/// it, and given it sets a new one.
+/// A request's field that may be empty.
+///
+/// Left out it keeps the value, `null` removes it, and given it sets a new one.
 ///
 /// The field needs `#[serde(default)]` and appears in the schema as a [`Patch`]
 /// does, with `null` beside `T`'s schema. It converts into an [`UpdateOption`].
