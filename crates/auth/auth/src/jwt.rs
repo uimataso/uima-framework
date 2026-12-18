@@ -11,6 +11,9 @@ use serde_json::Value;
 use uima_core::Secret;
 use uima_time::jiff::{RoundMode, Timestamp, TimestampRound, Unit};
 
+#[cfg(feature = "testing")]
+pub mod contract;
+
 /// The claims a JWT registers, which a payload can't hold.
 const REGISTERED_CLAIMS: [&str; 7] = ["iss", "sub", "aud", "exp", "nbf", "iat", "jti"];
 
@@ -596,6 +599,14 @@ mod tests {
         check!(issued.expires_at == Timestamp::from_second(NOW + 2).unwrap());
         check!(claims.expires_at == issued.expires_at);
 
+        // Down even just before the next second.
+        let late = Timestamp::from_millisecond(NOW * 1000 + 999).unwrap();
+        let issued = key.sign("user-7", &member(), late).unwrap();
+        let claims = key.verify::<Access>(issued.token.expose(), late).unwrap();
+
+        check!(claims.issued_at == Timestamp::from_second(NOW).unwrap());
+        check!(issued.expires_at == Timestamp::from_second(NOW + 2).unwrap());
+
         // Rounded down before 1970 too, so a token isn't issued after its `now`.
         let before_1970 = Timestamp::from_millisecond(-1500).unwrap();
         let issued = key.sign("user-7", &member(), before_1970).unwrap();
@@ -680,6 +691,7 @@ mod tests {
             Some("reset+jwt"),
             Some("at+jwt2"),
             Some("application/jwt"),
+            Some("xpplication/at+jwt"),
             Some(""),
         ];
         for typ in others {
@@ -720,21 +732,6 @@ mod tests {
     }
 
     #[test]
-    fn a_token_whose_payload_is_not_p_is_invalid() {
-        #[derive(Debug, Deserialize)]
-        struct Staff {
-            #[expect(dead_code, reason = "only deserialized")]
-            badge: u32,
-        }
-        let key = key();
-        let issued = key.sign("user-7", &member(), now()).unwrap();
-
-        let result = key.verify::<Staff>(issued.token.expose(), now());
-
-        check!(let Err(VerifyError::Invalid) = result);
-    }
-
-    #[test]
     fn sign_refuses_a_payload_that_isn_t_a_json_object_of_its_own_fields() {
         #[derive(Serialize)]
         struct Sneaky {
@@ -769,6 +766,54 @@ mod tests {
             format!("{:?}", key()) == r#"Hs256AccessTokenKey { issuer: "sowah", ttl: 3600s, .. }"#
         );
         check!(!format!("{issued:?}").contains(issued.token.expose().as_str()));
+    }
+
+    #[cfg(feature = "testing")]
+    #[tokio::test]
+    async fn the_keys_pass_the_contract() {
+        contract::run_all(async || key()).await;
+        contract::run_all(async || testing::TestAccessTokenKey::default()).await;
+    }
+
+    /// Takes a token a second past its expiry, which the port allows no leeway for.
+    #[cfg(feature = "testing")]
+    struct Lenient(Hs256AccessTokenKey);
+
+    #[cfg(feature = "testing")]
+    impl AccessTokenKey for Lenient {
+        fn sign<P: Serialize>(
+            &self,
+            subject: &str,
+            payload: &P,
+            now: Timestamp,
+        ) -> Result<IssuedAccessToken, SignError> {
+            self.0.sign(subject, payload, now)
+        }
+
+        fn verify<P: DeserializeOwned>(
+            &self,
+            token: &str,
+            now: Timestamp,
+        ) -> Result<Claims<P>, VerifyError> {
+            self.0.verify_lapsed(token, now, Duration::from_secs(1))
+        }
+
+        fn verify_lapsed<P: DeserializeOwned>(
+            &self,
+            token: &str,
+            now: Timestamp,
+            grace: Duration,
+        ) -> Result<Claims<P>, VerifyError> {
+            self.0.verify_lapsed(token, now, grace)
+        }
+    }
+
+    #[cfg(feature = "testing")]
+    #[tokio::test]
+    async fn the_contract_fails_a_key_with_leeway() {
+        let ran = tokio::spawn(contract::run_all(async || Lenient(key()))).await;
+
+        check!(ran.is_err_and(|error| error.is_panic()));
     }
 
     /// The test key's tokens verify until its TTL is up, and only with it.

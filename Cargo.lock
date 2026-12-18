@@ -4107,6 +4107,7 @@ dependencies = [
  "uima-auth",
  "uima-client-http-reqwest",
  "uima-core",
+ "uima-port-macro",
  "uima-testing",
  "uima-time",
 ]
@@ -4512,6 +4513,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "tokio",
  "uima-core",
  "uima-port-macro",
  "uima-testing",

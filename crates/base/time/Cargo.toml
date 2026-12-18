@@ -10,7 +10,7 @@ role = "inside"
 
 [features]
 # test helpers
-testing = []
+testing = ["dep:uima-testing"]
 # forwarded to the re-exported jiff
 serde = ["jiff/serde", "dep:serde"]
 tzdb-bundle-always = ["jiff/tzdb-bundle-always"]
@@ -24,6 +24,9 @@ uima-port-macro = { workspace = true }
 jiff = { workspace = true, features = ["default"] }
 serde = { workspace = true, optional = true }
 
+# testing-only, behind the `testing` feature
+uima-testing = { workspace = true, optional = true }
+
 [dev-dependencies]
 # local crates
 uima-testing = { workspace = true }
@@ -32,6 +35,7 @@ uima-testing = { workspace = true }
 proptest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

@@ -36,6 +36,8 @@ use std::future::Future;
 use uima_core::PortResult;
 use uima_time::jiff::Timestamp;
 
+#[cfg(feature = "testing")]
+pub mod contract;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 

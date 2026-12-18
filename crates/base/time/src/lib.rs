@@ -23,7 +23,8 @@
 //!
 //! # Features
 //!
-//! - `testing`: adds the `testing` module.
+//! - `testing`: adds the `testing` module and the `contract` every [`Clock`]
+//!   passes.
 //! - `serde`: turns on jiff's, and adds the `serde` module.
 //! - `tzdb-bundle-always`: turns on jiff's, for an image without
 //!   `/usr/share/zoneinfo`.
@@ -62,6 +63,8 @@ mod zone;
 
 pub use jiff;
 
+#[cfg(feature = "testing")]
+pub use crate::clock::contract;
 pub use crate::clock::{Clock, HasClock, SystemClock};
 pub use crate::timestamp::TimestampExt;
 pub use crate::zone::{InvalidTimeZone, NamedTimeZone};

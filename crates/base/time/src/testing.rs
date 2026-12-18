@@ -99,6 +99,14 @@ mod tests {
 
     use super::*;
 
+    #[tokio::test]
+    async fn it_passes_the_contract() {
+        let odd = SimulatedClock::START + Duration::from_nanos(1_999);
+
+        crate::contract::run_all(async || SimulatedClock::new()).await;
+        crate::contract::run_all(async || SimulatedClock::new_at(odd)).await;
+    }
+
     #[test]
     fn default_starts_at_start() {
         check!(SimulatedClock::default().now() == SimulatedClock::START);

@@ -63,6 +63,36 @@ pub(crate) fn to_micros(ts: Timestamp) -> Timestamp {
         .expect("flooring to a microsecond stays in range")
 }
 
+/// The cases a [`Clock`] passes, run by each adapter.
+#[cfg(feature = "testing")]
+pub mod contract {
+    use uima_testing::{Cases, check};
+
+    use super::*;
+
+    /// How many times a case reads the clock, so a clock that keeps nanoseconds shows
+    /// them on some read, even one that lands on a whole microsecond now and then.
+    const READS: usize = 100;
+
+    /// Runs every case, each on its own clock from `isolated`.
+    ///
+    /// # Panics
+    ///
+    /// When any case fails, once every case has run, listing each failed one.
+    pub async fn run_all<C: HasClock>(isolated: impl AsyncFn() -> C) {
+        let mut cases = Cases::new(&isolated);
+        cases.run(now_is_to_the_microsecond).await;
+    }
+
+    async fn now_is_to_the_microsecond<C: HasClock>(ctx: &C) {
+        let finer = (0..READS)
+            .map(|_| ctx.clock().now())
+            .find(|now| now.subsec_nanosecond() % 1000 != 0);
+
+        check!(finer == None);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use uima_testing::check;
@@ -86,6 +116,28 @@ mod tests {
 
         check!(now.subsec_nanosecond() % 1000 == 0);
         check!(now.duration_until(Timestamp::now()).as_secs() < 5);
+    }
+
+    #[cfg(feature = "testing")]
+    #[tokio::test]
+    async fn the_system_clock_passes_the_contract() {
+        contract::run_all(async || SystemClock).await;
+    }
+
+    #[cfg(feature = "testing")]
+    #[tokio::test]
+    async fn the_contract_fails_a_clock_finer_than_a_microsecond() {
+        struct Nanos;
+
+        impl Clock for Nanos {
+            fn now(&self) -> Timestamp {
+                SystemClock.now() + std::time::Duration::from_nanos(1)
+            }
+        }
+
+        let ran = tokio::spawn(contract::run_all(async || Nanos)).await;
+
+        check!(ran.is_err_and(|error| error.is_panic()));
     }
 
     #[test]

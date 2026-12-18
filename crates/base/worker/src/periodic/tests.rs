@@ -640,6 +640,7 @@ async fn the_metrics_mark_the_start_each_run_and_each_success() {
 
 /// A clock that keeps pace with tokio's, so a paused runtime moves both, from
 /// [`SimulatedClock::START`] (08:00 in Taipei), and can be set back or forward.
+/// Like every clock, it gives the time to the microsecond.
 #[derive(Clone)]
 #[expect(
     clippy::disallowed_types,
@@ -670,8 +671,26 @@ impl PacedClock {
 
 impl Clock for PacedClock {
     fn now(&self) -> Timestamp {
-        SimulatedClock::START + (Instant::now() - self.launched) + *self.set_by.lock().unwrap()
+        use uima_time::jiff::{RoundMode, TimestampRound, Unit};
+
+        let now =
+            SimulatedClock::START + (Instant::now() - self.launched) + *self.set_by.lock().unwrap();
+        let micros = TimestampRound::new()
+            .smallest(Unit::Microsecond)
+            .mode(RoundMode::Floor);
+        now.round(micros).unwrap()
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_paced_clock_passes_the_clock_contract() {
+    uima_time::contract::run_all(async || {
+        let clock = PacedClock::new();
+        // Past a whole microsecond, which tokio's paused clock keeps to the nanosecond.
+        tokio::time::advance(Duration::from_nanos(1_999)).await;
+        clock
+    })
+    .await;
 }
 
 /// A cron schedule of `pattern` in Taipei.

@@ -29,6 +29,8 @@ jsonwebtoken = { version = "12", default-features = false, features = [
 
 [dev-dependencies]
 # local crates
+uima-auth = { workspace = true, features = ["testing"] }
+uima-port-macro = { workspace = true }
 uima-testing = { workspace = true }
 
 # workspace dependencies
