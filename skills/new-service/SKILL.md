@@ -23,9 +23,8 @@ Forgejo. sowah's image still holds debugging tools, which U-IMAGE-CONTENTS rules
 A flake sees only files git tracks, so `git add` each new file before running a nix command.
 
 1. **Workspace.** In a new repo, create the Cargo workspace with the service's crate. Copy this
-   repo's `rust-toolchain.toml`, components included (U-TOOLCHAIN), with its comment linking this
-   repo's `docs/rules/project.md` by URL, and `treefmt.nix`, its comment linking the same file by
-   URL, adding a formatter for each other kind of file the repo has. Run
+   repo's `rust-toolchain.toml`, components included (U-TOOLCHAIN), and `treefmt.nix`, adding a
+   formatter for each other kind of file the repo has. Run
    `nix develop github:uimataso/uima-framework -c cargo generate-lockfile`. Done when `Cargo.toml`,
    `Cargo.lock`, `rust-toolchain.toml` and `treefmt.nix` are at the root and tracked.
 2. **Flake.** Add the framework as the input named `uima`
@@ -91,8 +90,8 @@ A flake sees only files git tracks, so `git add` each new file before running a 
    has those three.
 9. **Pointer.** Add a line to the service's `AGENTS.md` naming this skill
    (`https://github.com/uimataso/uima-framework/blob/main/skills/new-service/SKILL.md`) for bumps
-   and releases, since a session in the service's repo doesn't load it. Done when every U- rule in
-   `docs/rules/project.md` holds for the service's repo.
+   and releases, since a session in the service's repo doesn't load it. Done when every rule in
+   project.md holds for the service's repo.
 
 ## Maintaining
 

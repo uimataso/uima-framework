@@ -26,5 +26,4 @@ techo and genkan.
 
 ## Checks
 
-Before a commit, run the checks [Recipes](docs/rules/project.md#recipes) names; it also says what
-each recipe and CI run.
+Before a commit, run `just check test` (U-RUN-CHECKS).
