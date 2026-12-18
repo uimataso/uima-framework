@@ -214,8 +214,8 @@ async fn settle() {
     tokio::time::sleep(Duration::from_millis(1)).await;
 }
 
-/// Generic code can use the port, clone the client and run the driver, on any
-/// provider.
+// Generic code can use the port, clone the client and run the driver, on any
+// provider.
 #[expect(dead_code, reason = "checked by compiling")]
 fn generic_callers_compile<P, C, L>(provider: P, context: Arc<C>, lock: Arc<L>)
 where

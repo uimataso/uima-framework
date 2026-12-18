@@ -306,8 +306,8 @@ async fn create_with_a_token_kept_already_keeps_no_family(sqlite: &TestSqlite) {
     check!(kept(&sqlite).await == 1);
 }
 
-/// The failed create rolls back to where it began only, so the transaction goes on
-/// with what it wrote before.
+// The failed create rolls back to where it began only, so the transaction goes on
+// with what it wrote before.
 async fn create_on_a_transaction_with_a_token_kept_already_keeps_the_transaction_s_writes(
     sqlite: &TestSqlite,
 ) {

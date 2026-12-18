@@ -739,10 +739,8 @@ mod tests {
         }
     }
 
-    /// Two refreshes of one token, each on a transaction, as a client sends them at
-    /// once.
-    ///
-    /// The second waits for the first to commit, then takes the token within the grace.
+    // A client sends them at once, and the second waits for the first to commit, then
+    // takes the token within the grace.
     async fn refreshes_of_one_token_on_two_transactions_at_once_each_get_a_token(
         postgres: &TestPostgres,
     ) {
@@ -852,9 +850,9 @@ mod tests {
         (postgres, store)
     }
 
-    /// On a table big enough that a purge goes by when each sign-in ends, while a
-    /// subject's revoke goes by where its rows lie, the two meet on families of the
-    /// subject, which each would lock in another order.
+    // On a table big enough that a purge goes by when each sign-in ends, while a
+    // subject's revoke goes by where its rows lie, the two meet on families of the
+    // subject, which each would lock in another order.
     async fn revoke_subject_and_purge_at_once_on_a_big_table_both_delete(
         postgres: &TestPostgres,
         uids: [u128; 4],

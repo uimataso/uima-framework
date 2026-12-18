@@ -238,8 +238,7 @@ macro_rules! text {
             pub const MAX_LENGTH: ::core::primitive::usize =
                 *::core::ops::RangeInclusive::<::core::primitive::usize>::end(&$len);
 
-            /// The text `text`, trimmed unless the type keeps whitespace, once it passes every
-            /// check.
+            /// The text `text`, trimmed unless the type keeps whitespace, and checked.
             ///
             /// # Errors
             ///
