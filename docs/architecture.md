@@ -234,10 +234,19 @@ connection it borrows, and a blanket impl makes every type with it a port too.
 
 ## Test helpers
 
-`uima-testing` holds test helpers any crate can use. It depends on no other `uima-*` crate, since
-crates take it as a dev-dependency, and a dependency back on one would build that crate twice, with
-types that don't match.
+`uima-testing` holds test helpers any crate can use. A helper tied to one crate goes behind that
+crate's `testing` feature. One tied to no crate but with a heavy dependency gets a crate of its own,
+as `uima-migrations-lock` does for sqlx, so a crate using `uima-testing` doesn't build it.
 
-A helper tied to one crate goes behind that crate's `testing` feature. One tied to no crate but with
-a heavy dependency gets a crate of its own, as `uima-migrations-lock` does for sqlx, so a crate
-using `uima-testing` doesn't build it.
+### U-FW-TESTING: `uima-testing` depends on no other `uima-*` crate
+
+Its dependencies and build-dependencies name no crate of this repo. Its dev-dependencies may.
+
+- **Level**: must.
+- **Why**:
+  - Crates take `uima-testing` as a dev-dependency, and a dependency back on one would build that
+    crate twice, with types that don't match.
+  - U-FW-ROLE lets a helper depend on a helper, so it doesn't keep `uima-testing` from one.
+- **How to check**: automated.
+  - CI: `test-crate-roles` fails on `uima-testing` depending on a crate of this repo, through its
+    dependencies or build-dependencies.
