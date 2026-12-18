@@ -16,6 +16,10 @@ impl Errors {
     }
 
     /// The errors kept, as one.
+    ///
+    /// # Errors
+    ///
+    /// Fails with every error kept, combined into one [`syn::Error`], when any was.
     pub fn finish(self) -> syn::Result<()> {
         self.0.map_or(Ok(()), Err)
     }

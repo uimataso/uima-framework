@@ -3,12 +3,11 @@
 How code is written in uima-framework and every service built on it, and what each one's repo has
 around its code.
 
-How strictly a rule holds depends on its level; see [Rules](#rules). A rule not yet written in that
-format counts as should, except prose that says its design is still settling, which isn't a rule.
+How strictly a rule holds depends on its level; see [Rules](#rules).
 
 - [Conventions](conventions.md): how code is organized and written.
 - [Docs](docs.md): how rustdoc, Markdown docs and other prose are written.
-- [Testing](testing.md): how tests are organized and written.
+- [Testing](testing.md): how tests are organized, written and run.
 - [Project](project.md): what a project's repo has around its code, and how an app depends on the
   framework.
 
@@ -67,7 +66,8 @@ Each of its items starts with the kind of check and says how it finds a violatio
 `Compiler`, `Lint`, `Test`, `CI` (another CI check, such as treefmt), `Review`, `Tool` (one run by
 hand, such as `just mutants`) and `Audit` (a pass over the whole codebase, not over one change). A
 lint or check that enforces a rule names its ID in its message, e.g.
-`reason = "U-CHECK: use uima_testing::check"` in `clippy.toml`.
+`reason = "U-CHECK: use uima_testing::check"` in `clippy.toml`, or, where the message is fixed, in a
+comment beside the lint.
 
 IDs are `U-` and a name, unique across these rules and [docs/architecture.md](../architecture.md),
 whose rules hold only for the framework's own crates and start with `U-FW-`. Refer to a rule by its
@@ -79,6 +79,10 @@ written out; one rule says to run the tool.
 
 ### Retired rules
 
-| ID         | Retired | Why, or what replaced it |
-| ---------- | ------- | ------------------------ |
-| (none yet) |         |                          |
+| ID                | Retired    | Why, or what replaced it                                                          |
+| ----------------- | ---------- | --------------------------------------------------------------------------------- |
+| U-DOC-READER      | 2026-12-18 | Merged into U-DOC-CONTRACT, which now also leaves out how the item works and why. |
+| U-DOC-TERMS       | 2026-12-18 | Its backticks moved to U-DOC-LINKS; "precise terms" was too vague to review.      |
+| U-MD-LINK         | 2026-12-18 | Merged into U-MD-ONCE, as linking a file is saying a thing once.                  |
+| U-MD-NO-LISTS     | 2026-12-18 | Merged into U-MD-DURABLE, as a list of what a rule applies to goes stale.         |
+| U-FW-CLIENT-PORTS | 2026-12-18 | Merged into U-FW-PORT-SPLIT, which says where each implementation goes.           |

@@ -16,7 +16,7 @@ use std::ops::{BitOr, BitOrAssign};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Changed(pub bool);
 
-/// A patch to a field that always has a value: keep it, or set a new one.
+/// A patch to a field that always has a value, which it keeps or sets anew.
 ///
 /// An `Option<T>` converts into an `Update<T>`, `None` keeping the value. A JSON
 /// request reads the field as `uima-http-api`'s `Patch<T>`.
@@ -27,7 +27,8 @@ pub enum Update<T> {
     Set(T),
 }
 
-/// A patch to a field that may be empty: keep it, remove it, or set a new value.
+/// A patch to a field that may be empty, whose value it keeps, removes or sets
+/// anew.
 ///
 /// An `Option<Option<T>>` converts into an `UpdateOption<T>`, `None` keeping the
 /// value and `Some(None)` removing it. A JSON request reads the field as
@@ -60,7 +61,7 @@ impl<T> Update<T> {
         }
     }
 
-    /// Converts the value it sets, or returns the conversion's error.
+    /// Converts the value it sets.
     ///
     /// ```
     /// use uima_core::Update;
@@ -68,10 +69,15 @@ impl<T> Update<T> {
     /// uima_core::number!(pub Capacity, u32, range = 2..=6);
     ///
     /// let requested: Option<u32> = Some(4);
-    /// let capacity = Update::from(requested).try_map(Capacity::new).unwrap();
-    /// assert_eq!(capacity, Update::Set(Capacity::new(4).unwrap()));
+    /// let capacity = Update::from(requested).try_map(Capacity::new)?;
+    /// assert_eq!(capacity, Update::Set(Capacity::new(4)?));
     /// assert!(Update::from(Some(9)).try_map(Capacity::new).is_err());
+    /// # Ok::<_, uima_core::Invalid<Capacity>>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Fails with `f`'s error when it fails on the value it sets.
     pub fn try_map<U, E>(self, f: impl FnOnce(T) -> Result<U, E>) -> Result<Update<U>, E> {
         match self {
             Self::Keep => Ok(Update::Keep),
@@ -116,7 +122,11 @@ impl<T> UpdateOption<T> {
         }
     }
 
-    /// Converts the value it sets, or returns the conversion's error.
+    /// Converts the value it sets.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `f`'s error when it fails on the value it sets.
     pub fn try_map<U, E>(self, f: impl FnOnce(T) -> Result<U, E>) -> Result<UpdateOption<U>, E> {
         match self {
             Self::Keep => Ok(UpdateOption::Keep),

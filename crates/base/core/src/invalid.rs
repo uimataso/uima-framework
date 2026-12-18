@@ -21,9 +21,10 @@ pub trait Newtype {
 ///
 /// uima_core::count!(pub Retries, max = 3);
 ///
-/// let error: Invalid<Retries> = Retries::new(3).unwrap().try_increment().unwrap_err();
+/// let error: Invalid<Retries> = Retries::new(3)?.try_increment().unwrap_err();
 /// assert_eq!(error.kind(), &CountErrorKind::AboveMax { received: 4, max: 3 });
 /// assert_eq!(error.to_string(), "Retries can't exceed 3, received: 4");
+/// # Ok::<_, Invalid<Retries>>(())
 /// ```
 ///
 /// To handle each kind, match on [`into_kind`](Self::into_kind). Matching on

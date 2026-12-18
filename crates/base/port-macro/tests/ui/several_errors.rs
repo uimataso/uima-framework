@@ -18,7 +18,7 @@ struct Ctx {
     d: System,
 }
 
-// The derive's errors are the only ones: the port it takes still has its impl.
+// The derive's errors are the only ones, since the port it takes still has its impl.
 fn clock(ctx: &Ctx) -> &System {
     ctx.clock()
 }

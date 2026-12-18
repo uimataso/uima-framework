@@ -3,7 +3,7 @@
 ## Rustdoc
 
 A doc comment is the caller's contract, what they need to use the item correctly, most important
-first. The example below follows U-DOC-READER, U-DOC-SUMMARY, U-DOC-CONTRACT and U-DOC-SECTIONS.
+first. The example below follows U-DOC-SUMMARY, U-DOC-CONTRACT and U-DOC-SECTIONS.
 
 ```rust
 impl Invitation {
@@ -17,50 +17,11 @@ impl Invitation {
 }
 ```
 
-### U-DOC-READER: Write for the caller, not the implementer
-
-By default, write a doc comment for the reader who uses the item, describing what they can observe
-in their terms. How the item works inside, such as its private helpers, constants and algorithms,
-stays in the code, in a `//` comment where it needs one. Why the item was designed so goes in the
-commit message.
-
-- **Level**: should.
-- **Why**:
-  - The caller learns how to use the item without reading how it is built or how it came to be.
-  - The doc doesn't change when the implementation does, so it doesn't go stale, and the
-    implementation can change, as Go's `sort.Sort` can switch algorithms because its doc names none.
-- **How to check**: manual.
-  - Review: look for a doc that names a private item, explains how the code works inside, or says
-    why the design is so, often in a clause starting "so" or "since".
-- **Example**:
-
-  ```rust
-  // Bad: how it works inside, and how far node clocks shift it
-  /// How long after a token was traded that it is taken again, within
-  /// [`RefreshGrace::MIN`]`..=`[`RefreshGrace::MAX`], none to a minute.
-  ///
-  /// It runs from the time of the refresh that traded the token to the time of the
-  /// next, so it shifts by as much as the clocks of the nodes that refresh drift
-  /// apart. A longer one lets a stolen token traded within it go unnoticed.
-
-  // Good
-  /// How long after a token was traded that it is taken again, within
-  /// [`RefreshGrace::MIN`]`..=`[`RefreshGrace::MAX`], none to a minute.
-  ///
-  /// A longer one lets a stolen token traded within it go unnoticed.
-
-  // Bad: why it was designed so
-  /// A limit above the max is taken as the max, so lowering the max later doesn't
-  /// turn a client's request into an error.
-
-  // Good
-  /// A limit above the max is taken as the max.
-  ```
-
 ### U-DOC-SUMMARY: Open with one sentence
 
-By default, a doc comment opens with one sentence of what the item is or does, in the third person
-present ("Returns", not "Return"), without repeating the item's name. Many items need nothing more.
+By default, a doc comment opens with one sentence of what the item is or does, alone in its
+paragraph, in the third person present ("Returns", not "Return"), without repeating the item's name.
+Many items need nothing more.
 
 - **Level**: should.
 - **Why**:
@@ -68,8 +29,14 @@ present ("Returns", not "Return"), without repeating the item's name. Many items
     it has to stand alone.
   - The third person reads as the item's description, as std's docs do.
   - The name is already beside the summary wherever rustdoc shows it.
-- **How to check**: manual.
-  - Review: look for a doc whose first sentence doesn't say what the item is or does.
+- **How to check**: partly automated.
+  - Lint: clippy's `too_long_first_doc_paragraph` rejects a first paragraph over about 200
+    characters on a public module, type, function or other top-level item whose doc has a second
+    paragraph.
+  - Review: look for a first paragraph of more than one sentence where the lint doesn't reach it,
+    that is one under about 200 characters, or one on a method, a trait item, a field, a variant, a
+    private item, a crate's `lib.rs` doc or a doc of one paragraph. Look for a first sentence that
+    doesn't say what the item is or does, isn't in the third person, or repeats the item's name.
 - **Example**:
 
   ```rust
@@ -83,23 +50,36 @@ present ("Returns", not "Return"), without repeating the item's name. Many items
   pub fn redeem(&mut self, now: Timestamp) -> Result<(), RedeemError> { ... }
   ```
 
-### U-DOC-CONTRACT: Add only what the signature can't show
+### U-DOC-CONTRACT: Say only what the caller can't see
 
-By default, after a blank `///` line, a doc comment adds only what the signature can't show, such as
-errors, edge cases, rejected values, and contracts like cancellation, retries or timing.
+By default, a doc comment says what the caller can observe that the signature can't show, such as
+errors, edge cases, rejected values, cancellation, retries or timing. It leaves out the signature's
+types, how the item works inside, which goes in a `//` comment where it needs one, and why it was
+designed so, which goes in the commit message.
 
 - **Level**: should.
 - **Why**:
-  - The caller reads only what they can't already see.
+  - The caller learns how to use the item without reading what they already see, how it is built, or
+    how it came to be.
+  - A doc that names no implementation doesn't go stale when the implementation changes, and leaves
+    it free to change, as Go's `sort.Sort` can switch algorithms because its doc names none.
+  - Cost: the reason for a design is only in git's history, for a reader who looks there.
 - **How to check**: manual.
-  - Review: look for a doc that repeats the signature's types, parameters or return value.
+  - Review: look for a doc that repeats the signature's types, parameters or return value, names a
+    private item, explains how the code works inside, or says why the design is so, often in a
+    clause starting "so" or "since".
 - **Example**:
 
   ```rust
-  // Bad
+  // Bad: repeats the signature
   /// Uses up one redemption of the invitation.
   ///
   /// Takes the current time `now` and returns a `Result`.
+
+  // Bad: how it works inside
+  /// Uses up one redemption of the invitation.
+  ///
+  /// Counts `self.used` up by one, after comparing `now` with `self.expires_at`.
 
   // Good
   /// Uses up one redemption of the invitation.
@@ -108,25 +88,41 @@ errors, edge cases, rejected values, and contracts like cancellation, retries or
   ///
   /// Fails with [`RedeemError::Expired`] once the invitation has expired, and with
   /// [`RedeemError::UsedUp`] after [`MAX_USES`](Self::MAX_USES) redemptions.
+
+  // Bad: why it was designed so
+  /// A limit above the max is taken as the max, so lowering the max later doesn't
+  /// turn a client's request into an error.
+
+  // Good
+  /// A limit above the max is taken as the max.
   ```
 
 ### U-DOC-SECTIONS: Errors, panics and safety get their own sections
 
-By default, a public function that can fail has an `# Errors` section saying when, one that can
-panic has a `# Panics` section, and an `unsafe` one has a `# Safety` section with what the caller
-must uphold.
+A public function that can fail has an `# Errors` section saying when, one that can panic has a
+`# Panics` section, and an `unsafe` one has a `# Safety` section with what the caller must uphold.
 
-- **Level**: should.
+- **Level**: must.
 - **Why**:
   - A caller finds how an item fails in the same place on every item, as in std's docs.
   - Cost: a function whose failure fits in a sentence still gets a heading for it.
-- **How to check**: manual.
-  - Tool: clippy's `missing_errors_doc`, `missing_panics_doc` and `missing_safety_doc` find a
-    missing section, run by hand until they are turned on.
-  - Review: look for a public function returning `Result`, calling something that panics, or marked
-    `unsafe`, without its section.
+- **How to check**: partly automated.
+  - Lint: clippy's `missing_errors_doc`, `missing_panics_doc` and `missing_safety_doc` find a
+    missing section.
+  - Review: look for a section that doesn't say when the function fails or panics, and for what the
+    lints miss:
+    - a trait method declared `-> impl Future<Output = Result<..>>`;
+    - a function a `macro_rules!` macro defines, which `missing_panics_doc` never checks and
+      `missing_errors_doc` misses only for a macro from another crate;
+    - an impl a derive generates;
+    - a panic in a trait's implementations, which the trait's section covers, or in a default
+      method;
+    - a panic through a called function, indexing, `debug_assert!`, or overflowing arithmetic such
+      as `Timestamp + Duration`.
 - **Exceptions**: a panic that only a bug in the crate itself can cause, such as an `expect` on an
-  invariant the crate keeps.
+  invariant the crate keeps. Where the lint flags it, its site has
+  `#[expect(clippy::missing_panics_doc, reason = "U-DOC-SECTIONS: ...")]` saying why only a bug can
+  cause it; elsewhere the `expect` message or a `//` comment at the panic says so.
 - **Example**:
 
   ```rust
@@ -145,33 +141,34 @@ must uphold.
 
 ### U-DOC-SIGNATURE: Let a long doc question the signature
 
-Consider changing the signature when a doc comment has to explain a lot, such as a parameter's
-allowed values, what a `bool` means, or which error comes from where. A newtype, an enum or a
+Consider changing the signature when a doc comment has to explain a lot, such as what a `bool`
+means, a parameter's allowed values, or which error comes from where. An enum, a newtype or a
 narrower error type can carry it instead.
 
 - **Level**: consider.
 - **Why**:
   - The compiler checks what a type carries, and it can't check a doc.
 - **How to check**: manual.
-  - Review: suggest it where a doc explains a parameter's allowed values or a flag's meaning.
+  - Review: suggest it where a doc explains a flag's meaning or a parameter's allowed values.
 - **Example**:
 
   ```rust
   // Bad
-  /// Lists the users.
-  ///
-  /// # Errors
-  ///
-  /// Fails with `ListError::BadLimit` unless `limit` is from 1 to 100.
-  pub async fn list(&self, limit: u32) -> Result<Vec<User>, ListError> { ... }
+  /// The invitations of the team, with the expired ones too when `include_expired`
+  /// is `true`.
+  pub fn invitations(&self, include_expired: bool) -> impl Iterator<Item = &Invitation> { ... }
 
   // Good
-  /// Lists the users.
-  ///
-  /// # Errors
-  ///
-  /// Fails with [`PortError`] when the store can't be reached.
-  pub async fn list(&self, limit: PageLimit) -> Result<Vec<User>, PortError> { ... }
+  /// The invitations of the team that `filter` keeps.
+  pub fn invitations(&self, filter: InvitationFilter) -> impl Iterator<Item = &Invitation> { ... }
+
+  /// Which of a team's invitations to list.
+  pub enum InvitationFilter {
+      /// Only those that haven't expired.
+      NotExpired,
+      /// Every one, the expired ones too.
+      All,
+  }
   ```
 
 ### U-DOC-PLACE: Put a rule on the item it governs
@@ -188,57 +185,37 @@ siblings once on their parent.
 
   ```rust
   // Bad
-  /// A page of results. `limit` is at most 100.
-  pub struct PageRequest {
-      pub limit: u32,
+  /// A page of results. `next` is `None` on the last page.
+  pub struct Page<T> {
+      pub items: Vec<T>,
+      pub next: Option<Cursor>,
   }
 
   // Good
   /// A page of results.
-  pub struct PageRequest {
-      /// At most 100.
-      pub limit: u32,
+  pub struct Page<T> {
+      pub items: Vec<T>,
+      /// The cursor of the next page, `None` on the last one.
+      pub next: Option<Cursor>,
   }
   ```
 
-### U-DOC-TERMS: Use precise terms and backticks
+### U-DOC-LINKS: Backtick code, and link the items a doc mentions
 
-By default, use precise terms ("scheduling drift", not "error"), and backtick identifiers and
-values.
-
-- **Level**: should.
-- **Why**:
-  - A precise term says which problem it is, and a backticked name reads as code and is easy to
-    search for.
-- **How to check**: manual.
-  - Review: look for a vague word where a precise one exists, and for an identifier or value without
-    backticks.
-- **Example**:
-
-  ```rust
-  // Bad
-  /// # Errors
-  ///
-  /// Returns an error if the time is off.
-
-  // Good
-  /// # Errors
-  ///
-  /// Fails with [`ScheduleError::Drift`] when the run starts more than `max_drift` late.
-  ```
-
-### U-DOC-LINKS: Link the items a doc mentions
-
-By default, link each item a doc mentions with an intra-doc link, such as ``[`SimulatedClock`]``,
-but not the item being documented.
+By default, write identifiers and values in backticks, and link each item a doc mentions with an
+intra-doc link, such as ``[`SimulatedClock`]``, but not the item being documented.
 
 - **Level**: should.
 - **Why**:
+  - A name in backticks reads as code, and is easy to search for.
   - The reader can follow a mention to the item, and explore the crate from there without knowing
     its names.
   - rustdoc warns when an intra-doc link doesn't resolve, so a renamed item shows up in `cargo doc`.
-- **How to check**: manual.
-  - Review: look for an item named in backticks without a link.
+- **How to check**: partly automated.
+  - Lint: clippy's `doc_markdown` rejects a CamelCase or snake_case word outside backticks, unless
+    clippy's defaults or `doc-valid-idents` in `clippy.toml` name it.
+  - Review: look for a value or another identifier without backticks, and for an item named in
+    backticks without a link.
 - **Example**:
 
   ```rust
@@ -253,9 +230,9 @@ but not the item being documented.
 
 ### U-DOC-EXAMPLE: Show a public item's use in a doctest
 
-By default, a public module, type, trait, function and macro has an example that shows its use, or
-links one on another item. The example shows why a reader would use the item, not only how to call
-it. The example propagates errors with `?`, not `unwrap`.
+By default, a public type, trait, function or macro has an example that shows why a reader would use
+it, not only how to call it, or links one on another item. Every doc example, the crate's too,
+propagates errors with `?`, not `unwrap`.
 
 - **Level**: should.
 - **Why**:
@@ -264,12 +241,27 @@ it. The example propagates errors with `?`, not `unwrap`.
   - Cost: every public item gets an example to write and keep passing, or a reason at the site when
     it has none.
 - **How to check**: manual.
-  - Review: look for a new public item without an example or a link to one, and for `unwrap` or
-    `expect` in an example.
-- **Exceptions**: an item whose use its signature and summary already show, such as a getter.
+  - Review: look for a new public item without an example or a link to one, for `unwrap` in an
+    example, and for `expect` on what can fail.
+- **Exceptions**:
+  - An item whose use its signature and summary already show, such as a getter, has no example.
+  - An example about an error takes it with `unwrap_err`, and a hidden `#` setup line the reader
+    doesn't copy, such as a test double's `lock().unwrap()`, can `unwrap`.
+  - An example `expect`s what can't fail, such as parsing a literal URL, with a message saying why,
+    as the reader's code should.
 - **Example**:
 
   ````rust
+  // Bad
+  /// Defines a newtype over a string with a length limit.
+  ///
+  /// ```
+  /// uima_core::text!(pub DisplayName, len = 1..=32, chars = |c| !c.is_control());
+  ///
+  /// let name = DisplayName::new("uima").unwrap();
+  /// ```
+
+  // Good
   /// Defines a newtype over a string with a length limit.
   ///
   /// ```
@@ -282,19 +274,21 @@ it. The example propagates errors with `?`, not `unwrap`.
 
 ### U-CRATE-DOC: A crate's doc has a sentence, examples and features
 
-By default, a crate's `lib.rs` doc has one short sentence of what the crate is for, enough for a
-reader to tell whether it is the crate they need, then `# Examples` with its common use and
-`# Features` listing what each feature adds. It adds a section only for what no single item holds,
-such as a rule shared by several items or how they fit together. A public module's doc has the same
-shape, without `# Features`.
+By default, a crate's `lib.rs` doc opens with one sentence of what the crate is for, then has
+`# Examples` with its common use and `# Features` listing what each feature adds. It adds a section
+only for what no single item holds, such as how several items fit together. A public module's doc
+opens with a sentence of what it holds, and leaves the examples to its items.
 
 - **Level**: should.
 - **Why**:
   - Every crate's front page reads the same way, from what it is for to how to use it.
+  - The sentence is enough for a reader to tell whether it is the crate they need.
 - **How to check**: manual.
-  - Review: look at a new crate's `lib.rs` doc, and at a new feature's line in `# Features`.
-- **Exceptions**: a crate an app doesn't use directly, such as a proc macro crate whose macros
-  another crate re-exports, keeps to its sentence, which says where to use it from.
+  - Review: look at a new crate's `lib.rs` doc, a new feature's line in `# Features`, and a new
+    public module's opening sentence.
+- **Exceptions**: a crate an app doesn't use directly, such as `uima-macro-util`, or a proc macro
+  crate whose macros another crate re-exports, has no `# Examples`, and its sentence says what uses
+  it.
 - **Example**:
 
   ````rust
@@ -303,7 +297,7 @@ shape, without `# Features`.
   //! # Examples
   //!
   //! ```
-  //! // the common use: issue a token, then verify it
+  //! // the common use, issuing a token and verifying it
   //! ```
   //!
   //! # Features
@@ -313,22 +307,25 @@ shape, without `# Features`.
 
 ## Markdown
 
-### U-MD-LINK: State the rule and link the details
+### U-MD-ONCE: Say each thing once, and link it
 
-By default, a doc under `docs/` states the rule and points at where the details live. It leaves out
-what will go out of date soon, what is more specific than the reader needs, and what a file already
-holds, and links the `justfile`, `Cargo.toml` or config instead of copying it.
+By default, a Markdown doc states the point and links the file that holds the details, such as the
+`justfile`, `Cargo.toml` or config, instead of copying it, and says each thing once, in the section
+it belongs to, linking it from elsewhere. Where repeating a thing helps the reader, such as a
+one-line summary of another section, the copy links the place that holds it, so a change there finds
+the copy.
 
 - **Level**: should.
 - **Why**:
-  - A copy goes stale the first time the file changes, and the doc then disagrees with the code; a
-    wrong doc is worse than none.
+  - A change is made in one place, so two sections, or a doc and the file it describes, can't
+    disagree; a wrong doc is worse than none.
 - **How to check**: manual.
-  - Review: look for a copied recipe, dependency list or config block.
+  - Review: look for a sentence that restates another section's, and a copied recipe, dependency
+    list or config block.
 - **Example**:
 
   ```markdown
-  <!-- Bad -->
+  <!-- Bad: copies the justfile -->
 
   `just ci` runs `nix flake check`, then `cargo nextest run --profile ci --all-features`, then
   `cargo test --doc --all-features`.
@@ -336,22 +333,7 @@ holds, and links the `justfile`, `Cargo.toml` or config instead of copying it.
   <!-- Good -->
 
   CI runs `just ci`; see the [`justfile`](../../justfile) for what it runs.
-  ```
 
-### U-MD-ONCE: Say each thing once
-
-By default, say each thing once, in the section it belongs to, and link it from elsewhere. Where
-repeating it helps the reader, such as a one-line summary of another section, the copy links the
-place that holds it, so a change there finds the copy.
-
-- **Level**: should.
-- **Why**:
-  - A change is made in one place, so two sections can't disagree.
-- **How to check**: manual.
-  - Review: look for a sentence that restates another section's.
-- **Example**:
-
-  ```markdown
   <!-- Bad: Toolchain repeats Lints' reason -->
 
   ## Toolchain
@@ -369,19 +351,25 @@ place that holds it, so a change there finds the copy.
   Keep the lints at `warn`; the toolchain is pinned, as [Toolchain](#toolchain) says.
   ```
 
-### U-MD-NO-LISTS: Don't list what a rule applies to
+### U-MD-DURABLE: Leave out what will go stale
 
-By default, a rule doesn't list the things it applies to, such as which services use a tool.
+By default, a Markdown doc leaves out what will soon go stale or is more specific than the reader
+needs, such as a version, a count, or a list of the things a rule applies to, which it names by
+their kind instead.
 
 - **Level**: should.
 - **Why**:
-  - The list goes stale as things are added, and the rule holds without it, whatever is added later.
+  - A doc without the details that change often, or that the reader doesn't need, has less to go
+    wrong.
+  - A rule that names the kind of thing it applies to, not a list, holds for whatever is added
+    later.
 - **How to check**: manual.
-  - Review: look for a list of services, crates or files a rule applies to.
+  - Review: look for a list of the services, crates or files a rule applies to, and a detail that
+    will soon go stale, such as a version or a count.
 - **Example**:
 
   ```markdown
-  <!-- Bad -->
+  <!-- Bad: lists the crates the rule applies to -->
 
   `uima-auth-postgres-sqlx`, `uima-lock-postgres-sqlx` and `uima-queue-postgres-sqlx` keep their
   tables in a schema the app gives.
@@ -391,10 +379,11 @@ By default, a rule doesn't list the things it applies to, such as which services
   A crate that keeps tables in Postgres puts them in a schema the app gives.
   ```
 
-### U-MD-REASON: Give the reason, not the history
+### U-MD-REASON: Leave the history to the commit message
 
-By default, a doc gives a rule's reason when it helps apply the rule, in its Why or in a clause, and
-leaves how the decision was reached to the commit message.
+By default, a doc under `docs/` leaves out how a decision was reached, such as what was tried or
+discussed, which goes in the commit message. The reason a rule holds stays, in its Why or in a
+clause.
 
 - **Level**: should.
 - **Why**:
@@ -469,12 +458,13 @@ Never use em or en dashes in text, or `--` in a sentence.
 
 ### U-NO-COLON-JOIN: Join a sentence's parts without a colon
 
-By default, join a sentence's parts with a comma or start a new sentence, rather than a colon.
+By default, join a sentence's parts with a comma, a semicolon or a conjunction, or start a new
+sentence, rather than a colon.
 
 - **Level**: should.
 - **Why**:
   - A colon in the middle of a sentence makes the reader guess how its parts relate; two sentences,
-    or a comma, say it more directly.
+    or a comma, a semicolon or a conjunction such as "because", say it more directly.
 - **How to check**: manual.
   - Review: look for a colon inside a sentence.
 - **Exceptions**: a colon after a label, or at the end of a line with a list below.
@@ -482,7 +472,7 @@ By default, join a sentence's parts with a comma or start a new sentence, rather
 
   ```text
   Bad:  The lease was lost: the driver ran late.
-  Good: The lease was lost, because the driver ran late.
+  Good: The lease was lost because the driver ran late.
   ```
 
 ### U-NO-FILLER: Cut filler words

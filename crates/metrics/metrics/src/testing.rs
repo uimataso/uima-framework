@@ -220,8 +220,10 @@ struct Started {
 struct ToLastStarted;
 
 impl ToLastStarted {
-    /// The handle from the capture last started, or `noop` once none is: a recorder a
-    /// test set while one was started can set this back after the last one stopped.
+    /// The handle from the capture last started, or `noop` once none is.
+    ///
+    /// A recorder a test set while one was started can set this back after the last one
+    /// stopped.
     fn register<T>(&self, noop: T, get: impl FnOnce(&Registry<Key, AtomicStorage>) -> T) -> T {
         STARTED.with_borrow(|started| started.registries.last().map_or(noop, |last| get(last)))
     }

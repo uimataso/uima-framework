@@ -29,7 +29,9 @@
 //!         return Err(PortError::Contract(NotFound));
 //!     }
 //!     let mut url = Url::parse("https://payment.example/sessions").expect("a valid URL");
-//!     url.path_segments_mut().expect("an http URL").push(id);
+//!     url.path_segments_mut()
+//!         .expect("an http URL has a path")
+//!         .push(id);
 //!     match http.send("get_session", http.get(url)).await {
 //!         Ok(response) => Ok(response.json().await?),
 //!         Err(HttpError::Response(answer)) if answer.status() == StatusCode::NOT_FOUND => {

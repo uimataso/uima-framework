@@ -9,8 +9,9 @@ use utoipa::openapi::RefOr;
 use utoipa::openapi::schema::{ObjectBuilder, OneOfBuilder, Schema, Type};
 use utoipa::{PartialSchema, ToSchema};
 
-/// A request's field that always has a value: left out it keeps the value, and
-/// given it sets a new one. A `null` is refused.
+/// A request's field that always has a value.
+///
+/// Left out it keeps the value, and given it sets a new one. A `null` is refused.
 ///
 /// The field needs `#[serde(default)]`, on the field and not on the struct; without
 /// it a request leaving the field out is refused. It converts into an [`Update`].
@@ -33,11 +34,12 @@ use utoipa::{PartialSchema, ToSchema};
 ///     description: PatchOption<String>,
 /// }
 ///
-/// let request: UpdateGroupRequest = serde_json::from_str(r#"{"description": null}"#).unwrap();
+/// let request: UpdateGroupRequest = serde_json::from_str(r#"{"description": null}"#)?;
 /// assert_eq!(Update::from(request.member_limit), Update::Keep);
 /// assert_eq!(request.description.map(|text| text.len()), UpdateOption::Remove);
 ///
 /// assert!(serde_json::from_str::<UpdateGroupRequest>(r#"{"member_limit": null}"#).is_err());
+/// # Ok::<_, serde_json::Error>(())
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Patch<T> {
@@ -46,8 +48,9 @@ pub enum Patch<T> {
     Set(T),
 }
 
-/// A request's field that may be empty: left out it keeps the value, `null` removes
-/// it, and given it sets a new one.
+/// A request's field that may be empty.
+///
+/// Left out it keeps the value, `null` removes it, and given it sets a new one.
 ///
 /// The field needs `#[serde(default)]` and appears in the schema as a [`Patch`]
 /// does, with `null` beside `T`'s schema. It converts into an [`UpdateOption`].
@@ -65,7 +68,11 @@ impl<T> Patch<T> {
         Update::from(self).map(f)
     }
 
-    /// The [`Update`] of the value it sets, converted, or the conversion's error.
+    /// The [`Update`] of the value it sets, converted.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `f`'s error when it fails on the value it sets.
     pub fn try_map<U, E>(self, f: impl FnOnce(T) -> Result<U, E>) -> Result<Update<U>, E> {
         Update::from(self).try_map(f)
     }
@@ -77,7 +84,11 @@ impl<T> PatchOption<T> {
         UpdateOption::from(self).map(f)
     }
 
-    /// The [`UpdateOption`] of the value it sets, converted, or the conversion's error.
+    /// The [`UpdateOption`] of the value it sets, converted.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `f`'s error when it fails on the value it sets.
     pub fn try_map<U, E>(self, f: impl FnOnce(T) -> Result<U, E>) -> Result<UpdateOption<U>, E> {
         UpdateOption::from(self).try_map(f)
     }

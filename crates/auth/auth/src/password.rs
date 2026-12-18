@@ -11,22 +11,28 @@
 //!
 //! # #[derive(Debug)]
 //! # struct WrongPassword;
+//! # impl std::fmt::Display for WrongPassword {
+//! #     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+//! #         f.write_str("wrong password")
+//! #     }
+//! # }
+//! # impl std::error::Error for WrongPassword {}
 //! # struct Users;
 //! # impl Users {
 //! #     async fn replace_password_hash(&self, _old: &HashedPassword, _new: &HashedPassword) {}
 //! # }
 //! # #[tokio::main(flavor = "current_thread")]
-//! # async fn main() -> Result<(), WrongPassword> {
+//! # async fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! # let users = Users;
 //! let hasher = PasswordHasher::new();
-//! let hash = hasher.hash(&Password::new("correct horse").unwrap()).await;
+//! let hash = hasher.hash(&Password::new("correct horse")?).await;
 //! let stored = hash.expose().to_owned();
 //!
 //! // Later, with the hash read back, or `None` when no user has that email.
-//! let hash = HashedPassword::new(stored).unwrap();
-//! let typed = Password::new("correct horse").unwrap();
+//! let hash = HashedPassword::new(stored)?;
+//! let typed = Password::new("correct horse")?;
 //! match hasher.verify(&typed, Some(&hash)).await {
-//!     Verified::Mismatch => return Err(WrongPassword),
+//!     Verified::Mismatch => return Err(WrongPassword.into()),
 //!     Verified::Match => {}
 //!     // Only where the user's hash is still the one checked, so a password changed since isn't
 //!     // undone.
@@ -81,6 +87,10 @@ pub struct PasswordHasher {
 impl PasswordHasher {
     /// A hasher at OWASP's first recommended Argon2id parameters, 19 MiB of memory, 2
     /// passes and 1 lane.
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "U-DOC-SECTIONS: the parameters are constants Argon2 takes, so only a bug can panic"
+    )]
     pub fn new() -> Self {
         let params = Params::new(19 * 1024, 2, 1, None).expect("OWASP's parameters are valid");
         let cpus = std::thread::available_parallelism().map_or(1, NonZero::get);
@@ -88,6 +98,10 @@ impl PasswordHasher {
     }
 
     /// The hash of `password`, with a new random salt.
+    ///
+    /// # Panics
+    ///
+    /// When the OS can't give a random salt.
     pub async fn hash(&self, password: &Password) -> HashedPassword {
         let password = password.clone();
 
@@ -105,6 +119,10 @@ impl PasswordHasher {
     /// hash of its own and returns [`Verified::Mismatch`], taking as long as a wrong
     /// password against a hash at the hasher's parameters, so the time doesn't tell a
     /// caller whether the user exists.
+    ///
+    /// # Panics
+    ///
+    /// When it rehashes `password` and the OS can't give a random salt.
     pub async fn verify(&self, password: &Password, hash: Option<&HashedPassword>) -> Verified {
         let password = password.clone();
         let found = hash.is_some();
@@ -275,13 +293,18 @@ pub mod testing {
     /// use uima_auth::password::testing::fast_hasher;
     ///
     /// # #[tokio::main(flavor = "current_thread")]
-    /// # async fn main() {
+    /// # async fn main() -> Result<(), uima_core::Invalid<Password>> {
     /// let hasher = fast_hasher();
-    /// let password = Password::new("correct horse").unwrap();
+    /// let password = Password::new("correct horse")?;
     /// let hash = hasher.hash(&password).await;
     /// assert_eq!(hasher.verify(&password, Some(&hash)).await, Verified::Match);
+    /// # Ok(())
     /// # }
     /// ```
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "U-DOC-SECTIONS: the parameters are constants Argon2 takes, so only a bug can panic"
+    )]
     pub fn fast_hasher() -> PasswordHasher {
         let params = Params::new(8, 1, 1, None).expect("Argon2's least parameters");
         PasswordHasher::with(params, 64)
