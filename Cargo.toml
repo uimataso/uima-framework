@@ -19,6 +19,10 @@ dbg_macro = "warn"
 print_stderr = "warn"
 print_stdout = "warn"
 todo = "warn"
+# U-DOC-LINKS, with the names clippy.toml lets go without backticks
+doc_markdown = "warn"
+# U-DOC-SUMMARY
+too_long_first_doc_paragraph = "warn"
 
 [workspace.dependencies]
 # local crates
