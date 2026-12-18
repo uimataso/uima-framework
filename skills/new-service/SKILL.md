@@ -10,8 +10,8 @@ description:
 
 Set up a service from a checkout of uima-framework, where the service's repo is the path the user
 names; maintain it from the service's repo, whose `AGENTS.md` links this skill. The rules in
-[`docs/rules/project.md`](../../../docs/rules/project.md) are the spec, and each step names the
-rules it meets.
+[`docs/rules/project.md`](../../docs/rules/project.md) are the spec, and each step names the rules
+it meets.
 
 This repo is the example for the flake and the copied files. For the parts only a service has, the
 examples are [techo](https://git.uimataso.com/uima/techo)'s image, whose `contents` is a CLI it
@@ -31,9 +31,9 @@ A flake sees only files git tracks, so `git add` each new file before running a 
 2. **Flake.** Add the framework as the input named `uima`
    (`inputs.uima.url = "github:uimataso/uima-framework"`); the `actions` check and the
    `sync-actions` app find it by that name. Write `flake.nix` calling `mkRustService`, whose
-   parameters are in [`nix/lib.nix`](../../../nix/lib.nix), and place its parts with `eachSystem`,
-   adding any other check or app with `//`, as this repo's [`flake.nix`](../../../flake.nix) does.
-   Pass `extraSrc` for each file the build or a test reads besides Rust and Cargo files, such as
+   parameters are in [`nix/lib.nix`](../../nix/lib.nix), and place its parts with `eachSystem`,
+   adding any other check or app with `//`, as this repo's [`flake.nix`](../../flake.nix) does. Pass
+   `extraSrc` for each file the build or a test reads besides Rust and Cargo files, such as
    `migrations/` or a fixture. Done when, with `flake.lock` tracked, `nix flake show` lists
    `checks.<system>.actions` and `apps.<system>.sync-actions`, and `nix build .#<service>` builds.
 3. **Copied files.** Copy from this repo, then adjust:
@@ -73,7 +73,7 @@ A flake sees only files git tracks, so `git add` each new file before running a 
      `wait-for-build` run `git ls-remote origin`;
    - on GitHub, limit the registry credentials to main and release tags, through an environment or
      the condition of the OIDC provider the registry trusts, as sowah's does;
-   - on Forgejo, check out and log in with this repo's [`actions/`](../../../actions), and give push
+   - on Forgejo, check out and log in with this repo's [`actions/`](../../actions), and give push
      access only to maintainers;
    - cache the nix store for the gate (`cache-nix-action` on GitHub, a volume on the Forgejo
      runner), but not for deploy jobs that only run the apps, and cache cargo's downloads and
@@ -90,9 +90,9 @@ A flake sees only files git tracks, so `git add` each new file before running a 
    workflow on a registry without them, such as ghcr.io. Done when the registry, or that workflow,
    has those three.
 9. **Pointer.** Add a line to the service's `AGENTS.md` naming this skill
-   (`https://github.com/uimataso/uima-framework/blob/main/.claude/skills/new-service/SKILL.md`) for
-   bumps and releases, since a session in the service's repo doesn't load it. Done when every U-
-   rule in `docs/rules/project.md` holds for the service's repo.
+   (`https://github.com/uimataso/uima-framework/blob/main/skills/new-service/SKILL.md`) for bumps
+   and releases, since a session in the service's repo doesn't load it. Done when every U- rule in
+   `docs/rules/project.md` holds for the service's repo.
 
 ## Maintaining
 
