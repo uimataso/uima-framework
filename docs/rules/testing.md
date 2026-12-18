@@ -317,7 +317,8 @@ crate's own tests call directly is `pub(crate)`.
 - **Why**:
   - A case left out of `run_all`, or an adapter that doesn't call it, is a promise no one checks.
 - **How to check**: partly automated.
-  - Lint: cases are private, so one left out of `run_all` is dead code, which `just lint` rejects.
+  - Lint: cases are private, so one left out of `run_all` is dead code, which `just check-lint`
+    rejects.
   - Review: look for an adapter, fakes included, with no test calling `run_all`.
 
 ### U-CONTRACT-CAPABILITY: Cases for some adapters go in a capability module

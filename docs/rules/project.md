@@ -9,16 +9,17 @@ which follows the parts that apply to a library. A test fixture's project, such 
 
 Every project's `justfile` has these recipes, and adds its own (such as `run`) beside them:
 
-| Recipe      | Runs                                                                                     |
-| ----------- | ---------------------------------------------------------------------------------------- |
-| `fmt`       | every formatter, changing files                                                          |
-| `fmt-check` | the formatters, without changing files                                                   |
-| `lint`      | the linters, warnings as errors                                                          |
-| `check`     | `fmt-check` and `lint`                                                                   |
-| `test`      | every test the project has, Rust or not                                                  |
-| `ci`        | the whole gate, `nix flake check` then `test` with the CI test profile; CI runs this one |
+| Recipe       | Runs                                                                                     |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| `fmt`        | every formatter, changing files                                                          |
+| `check`      | every `check-*` recipe                                                                   |
+| `check-fmt`  | the formatters, without changing files                                                   |
+| `check-lint` | the linters, warnings as errors                                                          |
+| `test`       | every test the project has, Rust or not, including every `test-*` recipe                 |
+| `ci`         | the whole gate, `nix flake check` then `test` with the CI test profile; CI runs this one |
 
-`nix flake check` also builds a service.
+A recipe for one kind of check or test is named `check-*` or `test-*`, and `check` or `test` runs
+it. `nix flake check` also builds a service.
 
 ### U-RECIPES: A project has the shared recipes
 
@@ -91,8 +92,9 @@ committed, and neither is the `Cargo.lock` it rewrites.
 ## Toolchain
 
 The flake functions read `rust-toolchain.toml` with [rust-overlay] for the build, the checks and the
-dev shell, so CI gets the same release. An app's toolchain is at least the framework's
-`rust-version`.
+dev shell, so CI gets the same release. The framework's `rust-version` is the release in its
+`rust-toolchain.toml`, bumped with it, so an app on an older toolchain gets Cargo's error naming the
+release it needs.
 
 ### U-TOOLCHAIN: Pin an exact release in `rust-toolchain.toml`
 
@@ -108,19 +110,6 @@ it names an exact release, not `stable`.
   - Review: look for a `channel` that isn't a version, and for a toolchain pinned anywhere else. A
     library's `rust-version` is its minimum, not a pin.
 
-### U-RUST-VERSION: A library sets `rust-version`, a service doesn't
-
-By default, a library sets `rust-version` to the oldest Rust it builds with, and a service leaves it
-out.
-
-- **Level**: should.
-- **Why**:
-  - An app learns from Cargo which Rust a library needs.
-  - A service's `rust-version` would be a second toolchain number beside `rust-toolchain.toml`,
-    which goes stale when one is bumped without the other.
-- **How to check**: manual.
-  - Review: look for `rust-version` in a service, or a library without it.
-
 ## Build
 
 The flake functions in [`nix/lib.nix`](../../nix/lib.nix), `mkRustService` for a service and
@@ -131,7 +120,8 @@ in the build.
 
 The build sets `BUILD_SHA` to the commit's short sha, which also tags the images. An app reads it
 with `option_env!("BUILD_SHA")`, falling back to `"unknown"` for a build outside nix. A library
-takes the sha as a value from the app, since it's built with the app's dependencies.
+takes the sha as a value from the app, since it's built with the app's dependencies, before
+`BUILD_SHA` is set.
 
 ## Image
 
@@ -221,7 +211,7 @@ A project's `[workspace.lints]` is a copy of this repo's in [`Cargo.toml`](../..
 - **Level**: must.
 - **Why**:
   - Cargo can't share lints across repos, so each copy keeps every project linted the same way.
-  - At `warn`, code in progress still builds; `just lint` turns warnings into errors.
+  - At `warn`, code in progress still builds; `just check-lint` turns warnings into errors.
   - A crate without `workspace = true` gets none of the table.
 - **How to check**: partly automated.
   - CI: in this repo, `test-crate-lints` fails on a crate without `[lints] workspace = true`.

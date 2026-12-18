@@ -244,7 +244,7 @@ By default, import the `tracing` macros a file logs with and call them by name.
 - **How to check**: manual.
   - Review: look for `tracing::info!` and the other macros called by path.
 
-## Lints
+## Lint attributes
 
 ### U-EXPECT: Silence a lint with `expect`
 
@@ -338,6 +338,9 @@ A project's TLS is rustls, never OpenSSL.
 
 - **Level**: must.
 - **Why**:
-  - Neither the build nor the image needs a system library.
+  - Neither the build nor the image needs a system library, so building for aarch64 needs nothing
+    beyond cargo, and the image holds only the binary and the CA certificates.
+  - A TLS fix is a `Cargo.lock` bump, not a nixpkgs update.
+  - Every crate shares one TLS stack, with one way to configure certificates.
 - **How to check**: manual.
   - Review: look for a package named `openssl`, `openssl-sys` or `native-tls` in `Cargo.lock`.
