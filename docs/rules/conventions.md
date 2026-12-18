@@ -253,8 +253,9 @@ By default, silence a lint with `#[expect(lint, reason = "...")]`, not `#[allow(
 - **Level**: should.
 - **Why**:
   - Once the lint no longer fires, `expect` warns, so the attribute doesn't outlive its reason.
-- **How to check**: automated.
+- **How to check**: partly automated.
   - Lint: clippy's `allow_attributes`, set in the workspace's `Cargo.toml`, rejects `#[allow(...)]`.
+  - Review: look for `#![allow(...)]`, which `allow_attributes` doesn't lint.
 
 ## Dependencies
 

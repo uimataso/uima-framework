@@ -121,13 +121,14 @@ and never debugging tools.
 
 ## CI
 
-Each project's workflow runs `nix develop -c just ci` on every push to a branch. An app decides its
-own release flow; the one the framework's apps support by default is below.
+Each project's workflow runs `nix develop -c just ci` on every push to a branch, except a push to
+main that changes no file the images are built from. An app decides its own release flow; the one
+the framework's apps support by default is below.
 
-On a push to main that changes a file the images are built from, main publishes the images under the
-build sha, and moves the project's moving tag, such as `latest`, only while the commit is still
-main's tip, so a slow run can't move it back. A release tag (`v1.2.3`) tags the images main already
-published for that commit, without rebuilding them, so production runs the image dev ran.
+On a push to main, main publishes the images under the build sha, and moves the project's moving
+tag, such as `latest`, only while the commit is still main's tip, so a slow run can't move it back.
+A release tag (`v1.2.3`) tags the images main already published for that commit, without rebuilding
+them, so production runs the image dev ran.
 
 Publishing goes through the flake's apps, so CI and a local run push the same way. Each app does one
 operation, and which refs publish and which tags move is the workflow's to decide.
