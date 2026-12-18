@@ -12,11 +12,21 @@ authors = ["uima"]
 unsafe_code = "warn"
 
 [workspace.lints.clippy]
+# U-EXPECT: silence a lint with `expect`, not `allow`
+allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 dbg_macro = "warn"
+# U-DOC-SECTIONS
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+missing_safety_doc = "warn"
 print_stderr = "warn"
 print_stdout = "warn"
 todo = "warn"
+# U-DOC-LINKS, with the names clippy.toml lets go without backticks
+doc_markdown = "warn"
+# U-DOC-SUMMARY
+too_long_first_doc_paragraph = "warn"
 
 [workspace.dependencies]
 # local crates

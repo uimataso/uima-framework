@@ -8,13 +8,14 @@
 //! use tower::ServiceBuilder;
 //! use uima_http_axum::{OriginAuth, OriginSecret, SameOrigin, Trace};
 //!
-//! let secret = OriginSecret::new("from-the-env-at-least-32-characters").unwrap();
+//! let secret = OriginSecret::new("from-the-env-at-least-32-characters")?;
 //! let router: Router = Router::new().route("/", get(|| async { "hi" })).layer(
 //!     ServiceBuilder::new()
 //!         .layer(Trace::new())
 //!         .layer(OriginAuth::new(secret).exempt(["/healthz"]))
 //!         .layer(SameOrigin::new()),
 //! );
+//! # Ok::<_, Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! In a `ServiceBuilder` the first layer is the outermost and sees a request first.

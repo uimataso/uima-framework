@@ -11,11 +11,12 @@ use std::fmt;
 ///     pub EventCapacity, u32, range = 2..=6
 /// );
 ///
-/// assert_eq!(EventCapacity::new(4).unwrap().get(), 4);
+/// assert_eq!(EventCapacity::new(4)?.get(), 4);
 /// assert_eq!(
 ///     EventCapacity::new(7).unwrap_err().to_string(),
 ///     "EventCapacity must be between 2 and 6, received: 7",
 /// );
+/// # Ok::<_, uima_core::Invalid<EventCapacity>>(())
 /// ```
 ///
 /// `range` is an inclusive range of const expressions, such as `2..=6`, `-3..=3` or
@@ -73,7 +74,11 @@ macro_rules! number {
             /// The highest number it takes.
             pub const MAX: $t = *::core::ops::RangeInclusive::<$t>::end(&$range);
 
-            /// `number`, or `OutOfRange` outside `MIN..=MAX`.
+            /// `number`.
+            ///
+            /// # Errors
+            ///
+            /// Fails with an `Invalid` of `OutOfRange` outside `MIN..=MAX`.
             pub const fn new(number: $t) -> ::core::result::Result<Self, $crate::Invalid<Self>> {
                 if number < Self::MIN || number > Self::MAX {
                     return ::core::result::Result::Err(Self::out_of_range(
@@ -88,12 +93,20 @@ macro_rules! number {
                 self.0
             }
 
-            /// `n` more, or `OutOfRange` outside `MIN..=MAX`.
+            /// `n` more.
+            ///
+            /// # Errors
+            ///
+            /// Fails with an `Invalid` of `OutOfRange` outside `MIN..=MAX`.
             pub const fn try_add(self, n: $t) -> ::core::result::Result<Self, $crate::Invalid<Self>> {
                 Self::from_wide(self.0 as ::core::primitive::i128 + n as ::core::primitive::i128)
             }
 
-            /// `n` less, or `OutOfRange` outside `MIN..=MAX`.
+            /// `n` less.
+            ///
+            /// # Errors
+            ///
+            /// Fails with an `Invalid` of `OutOfRange` outside `MIN..=MAX`.
             pub const fn try_sub(self, n: $t) -> ::core::result::Result<Self, $crate::Invalid<Self>> {
                 Self::from_wide(self.0 as ::core::primitive::i128 - n as ::core::primitive::i128)
             }

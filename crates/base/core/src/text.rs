@@ -12,12 +12,13 @@ use std::fmt;
 ///     pub DisplayName, len = 1..=30, chars = |c| !c.is_control()
 /// );
 ///
-/// let name = DisplayName::new("  uima  ").unwrap();
+/// let name = DisplayName::new("  uima  ")?;
 /// assert_eq!(name.as_str(), "uima");
 /// assert_eq!(
 ///     DisplayName::new("a\tb").unwrap_err().to_string(),
 ///     r"DisplayName can't contain '\t'",
 /// );
+/// # Ok::<_, uima_core::Invalid<DisplayName>>(())
 /// ```
 ///
 /// `new` trims the text, then checks its length in characters, then each character,
@@ -57,8 +58,9 @@ use std::fmt;
 ///     rule: DotSegment = |s| if s == "." || s == ".." { Err(DotSegment) } else { Ok(()) },
 /// );
 ///
-/// assert_eq!(FileName::new(" a ").unwrap().as_str(), " a ");
+/// assert_eq!(FileName::new(" a ")?.as_str(), " a ");
 /// assert_eq!(FileName::new("..").unwrap_err().to_string(), "FileName can't be '.' or '..'");
+/// # Ok::<_, uima_core::Invalid<FileName>>(())
 /// ```
 ///
 /// An unknown option or an empty `len` range doesn't compile:
@@ -236,7 +238,12 @@ macro_rules! text {
             pub const MAX_LENGTH: ::core::primitive::usize =
                 *::core::ops::RangeInclusive::<::core::primitive::usize>::end(&$len);
 
-            /// `text`, or the first check it fails.
+            /// `text`.
+            ///
+            /// # Errors
+            ///
+            /// Fails with an `Invalid` when `text` fails a check, its kind naming the first one
+            /// it fails.
             pub fn new(
                 text: impl ::core::convert::AsRef<::core::primitive::str>,
             ) -> ::core::result::Result<Self, $crate::Invalid<Self>> {
@@ -321,13 +328,14 @@ macro_rules! text {
 ///
 /// uima_core::secret!(pub ApiKey, len = 16..=64, chars = |c| c.is_ascii_alphanumeric());
 ///
-/// let key = ApiKey::from_str("0123456789abcdef").unwrap();
+/// let key = ApiKey::from_str("0123456789abcdef")?;
 /// assert_eq!(key.expose(), "0123456789abcdef");
 /// assert_eq!(format!("{key:?}"), "ApiKey(***)");
 /// assert_eq!(
 ///     ApiKey::new("0123456789abcde!").unwrap_err().to_string(),
 ///     "ApiKey has a character that isn't allowed",
 /// );
+/// # Ok::<_, uima_core::Invalid<ApiKey>>(())
 /// ```
 ///
 /// It takes the same options and runs the same checks as [`text!`].

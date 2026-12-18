@@ -5,9 +5,11 @@ use std::ops::Deref;
 
 use crate::Failure;
 
-/// Several writes to one resource, through one context's ports, that commit or roll
-/// back together, such as a database transaction. Writes to other systems can't
-/// join one; record them as tasks in it instead.
+/// Several writes to one resource that commit or roll back together, such as a
+/// database transaction.
+///
+/// The writes go through one context's ports. Writes to other systems can't join
+/// one; record them as tasks in it instead.
 ///
 /// Implementations roll back when dropped without [`commit`](Self::commit), so a
 /// usecase that returns early with `?` leaves nothing behind.
@@ -17,9 +19,17 @@ use crate::Failure;
 pub trait Transaction: Send + Sync {
     /// Keeps every write made through it. When it fails or is cancelled, the writes may
     /// have been kept, so a caller that retries makes its writes safe to apply twice.
+    ///
+    /// # Errors
+    ///
+    /// Fails with a [`Failure`] when the resource doesn't confirm the commit.
     fn commit(self) -> impl Future<Output = Result<(), Failure>> + Send;
 
     /// Discards every write made through it.
+    ///
+    /// # Errors
+    ///
+    /// Fails with a [`Failure`] when the resource doesn't confirm the rollback.
     fn rollback(self) -> impl Future<Output = Result<(), Failure>> + Send;
 }
 
@@ -51,10 +61,18 @@ pub trait HasTransaction: Send + Sync {
 
     /// Starts a transaction. Adapters implement it; usecases call
     /// [`transaction`](Self::transaction).
+    ///
+    /// # Errors
+    ///
+    /// Fails with a [`Failure`] when the resource can't start one.
     fn begin(&self) -> impl Future<Output = Result<Self::Tx, Failure>> + Send;
 
     /// Starts a transaction whose begin, commit and rollback errors name `operation`,
     /// such as `"create group"`.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`begin`](Self::begin) does, with a message naming `operation`.
     fn transaction(
         &self,
         operation: &'static str,
@@ -79,6 +97,11 @@ pub struct ScopedTransaction<T> {
 
 impl<T: Transaction> ScopedTransaction<T> {
     /// [`Transaction::commit`], with an error naming the operation.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Transaction::commit`]'s [`Failure`], its message naming the
+    /// operation.
     pub async fn commit(self) -> Result<(), Failure> {
         let operation = self.operation;
         self.inner
@@ -88,6 +111,11 @@ impl<T: Transaction> ScopedTransaction<T> {
     }
 
     /// [`Transaction::rollback`], with an error naming the operation.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Transaction::rollback`]'s [`Failure`], its message naming the
+    /// operation.
     pub async fn rollback(self) -> Result<(), Failure> {
         let operation = self.operation;
         self.inner
@@ -121,14 +149,26 @@ pub mod contract {
     /// kept. An adapter implements it for its context and its transaction, such as over
     /// a test table.
     pub trait Probe {
-        /// Writes a row with `key`, failing when one is already there.
+        /// Writes a row with `key`.
+        ///
+        /// # Errors
+        ///
+        /// Fails when a row with `key` is already there, or the write fails.
         fn write(&self, key: Uuid) -> impl Future<Output = anyhow::Result<()>> + Send;
 
         /// Whether a row with `key` is there.
+        ///
+        /// # Errors
+        ///
+        /// Fails when the read fails.
         fn exists(&self, key: Uuid) -> impl Future<Output = anyhow::Result<bool>> + Send;
     }
 
     /// Runs every case, each on its own context from `isolated`.
+    ///
+    /// # Panics
+    ///
+    /// When any case fails, once every case has run, listing each failed one.
     pub async fn run_all<C>(isolated: impl AsyncFn() -> C)
     where
         C: HasTransaction<Tx: Probe> + Probe,
@@ -228,6 +268,10 @@ pub mod contract {
         use crate::transaction::HasTransaction;
 
         /// Runs every case, each on its own context from `isolated`.
+        ///
+        /// # Panics
+        ///
+        /// When any case fails, once every case has run, listing each failed one.
         pub async fn run_all<C>(isolated: impl AsyncFn() -> C)
         where
             C: HasTransaction<Tx: Probe> + Probe,
@@ -253,9 +297,10 @@ pub mod contract {
         }
     }
 
-    /// Cases that write outside a transaction, or in a second one, while one is open,
-    /// which only an adapter whose transactions lock no more than the data they write
-    /// passes, such as Postgres with its row locks.
+    /// Cases that write outside a transaction, or in a second one, while one is open.
+    ///
+    /// Only an adapter whose transactions lock no more than the data they write passes
+    /// them, such as Postgres with its row locks.
     pub mod concurrent_writes {
         use uima_testing::{Cases, check};
 
@@ -264,6 +309,10 @@ pub mod contract {
         use crate::transaction::HasTransaction;
 
         /// Runs every case, each on its own context from `isolated`.
+        ///
+        /// # Panics
+        ///
+        /// When any case fails, once every case has run, listing each failed one.
         pub async fn run_all<C>(isolated: impl AsyncFn() -> C)
         where
             C: HasTransaction<Tx: Probe> + Probe,

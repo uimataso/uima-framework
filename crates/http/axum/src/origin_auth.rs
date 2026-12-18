@@ -21,10 +21,11 @@ uima_core::secret!(
 );
 
 /// Refuses a request that doesn't carry the secret the proxy in front, such as
-/// Cloudflare, adds in the [`HEADER`](Self::HEADER) header, so a request sent
-/// straight to the host gets a `403` with no body. Under `Router::layer`, axum adds
-/// an `allow` header to a refusal on a route that has other methods, naming them,
-/// as it does through the proxy to anyone.
+/// Cloudflare, adds in the [`HEADER`](Self::HEADER) header.
+///
+/// A request sent straight to the host gets a `403` with no body. Under
+/// `Router::layer`, axum adds an `allow` header to a refusal on a route that has
+/// other methods, naming them, as it does through the proxy to anyone.
 ///
 /// A request that passes goes on without the header, so the secret doesn't reach
 /// the layers and the handler inside this one.

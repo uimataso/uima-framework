@@ -1,39 +1,53 @@
 # Project
 
-What a project's repo has around its code, and how to set it up. This repo follows the parts that
-apply to a library, so its own files are the example for those.
+What a project's repo has around its code. These rules hold for every project, this repo included,
+which follows the parts that apply to a library. A test fixture's project, such as those under
+`nix/tests/`, isn't a project here. The steps to set up and maintain a service's repo are the
+[`new-service` skill](../../skills/new-service/SKILL.md).
 
 ## Recipes
 
 Every project's `justfile` has these recipes, and adds its own (such as `run`) beside them:
 
-| Recipe      | Runs                                                                                         |
-| ----------- | -------------------------------------------------------------------------------------------- |
-| `fmt`       | Formats every file.                                                                          |
-| `fmt-check` | Checks the formatting without changing files.                                                |
-| `lint`      | The linters, warnings as errors.                                                             |
-| `check`     | `fmt-check` and `lint`.                                                                      |
-| `test`      | Every test the project has, Rust or not.                                                     |
-| `ci`        | The whole gate, `nix flake check` then `test` with the CI test profile. CI runs this recipe. |
+| Recipe       | Runs                                                                                     |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| `fmt`        | every formatter, changing files                                                          |
+| `check`      | every `check-*` recipe                                                                   |
+| `check-fmt`  | the formatters, without changing files                                                   |
+| `check-lint` | the linters, warnings as errors                                                          |
+| `test`       | every test the project has, Rust or not, including every `test-*` recipe                 |
+| `ci`         | the whole gate, `nix flake check` then `test` with the CI test profile; CI runs this one |
 
-`nix flake check` runs the same checks as `check` and the `test-*` ones, and for a service also
-builds it; the Rust tests stay out of it (see [Tests](#tests)). Before a commit, run
-`just check test`.
+A recipe for one kind of check or test is named `check-*` or `test-*`, and `check` or `test` runs
+it. `nix flake check` also builds a service.
 
-## Flake
+### U-RECIPES: A project has the shared recipes
 
-A project's `flake.nix` calls the framework's flake functions, in
-[`nix/lib.nix`](../../nix/lib.nix), which list their parameters. `mkRustService` is for a service
-and `mkRustProject` for a library. They return one system's parts, such as `checks` and `devShell`;
-the project places them with `eachSystem`, so its own `flake.nix` shows what it outputs, and an
-extra check or app goes beside them with `//`. This repo's [`flake.nix`](../../flake.nix) is the
-library example.
+A project's `justfile` has the recipes in the table above, each running what the table says.
+
+- **Level**: must.
+- **Why**:
+  - A person or agent runs the same command in every project, and CI's gate is defined once.
+- **How to check**: manual.
+  - Review: look for a recipe missing from a `justfile`, or one running something else.
+
+### U-RUN-CHECKS: Run the checks before a commit
+
+Run `just check test` before a commit. The formatters and linters it runs say how to fix what they
+find, so their rules aren't written out here.
+
+- **Level**: must.
+- **Why**:
+  - A commit doesn't break the gate for the next person, and review reads code that already passes.
+- **How to check**: partly automated.
+  - CI: `just ci` runs the same checks on the tip of every push to a branch, and fails on what they
+    find.
+  - Review: an earlier commit of the push isn't checked; look for one that fixes the formatting or a
+    lint of the commit before it.
 
 ## Depending on the framework
 
-There is no facade crate re-exporting the others. An app lists the `uima-*` crates it uses once, all
-at the same `rev`, in its root `[workspace.dependencies]` with its crates using
-`{ workspace = true }`, or in `[dependencies]` for a single-crate app.
+There is no facade crate re-exporting the others; an app lists the `uima-*` crates it uses.
 
 ```toml
 [workspace.dependencies]
@@ -41,181 +55,170 @@ uima-core = { git = "https://github.com/uimataso/uima-framework", rev = "<rev>" 
 uima-log-tracing-subscriber = { git = "https://github.com/uimataso/uima-framework", rev = "<rev>" }
 ```
 
-- **Toolchain:** the app's toolchain must be at least the framework's `rust-version`.
-- **Local checkout:** put the `[patch]` in the app's `.cargo/config.toml` and don't commit it, so
-  `nix build`, which only sees committed files, still uses the git `rev`. The patch also rewrites
-  `Cargo.lock`; don't commit that either:
+### U-SAME-REV: Take every framework crate at one `rev`
 
-  ```toml
-  [patch."https://github.com/uimataso/uima-framework"]
-  uima-log-tracing-subscriber = { path = "../uima-framework/crates/log/tracing-subscriber" }
-  ```
+An app takes every `uima-*` crate at the same `rev`, listing each once, in the root
+`[workspace.dependencies]` with its crates using `workspace = true`, or in `[dependencies]` for a
+single-crate app.
+
+- **Level**: must.
+- **Why**:
+  - The framework's crates are tested together at one commit, and two revs build two copies of a
+    shared crate, whose types don't match.
+- **How to check**: manual.
+  - Review: look for a `uima-*` dependency with another `rev`, a `branch`, or a `tag`.
 
 ## Toolchain
 
-- **`rust-toolchain.toml`** at the repo root is the only place the toolchain release is written.
-  Copy this repo's [`rust-toolchain.toml`](../../rust-toolchain.toml), components included. It names
-  an exact release, not `stable`, so a new release's lints can't break a build that passed.
-- **The flake functions** read it with [rust-overlay] for the build, the checks and the dev shell,
-  so CI gets the same release. A release newer than the framework's locked rust-overlay needs
-  `nix flake update rust-overlay` in this repo first.
-- **Bumping**: each project bumps on its own schedule, within what
-  [depending on the framework](#depending-on-the-framework) allows.
-- **`rust-version`**: a library sets it to the oldest Rust it builds with. A service leaves it out;
-  its `rust-toolchain.toml` already says which Rust it uses.
+The flake functions read `rust-toolchain.toml` with [rust-overlay] for the build, the checks and the
+dev shell, so CI gets the same release. The framework's `rust-version` is the release in its
+`rust-toolchain.toml`, bumped with it, so an app on an older toolchain gets Cargo's error naming the
+release it needs.
+
+### U-TOOLCHAIN: Pin an exact release in `rust-toolchain.toml`
+
+`rust-toolchain.toml` at the repo root is the only place the toolchain's `channel` is written, and
+it names an exact release, not `stable`.
+
+- **Level**: must.
+- **Why**:
+  - A new release's lints can't break a build that passed, and the build, the checks and the dev
+    shell use one release.
+  - Cost: each new release is a bump by hand.
+- **How to check**: manual.
+  - Review: look for a `channel` that isn't a version, and for a toolchain pinned anywhere else. A
+    library's `rust-version` is its minimum, not a pin.
 
 ## Build
 
-The flake functions build with [crane].
+The flake functions in [`nix/lib.nix`](../../nix/lib.nix), `mkRustService` for a service and
+`mkRustProject` for a library, build with [crane]; their parameters, and the apps that publish a
+service's images, are listed there. The build sees only the Rust sources and Cargo files, so a
+project passes any other file it reads, such as `migrations/`, through `extraSrc`. Tests don't run
+in the build.
 
-- **Dependencies** build once in their own derivation and are reused by the build and the checks, so
-  a change to the project's code doesn't rebuild them. Git dependencies need no hash.
-- **Sources**: the Rust sources and Cargo files. Add any other file the build or a test reads, such
-  as `migrations/` for `sqlx::migrate!` or a fixture under `include_str!`, through `extraSrc`.
-- **Packages** are named, with no `packages.default`. `packages.<project>` holds every binary of the
-  workspace, built once. A single-binary project passes `mainProgram`, so `nix run .#<project>` runs
-  it.
-- **Build sha**: the build sets `BUILD_SHA` to the commit's first 12 hex digits, with `-dirty` added
-  for uncommitted changes. The image tag uses the same 12 digits, so the binary, what it reports and
-  the image name one commit the same way. The app's `main` reads it with `option_env!("BUILD_SHA")`,
-  falling back to `"unknown"` in a plain `cargo build`, and hands it to whatever reports it. A
-  framework crate doesn't read it itself, since its value would be fixed when the dependencies are
-  built. A healthcheck that `wait-for-build` polls reports it as the JSON field `sha`.
-- **TLS** is rustls, not OpenSSL, so neither the build nor the image needs a system library.
-- **C libraries** a crate finds through pkg-config go in `nativeLibs`; the build, the dev shell and
-  the image then use the nix one. A library not listed isn't found, so a `-sys` crate that can
-  builds its bundled copy.
-- **Tests** don't run in the build; see [Tests](#tests).
-- **Profile**: Cargo's default release profile.
+The build sets `BUILD_SHA` to the commit's short sha, which also tags the images. An app reads it
+with `option_env!("BUILD_SHA")`, falling back to `"unknown"` for a build outside nix. A library
+takes the sha as a value from the app, since it's built with the app's dependencies, before
+`BUILD_SHA` is set.
 
 ## Image
 
-`mkRustService` builds an image per binary in `images`, `packages.<binary>-image`, with nix's
-`dockerTools.streamLayeredImage`; there is no Dockerfile.
+`mkRustService` builds an image per binary in `images` with nix's `dockerTools`, with no Dockerfile,
+running as a user that isn't root.
 
-- **Contents**: the binary and the CA certificates (`SSL_CERT_FILE` points at them). A project adds
-  what its binary runs, such as a CLI it calls; debugging tools stay out.
-- **User**: not root. The default uid is 65532; a project picks another when its volumes need one.
-- **Config**: `ExposedPorts` and `Env` come from the project, with `RUST_LOG=info` by default.
-- **Labels**: `org.opencontainers.image.revision` (the build sha) and
-  `org.opencontainers.image.source` (the repo URL).
-- **Tags**: see [CI](#ci).
-- **Architecture**: the one the CI runner has.
+### U-IMAGE-CONTENTS: An image holds what the binary runs
+
+An image holds the binary, the CA certificates, and what the binary runs, such as a CLI it calls,
+and never debugging tools.
+
+- **Level**: must.
+- **Why**:
+  - A smaller image has less to patch and less for an attacker to use.
+  - Cost: a running container has no shell or tools; debug it from another container.
+- **How to check**: manual.
+  - Review: look for a package in an image's `contents` the binary doesn't call.
 
 ## CI
 
-Each project's workflow runs on its own CI host, in three stages:
+Each project's workflow runs `nix develop -c just ci` on every push to a branch, except a push to
+main that changes no file the images are built from. An app decides its own release flow; the one
+the framework's apps support by default is below.
 
-1. **Every push**: `nix develop -c just ci`, so the gate is defined once, in the `justfile`.
-2. **Main**: publish the images under the build sha, then move the project's moving tag, such as
-   `latest`, only while the commit is still main's tip, so a slow run can't move it back. The tag
-   stays where it is until a run of main's tip passes, so a failed tip holds it on an older commit.
-   Then the project's own deploy steps, if any.
-3. **A release tag** (`v1.2.3`) tags the images main already published for that commit as `1.2.3`,
-   without rebuilding them, so production runs the image dev ran. A release already on another image
-   is refused, and so is a pre-release tag. Push the tag once main's run has published the commit,
-   and while the registry still keeps that image; a tag pushed earlier fails, and a re-run tags it.
-   Only maintainers can push release tags, through the host's tag protection.
+Once main's gate passes, main publishes the images under the build sha, and moves the project's
+moving tag, such as `latest`, only while the commit is still main's tip, so a slow run can't move it
+back. A release tag (`v1.2.3`) tags the images main already published for that commit, without
+rebuilding them, so production runs the image dev ran.
 
-- **Publishing** goes through the flake's apps, so CI and a local run push the same way. Each app
-  does one operation; which branch publishes and which tags move is the workflow's to decide:
+Publishing goes through the flake's apps, so CI and a local run push the same way. Each app does one
+operation, and which refs publish and which tags move is the workflow's to decide.
 
-  | App                                             | Does                                                                                                |
-  | ----------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-  | `publish-image`                                 | Pushes each image under the build sha.                                                              |
-  | `tag-image [--no-overwrite] <sha> <tag>...`     | Tags each image's build sha; `--no-overwrite` refuses a tag on another image.                       |
-  | `build-sha`                                     | Prints the build sha.                                                                               |
-  | `release-version <tag>`                         | Prints the version a release tag names, so `v1.2.3` gives `1.2.3`.                                  |
-  | `is-tip <branch> <sha>`                         | Prints `true` at the branch's tip on `origin`, `false` elsewhere.                                   |
-  | `move-tag <branch> <tag>...`                    | Tags the build sha while it is the branch's tip, and leaves the tags if not.                        |
-  | `wait-for-build [--timeout <s>] <branch> <url>` | Waits until `<url>` serves the build sha while it is the branch's tip, and fails after the timeout. |
+### U-ACTIONS-PIN: Pin every action
 
-- **Forgejo jobs** run in a `nixos/nix` container, which has no node for actions/checkout; this
-  repo's [`actions/`](../../actions) check out and log in to the registry with shell steps instead.
-- **Framework actions** are pinned to the rev `flake.lock` locks the framework at; the `actions`
-  check fails on any other. After `nix flake update uima`, `nix run .#sync-actions` pins them again.
-- **Publish jobs** run only for main and release tags. They log in to the registry and have an
-  `origin` they can read.
-- **Registry credentials**: on GitHub, an environment that only main and release tags may deploy to
-  holds them. Forgejo can't scope a secret to refs, so anyone who can push can read it; only
-  maintainers get push access there.
-- **One at a time**: the jobs that tag images, with `move-tag` or the release's `tag-image`, share
-  one `concurrency` group, so they run one at a time. A host may drop a queued run; a tag job's drop
-  leaves the tag where it was until a later run moves it, and so does a tag job that fails between
-  images. Publishing is a job of its own, outside the group, since every commit on main still needs
-  its images.
-- **Actions** (GitHub) are pinned to a commit sha, with the version in a comment.
-- **Triggers**: `push` and `workflow_dispatch`. Main's run skips a push that changes no file the
-  images are built from, such as docs, through `paths-ignore`. Every job has a timeout.
-- **Nix cache**: the gate's store is kept between runs, by `cache-nix-action` on GitHub and by a
-  volume on the Forgejo runner. A deploy job that only runs the apps skips it, since their scripts
-  come from cache.nixos.org faster than the store restores.
-- **Cargo cache**: the tests compile outside the store, so cargo's downloads and `target/` are
-  cached too. Both may restore from an older `Cargo.lock`, so only the changed crates build;
-  `target/` only from the same `rust-toolchain.toml`, so the stale builds it keeps go with each new
-  toolchain.
+A third-party action is pinned to a commit sha, with its version in a comment, and a framework
+action to the rev `flake.lock` locks the framework at.
 
-### Image retention
+- **Level**: must.
+- **Why**:
+  - A moved tag can't change what a workflow runs.
+  - A framework action runs the same code as the framework the project builds with.
+- **How to check**: partly automated.
+  - CI: the `actions` flake check fails on a framework action at another rev.
+  - Review: look for a third-party action pinned to a tag or branch.
 
-Each registry's own cleanup rules keep:
+### U-PUBLISH-JOBS: Only the publishing refs publish
 
-- every release tag (`1.2.3`);
-- the images the moving tags point at;
-- the most recent few images that have only a build sha tag.
+A publish job runs only on the refs the project publishes from, such as main and release tags, and
+only those refs can get the registry credentials.
 
-## Dev shell
+- **Level**: must.
+- **Why**:
+  - A branch or pull request can't push an image a deploy could then pick up.
+- **How to check**: manual.
+  - Review: look for a publish job another ref can trigger, such as through `workflow_dispatch`, and
+    for registry credentials not limited to the publishing refs, by a GitHub environment or an OIDC
+    provider's condition.
+- **Exceptions**: on Forgejo, which can't scope a secret to refs, the credentials are readable by
+  anyone who can push.
 
-`nix develop` gives the toolchain and every tool the recipes run. A project adds the tools its own
-recipes and tests need through `devPackages`.
+### U-CI-TIMEOUT: Every CI job has a timeout
+
+Every job in a workflow has a timeout.
+
+- **Level**: must.
+- **Why**:
+  - A hung job fails instead of holding a runner until the host's limit.
+- **How to check**: manual.
+  - Review: look for a job without `timeout-minutes`.
+- **Exceptions**: a job that calls a reusable workflow, which can't set a timeout; the called
+  workflow's jobs have theirs.
 
 ## Formatting
 
-Every file in the repo is formatted, not only Rust, with [treefmt] through [treefmt-nix].
-
-- **`treefmt.nix`** at the repo root lists the formatters. Start from this repo's
-  [`treefmt.nix`](../../treefmt.nix) and add a formatter for each other kind of file the project
-  has.
-- **rustfmt** comes from the toolchain `rust-toolchain.toml` pins, so the formatting doesn't change
-  with whichever rustfmt is on `PATH`. It runs with its defaults, with no `rustfmt.toml`.
-- **rumdl** reflows the Markdown of doc comments, which rustfmt leaves alone, to 80 columns after
-  the `///` and its indent, with the settings in `treefmt.nix`. Code blocks in them stay as written.
-  Plain `//` comments aren't reflowed.
-- **The flake functions** turn `treefmt.nix` into the `formatter` (`nix fmt`), a `formatting` check,
-  and a `treefmt` in the dev shell. They also add a `cargo-sort` program, which treefmt-nix doesn't
-  have, for `treefmt.nix` to enable.
-
-When adding formatting to an existing repo, format everything in a commit of its own and list it in
-`.git-blame-ignore-revs`. GitHub and Forgejo read the file on their own; locally, run
-`git config blame.ignoreRevsFile .git-blame-ignore-revs` once per clone.
-
-```sh
-# .git-blame-ignore-revs
-# style: format every file with treefmt
-<full commit sha>
-```
+Every file in the repo is formatted, not only Rust, with [treefmt] from `treefmt.nix`, which the
+flake functions turn into `nix fmt` and the `formatting` check.
 
 ## Lints
 
 rustc's and Clippy's default lints, plus a few more that the project's `Cargo.toml` and
-`clippy.toml` turn on.
+`clippy.toml` turn on. Clippy checks every target and every feature, so the tests and the code
+behind `testing` are linted too.
 
-- **The lint table**: copy this repo's `[workspace.lints]` from [`Cargo.toml`](../../Cargo.toml).
-  Cargo can't share lints across repos, so each project keeps its own copy. Keep the lints at
-  `warn`, not `deny`, so code in progress still builds.
-- **Workspaces**: the table goes in `[workspace.lints]`, and every crate opts in with
-  `[lints] workspace = true`; without that, the crate gets none of them. A single-crate project puts
-  the table in `[lints]`.
-- **Coverage**: Clippy checks every target and every feature, so the tests and the code behind the
-  `testing` feature are linted too.
-- **Silencing a lint**: prefer `#[expect(lint, reason = "...")]` to `#[allow(...)]`. Once the lint
-  no longer fires, `expect` warns, so the attribute doesn't outlive its reason.
-- **`clippy.toml`**: every project's has the `disallowed-macros` below, a project on
-  `uima-http-axum-api` adds the `disallowed-types`, and one on `uima-client-http-reqwest` the
-  `disallowed-methods`:
+### U-LINTS: A project copies the lint table, and every crate opts in
+
+A project's `[workspace.lints]` is a copy of this repo's in [`Cargo.toml`](../../Cargo.toml), at
+`warn`, and every crate has `[lints] workspace = true`, or a single-crate project puts the table in
+`[lints]`.
+
+- **Level**: must.
+- **Why**:
+  - Cargo can't share lints across repos, so each copy keeps every project linted the same way.
+  - At `warn`, code in progress still builds; `just check-lint` turns warnings into errors.
+  - A crate without `workspace = true` gets none of the table.
+- **How to check**: partly automated.
+  - CI: in this repo, `test-crate-lints` fails on a crate without `[lints] workspace = true`.
+  - Review: look for a lint table that differs from this repo's, or a crate in another project
+    without `workspace = true`.
+
+### U-CLIPPY-TOML: `clippy.toml` bans what the framework replaces
+
+A project's `clippy.toml` has the `disallowed-macros` below. A project that uses
+`uima-http-axum-api` adds the `disallowed-types`, and one that uses `uima-client-http-reqwest` the
+`disallowed-methods`.
+
+- **Level**: must.
+- **Why**:
+  - Code can't go around what the framework adds, such as `check!`'s report, the error body, or a
+    request's log and metrics.
+- **How to check**: manual.
+  - Review: look for a project whose `clippy.toml` lacks a list for a crate it uses.
+- **Exceptions**: this repo's crates that implement those wrappers need the banned items, so its
+  `clippy.toml` has only `disallowed-macros`.
+- **Example**:
 
   ```toml
-  # A test asserts with uima_testing::check!. std's assert! stays allowed: the code and the
-  # framework's macros check an invariant with it, and the lint can't tell a test from the code.
+  # A test asserts with uima_testing::check!. std's assert! stays allowed, since the code and the
+  # framework's macros check invariants with it, and the lint can't tell a test from the code.
   disallowed-macros = [
     { path = "std::assert_eq", reason = "U-CHECK: use uima_testing::check" },
     { path = "std::assert_ne", reason = "U-CHECK: use uima_testing::check" },
@@ -223,41 +226,19 @@ rustc's and Clippy's default lints, plus a few more that the project's `Cargo.to
 
   # A body, query or path axum's own extractors would refuse answers the error body.
   disallowed-types = [
-    { path = "axum::Json", reason = "use uima_http_axum_api::ApiJson" },
-    { path = "axum::extract::Query", reason = "use uima_http_axum_api::ApiQuery" },
-    { path = "axum::extract::Path", reason = "use uima_http_axum_api::ApiPath" },
+    { path = "axum::Json", reason = "U-CLIPPY-TOML: use uima_http_axum_api::ApiJson" },
+    { path = "axum::extract::Query", reason = "U-CLIPPY-TOML: use uima_http_axum_api::ApiQuery" },
+    { path = "axum::extract::Path", reason = "U-CLIPPY-TOML: use uima_http_axum_api::ApiPath" },
   ]
 
   # A request sent around HttpClient::send has no log or metrics, and its errors hold the URL.
   disallowed-methods = [
-    { path = "reqwest::RequestBuilder::send", reason = "use uima_client_http_reqwest::HttpClient::send" },
-    { path = "reqwest::Client::execute", reason = "use uima_client_http_reqwest::HttpClient::send" },
-    { path = "reqwest::get", reason = "use uima_client_http_reqwest::HttpClient::send" },
+    { path = "reqwest::RequestBuilder::send", reason = "U-CLIPPY-TOML: use uima_client_http_reqwest::HttpClient::send" },
+    { path = "reqwest::Client::execute", reason = "U-CLIPPY-TOML: use uima_client_http_reqwest::HttpClient::send" },
+    { path = "reqwest::get", reason = "U-CLIPPY-TOML: use uima_client_http_reqwest::HttpClient::send" },
   ]
   ```
 
-## Tests
-
-- **Runner**: the tests run with [nextest], and the doctests with `cargo test --doc`, which nextest
-  doesn't run. Both turn on every feature, so the tests behind one run too.
-- **Outside the sandbox**: the Rust tests run in the dev shell, not in `nix flake check`, so they
-  can reach Docker and the project's other tools.
-- **Nix tests**: a flake check named `test-*` is a test nix runs, and `just test` builds it with the
-  rest.
-- **Nextest config**: copy this repo's [`.config/nextest.toml`](../../.config/nextest.toml). Every
-  run kills a hung test, and CI runs nextest with the `ci` profile, which also reports every
-  failure.
-- **External services**: a test that needs a service, such as Postgres, starts it with
-  [testcontainers]; see [Testing](testing.md#test-harness).
-- **Migrations**: a project with migrations commits `migrations/migrations.lock`, and a test checks
-  it with `uima-migrations-lock`'s `check_migrations_lock`, so a merged migration can't change
-  unnoticed and two branches can't merge migrations with the same number.
-- **Proptest**: commit the `proptest-regressions/` files, so a case that once failed runs every
-  time.
-
 [crane]: https://crane.dev
-[nextest]: https://nexte.st
-[testcontainers]: https://github.com/testcontainers/testcontainers-rs
 [rust-overlay]: https://github.com/oxalica/rust-overlay
 [treefmt]: https://github.com/numtide/treefmt
-[treefmt-nix]: https://github.com/numtide/treefmt-nix

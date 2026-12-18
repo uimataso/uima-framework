@@ -1,5 +1,5 @@
-//! Pagination: a [`PageRule`] checks a request's limit, and each kind of page has a
-//! query to read and a page that holds what the read returns.
+//! Pagination, where a [`PageRule`] checks a request's limit, and each kind of page
+//! has a query to read and a page that holds what the read returns.
 
 mod offset;
 
@@ -8,18 +8,21 @@ use std::fmt;
 
 pub use offset::{CountedPage, OffsetPage, OffsetQuery};
 
-/// How a list pages: the limit when a request gives none, and the largest it may
-/// ask for. Every kind of page takes its limit from one.
+/// How a list pages, with the limit when a request gives none and the largest it
+/// may ask for.
+///
+/// Every kind of page takes its limit from one.
 ///
 /// ```
 /// use uima_core::PageRule;
 ///
 /// const EVENT_PAGE: PageRule = PageRule::new(20, 100);
 ///
-/// let query = EVENT_PAGE.offset_query(None, Some(40)).unwrap();
+/// let query = EVENT_PAGE.offset_query(None, Some(40))?;
 /// assert_eq!((query.limit(), query.offset()), (20, 40));
-/// assert_eq!(EVENT_PAGE.offset_query(Some(500), None).unwrap().limit(), 100);
+/// assert_eq!(EVENT_PAGE.offset_query(Some(500), None)?.limit(), 100);
 /// assert!(EVENT_PAGE.offset_query(Some(0), None).is_err());
+/// # Ok::<_, uima_core::InvalidPage>(())
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageRule {
@@ -55,7 +58,9 @@ impl PageRule {
     /// The offset query a request asks for, with the default limit when it gives none
     /// and offset 0. A limit above the max is taken as the max.
     ///
-    /// Fails when `limit` is 0.
+    /// # Errors
+    ///
+    /// Fails with [`InvalidPage::ZeroLimit`] when `limit` is 0.
     pub fn offset_query(
         &self,
         limit: Option<u32>,

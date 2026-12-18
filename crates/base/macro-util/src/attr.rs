@@ -1,6 +1,13 @@
+//! Reading a derive's attributes, one key at a time.
+
 use syn::meta::ParseNestedMeta;
 
 /// Reads every `#[<name>(..)]` among `attrs`, one key at a time.
+///
+/// # Errors
+///
+/// Fails with the first [`syn::Error`] an attribute doesn't parse with, or `logic`
+/// returns.
 pub fn nested_meta(
     attrs: &[syn::Attribute],
     name: &str,
@@ -13,6 +20,10 @@ pub fn nested_meta(
 }
 
 /// Sets `slot` to `value`, unless the key in `meta` was given before.
+///
+/// # Errors
+///
+/// Fails with a [`syn::Error`] at the key when `slot` is already set.
 pub fn once<T>(slot: &mut Option<T>, value: T, meta: &ParseNestedMeta<'_>) -> syn::Result<()> {
     if slot.is_some() {
         return Err(twice(meta));
@@ -23,6 +34,10 @@ pub fn once<T>(slot: &mut Option<T>, value: T, meta: &ParseNestedMeta<'_>) -> sy
 
 /// Sets `slot`, for a key without a value, unless the key in `meta` was given
 /// before.
+///
+/// # Errors
+///
+/// Fails with a [`syn::Error`] at the key when `slot` is already set.
 pub fn flag(slot: &mut bool, meta: &ParseNestedMeta<'_>) -> syn::Result<()> {
     if *slot {
         return Err(twice(meta));
@@ -56,11 +71,16 @@ fn expected(keys: &[&str]) -> String {
     }
 }
 
-/// The path to the crate a derive's code goes through: what
-/// `#[<attr>(crate = path)]` on `input` gives, or `default`, such as
+/// The path to the crate a derive's code goes through, which is what
+/// `#[<attr>(crate = path)]` on `input` gives, or else `default`, such as
 /// `::uima_metrics`.
 ///
 /// `crate` is the only key `attr` takes on the type itself.
+///
+/// # Errors
+///
+/// Fails with a [`syn::Error`] when `#[<attr>(..)]` has a key other than `crate`,
+/// gives `crate` twice, or gives it a value that isn't a path.
 ///
 /// # Panics
 ///
@@ -103,7 +123,8 @@ mod tests {
             .join("::"))
     }
 
-    /// What `#[api(..)]` on `input` gives: `code`, once, and the flag `no_data`.
+    /// What `#[api(..)]` on `input` gives, which is `code`, once, and the flag
+    /// `no_data`.
     fn keys(input: &str) -> syn::Result<(Option<String>, bool)> {
         let input: syn::DeriveInput = syn::parse_str(input).unwrap();
         let (mut code, mut no_data) = (None, false);

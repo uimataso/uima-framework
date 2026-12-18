@@ -2,8 +2,8 @@
 
 How the crates in this repo are laid out and named. These rules hold for the framework's own crates,
 not for a service built on them, so their IDs start with `U-FW-`. For how to write each crate's
-`Cargo.toml` and code, and how an app depends on them, see the [rules](rules/README.md). Rules here
-are written as [Rules](rules/README.md#rules) says.
+`Cargo.toml` and code, and how an app depends on them, see the [rules](rules/README.md), whose
+format the rules here follow.
 
 ## Roles
 
@@ -42,11 +42,12 @@ database or a network service.
     `sqlx`.
   - Review: look for an inside crate reaching an outside system some other way.
 
-### U-FW-PORT-SPLIT: A port is inside, its implementations are impl crates
+### U-FW-PORT-SPLIT: A port is inside, its implementations that use a client are impl crates
 
-A port and its contract are in an inside crate, and each implementation is an impl crate, which
-depends on exactly one client and runs the contract as U-CONTRACT-RUN-ALL in
-[Testing](rules/testing.md#contract) says.
+A port and its contract are in an inside crate, and each implementation that uses a client is an
+impl crate, which depends on exactly one client. An implementation that uses no client, such as
+`SystemClock` and `Hs256AccessTokenKey`, stays in the port crate, and a client implements only the
+ports for its own system's concepts, such as `Transaction` for a database transaction.
 
 - **Level**: must.
 - **Why**:
@@ -54,24 +55,12 @@ depends on exactly one client and runs the contract as U-CONTRACT-RUN-ALL in
     its client.
   - A second client for the same system gets impl crates of its own, so an app moves to it one port
     at a time.
-- **How to check**: partly automated.
-  - CI: `test-crate-roles` fails on an impl crate that doesn't depend on exactly one client.
-  - Review: look for an implementation with a library of its own in the port crate, or a port
-    outside an inside crate.
-- **Exceptions**: an implementation that needs no library beyond what the port crate has stays in
-  the port crate, as `SystemClock` does in `time`.
-
-### U-FW-CLIENT-PORTS: A client implements only its own system's ports
-
-A client implements only the ports for its system's own concepts, such as `Transaction` in
-`uima-core` for a database transaction. Every other port's implementation is an impl crate.
-
-- **Level**: must.
-- **Why**:
   - A client stays usable for any purpose, and a port gets a new implementation without the client
     changing.
-- **How to check**: manual.
-  - Review: look for a port implemented in a client crate.
+- **How to check**: partly automated.
+  - CI: `test-crate-roles` fails on an impl crate that doesn't depend on exactly one client.
+  - Review: look for a port outside an inside crate, an implementation in the port crate that uses a
+    client, and a client implementing a port for a concept of another system.
 
 ## Directory and package name
 
@@ -125,8 +114,8 @@ U-FW-CRATE-NAME picks from these patterns for a package name after `uima-`, in o
 - **Built around an edge library: `<purpose>-<library>`.** A crate is built around a library when
   apps call it directly or the crate's public API is made of its types, as with
   `log-tracing-subscriber` (apps set up `tracing-subscriber`) and `http-axum` (apps build axum
-  `Router`s). A library that only lends the crate a few types, as utoipa does `http-axum-api`, stays
-  out of the name. A replacement library gets its own crate beside the old one, `<purpose>-<new>`.
+  `Router`s). A library that only lends the crate a few types, as utoipa does `http-api`, stays out
+  of the name. A replacement library gets its own crate beside the old one, `<purpose>-<new>`.
 - **Proc macros: `<name>-macro`**, named for the crate or concept whose items its macros generate
   code for, as `port-macro` for ports.
 - **Otherwise a plain name** for what the crate does, as `queue` and `time`, also when it is built
@@ -147,14 +136,19 @@ U-FW-CRATE-DIR turns it into the directory.
 
 ### U-FW-MACRO-PATH: Generated code takes `crate = <path>`
 
-Code a proc macro generates names a framework crate as `::uima_<crate>` by default, and takes a
-`crate = <path>` attribute for another path, as serde does.
+Code a proc macro generates names a framework crate by the path its `crate = <path>` attribute
+gives, as serde does, and as `::uima_<crate>` without one.
 
 - **Level**: must.
 - **Why**:
   - An app that renames the dependency still uses the macros.
-- **How to check**: manual.
-  - Review: look for a macro generating a `::uima_` path without reading `crate`.
+- **How to check**: partly automated.
+  - Test: a macro crate's expansion tests, where it has them, expand with `crate = <path>` and fail
+    on its own `uima_` path.
+  - Test: the macros' tests derive through an alias (`use ... as` or `extern crate ... as`) with
+    `crate = <path>`. They catch only a macro that refuses the attribute, since the test's crate can
+    still name the `uima_` path.
+  - Review: look for a new macro, or a new path in a macro's code, that no expansion test covers.
 
 What the macro crates share, such as reading that attribute, is in `uima-macro-util`, which no app
 depends on directly.
@@ -171,8 +165,8 @@ crate pulls in none of them, and depends only on other light crates.
   - An app that needs no database or OpenAPI doesn't build them, even through another crate.
   - Cost: a heavy part gets a crate of its own.
 - **How to check**: partly automated.
-  - CI: `test-crate-roles` fails on an inside crate depending on `sqlx`, `utoipa` or
-    `testcontainers` directly.
+  - CI: `test-crate-roles` fails on an inside crate depending directly on a heavy library, as
+    `nix/crate-roles.nix` lists them.
   - Review: look for a heavy dependency in a light crate of another role, and for one reaching a
     light crate through another crate, such as `uima-migrations-lock`, a heavy helper.
 
@@ -182,7 +176,7 @@ A crate that keeps tables in Postgres takes a `Schema` from the app when it buil
 the app runs its migrator there with `Postgres::migrate_in`. In SQLite, which has no schemas, the
 app gives a `TablePrefix` instead, and runs the migrator with `Sqlite::migrate_in`. Its migrations
 write `{prefix}` in front of every table and index name, which the client replaces. Migrations are
-locked as [a service's are](rules/project.md#tests).
+locked, as U-MIGRATIONS-LOCK says.
 
 ### U-FW-TABLE-SCHEMA: Tables go where the app says
 
@@ -195,13 +189,16 @@ it in SQLite.
     their own.
   - In SQLite the tables stay in the app's file, where the app's transaction writes them together
     with its own.
-- **How to check**: manual.
+- **How to check**: partly automated.
+  - Test: `Sqlite::migrate_in` refuses a migration without `{prefix}`, so a crate's SQLite tests,
+    which migrate, fail on one.
   - Review: look for a Postgres query naming a table without the schema, a Postgres migration naming
-    a schema, which `migrate_in` sets for it, and a SQLite migration or query without `{prefix}`.
+    a schema, which `migrate_in` sets for it, and a SQLite query, or a table or index in a SQLite
+    migration, without `{prefix}`.
 
 ### U-FW-MIGRATIONS-TABLE: A crate records its migrations in its own table
 
-A crate's migrator records what it ran in `_uima_<port>_migrations`, such as
+A crate's migrator records what it ran in `_uima_<group>_migrations`, such as
 `_uima_lock_migrations`.
 
 - **Level**: must.

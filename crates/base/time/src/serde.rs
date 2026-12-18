@@ -11,13 +11,19 @@
 //!     timeout: Duration,
 //! }
 //!
-//! let config: Config = serde_json::from_str(r#"{ "timeout": "30s" }"#).unwrap();
+//! let config: Config = serde_json::from_str(r#"{ "timeout": "30s" }"#)?;
 //! assert_eq!(config.timeout, Duration::from_secs(30));
+//! # Ok::<_, serde_json::Error>(())
 //! ```
 
 use std::time::Duration;
 
 /// Deserializes a [`Duration`] from a string with [`uima_core::parse_duration`].
+///
+/// # Errors
+///
+/// Fails with the deserializer's error when the value isn't a string, or the string
+/// isn't a length [`uima_core::parse_duration`] takes.
 pub fn duration<'de, D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Duration, D::Error> {
     let s = <std::borrow::Cow<'de, str> as ::serde::Deserialize>::deserialize(deserializer)?;
     uima_core::parse_duration(&s).map_err(::serde::de::Error::custom)
