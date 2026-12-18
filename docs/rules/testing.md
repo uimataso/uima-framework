@@ -91,7 +91,7 @@ crate root, and a key or credential there is named `test-only-*`.
 - **Level**: should.
 - **Why**:
   - A crate's test files are found in one place, apart from its code.
-  - A key named `test-only-*` reads as one no service trusts.
+  - A key or credential named `test-only-*` reads as one no service trusts.
 - **How to check**: manual.
   - Review: look at where a new `include_str!`, `include_bytes!` or file path in a test points.
   - Review: look at the name of a new key or credential file in `testdata/`.

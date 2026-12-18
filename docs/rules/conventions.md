@@ -100,8 +100,8 @@ doesn't, such as an ID, a page size from 1 to 100, or a name with a length limit
 ### U-NEWTYPE-MACRO: Define a newtype with a `uima-core` macro
 
 By default, define a newtype with one of `uima-core`'s macros, such as `uid!` for an ID or `text!`
-for a string; `uima-core`'s docs list the others. The macros implement neither `Deref` nor
-`DerefMut`. By default, a newtype written by hand doesn't either.
+for a string; `uima-core`'s docs list the others. By default, a newtype written by hand implements
+neither `Deref` nor `DerefMut`, as the macros don't.
 
 - **Level**: should.
 - **Why**:
@@ -114,7 +114,8 @@ for a string; `uima-core`'s docs list the others. The macros implement neither `
   - Review: look for a hand-written struct with one field of a primitive type.
   - Review: look for `impl Deref for` or `impl DerefMut for` on a newtype.
 - **Exceptions**: a newtype whose value isn't built by checking a primitive, such as the queue's
-  `Payload`, the JSON it writes from a task.
+  `Payload`, the JSON it writes from a task, is written by hand; it still implements neither `Deref`
+  nor `DerefMut`.
 - **Example**:
 
   ```rust
