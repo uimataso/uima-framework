@@ -86,7 +86,9 @@ pub trait CancelExt: Future + Sized {
 
 impl<F: Future> CancelExt for F {}
 
-/// Cancels its token when dropped; see [`CancelToken::drop_guard`].
+/// Cancels its token when dropped.
+///
+/// See [`CancelToken::drop_guard`].
 #[derive(Debug)]
 #[must_use = "the token is cancelled as soon as the guard is dropped"]
 pub struct DropGuard(tokio_util::sync::DropGuard);

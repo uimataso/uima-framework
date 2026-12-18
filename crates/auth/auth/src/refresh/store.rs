@@ -152,6 +152,8 @@ pub struct Rotation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Written {
     Done,
-    /// The family moved on or is gone since it was found; nothing was written.
+    /// The family moved on or is gone since it was found.
+    ///
+    /// Nothing was written.
     Stale,
 }

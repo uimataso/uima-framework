@@ -4,8 +4,9 @@ use std::error::Error;
 use std::fmt;
 use std::time::Duration;
 
-/// The result of a port call; `E` is the error the port's contract defines, none by
-/// default.
+/// The result of a port call.
+///
+/// `E` is the error the port's contract defines, none by default.
 pub type PortResult<T, E = !> = Result<T, PortError<E>>;
 
 /// Why a port call didn't succeed.
@@ -76,8 +77,9 @@ impl Failure {
         }
     }
 
-    /// Sets how long the other side asked to wait, such as an HTTP `Retry-After`;
-    /// `None` when it didn't say.
+    /// Sets how long the other side asked to wait, such as an HTTP `Retry-After`.
+    ///
+    /// `retry_after` is `None` when the other side didn't say.
     pub fn with_retry_after(mut self, retry_after: Option<Duration>) -> Self {
         self.retry_after = retry_after;
         self
@@ -115,8 +117,9 @@ impl Failure {
 /// }
 /// ```
 pub trait FailureContext<T> {
-    /// The failure wrapped in `context`, keeping its kind and wait; an outcome of a
-    /// port's contract the caller doesn't handle becomes an
+    /// The failure wrapped in `context`, keeping its kind and wait.
+    ///
+    /// An outcome of a port's contract the caller doesn't handle becomes an
     /// [`Other`](FailureKind::Other) failure.
     ///
     /// # Errors
@@ -127,8 +130,10 @@ pub trait FailureContext<T> {
         C: fmt::Display + Send + Sync + 'static;
 }
 
-/// A port's failure keeps its kind; an outcome of its contract, which the caller
-/// doesn't handle, becomes an [`Other`](FailureKind::Other) failure.
+/// A port's failure keeps its kind.
+///
+/// An outcome of its contract, which the caller doesn't handle, becomes an
+/// [`Other`](FailureKind::Other) failure.
 impl<T, E> FailureContext<T> for PortResult<T, E>
 where
     E: Error + Send + Sync + 'static,

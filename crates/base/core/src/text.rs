@@ -190,7 +190,9 @@ macro_rules! text {
     };
     (@extras secret $name:ident) => {
         impl $name {
-            /// The value itself; keep it out of logs.
+            /// The value itself.
+            ///
+            /// Keep it out of logs.
             pub fn expose(&self) -> &::core::primitive::str {
                 &self.0
             }

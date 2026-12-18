@@ -543,7 +543,9 @@ pub enum RefreshError {
     #[error("the refresh token is unknown, revoked or expired")]
     Invalid,
     /// The token was spent before, and isn't the one spent just before the newest
-    /// within the manager's [`RefreshGrace`]; its sign-in is now revoked.
+    /// within the manager's [`RefreshGrace`].
+    ///
+    /// Its sign-in is now revoked.
     #[error("the refresh token was spent before, so its sign-in is revoked")]
     Reused,
     /// The store failed, with [`Conflict`](FailureKind::Conflict) when other refreshes

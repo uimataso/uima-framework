@@ -42,7 +42,9 @@ pub enum UpdateOption<T> {
 }
 
 impl<T> Update<T> {
-    /// Applies the patch to `field`; it changed unless the patch is `Keep`.
+    /// Applies the patch to `field`.
+    ///
+    /// The field changes unless the patch is `Keep`.
     pub fn apply(self, field: &mut T) -> Changed {
         match self {
             Self::Keep => Changed(false),
@@ -100,8 +102,9 @@ impl<T> Update<T> {
 }
 
 impl<T> UpdateOption<T> {
-    /// Applies the patch to `field`; it changed unless the patch is `Keep`, or `Remove`
-    /// on an empty field.
+    /// Applies the patch to `field`.
+    ///
+    /// The field changes unless the patch is `Keep`, or `Remove` on an empty field.
     pub fn apply(self, field: &mut Option<T>) -> Changed {
         match self {
             Self::Keep => Changed(false),

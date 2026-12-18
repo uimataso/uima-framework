@@ -67,7 +67,8 @@ mod tests {
     use super::*;
     use crate::oidc::SignInProvider;
 
-    /// The tests of the fake, told of the provider's tokens, beside them.
+    // The tests of the fake once it is told of the provider's tokens, next to its other
+    // tests.
     #[cfg(feature = "testing")]
     mod provider {
         use super::*;

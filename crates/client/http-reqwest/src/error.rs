@@ -160,8 +160,9 @@ pub struct ErrorResponse {
 impl ErrorResponse {
     /// The largest body the `read_` methods read.
     pub const MAX_BODY: usize = 64 * 1024;
-    /// The longest wait [`retry_after`](Self::retry_after) gives; a longer one counts
-    /// as none.
+    /// The longest wait [`retry_after`](Self::retry_after) gives.
+    ///
+    /// A longer one counts as none.
     pub const MAX_RETRY_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
     /// The answer's status.

@@ -519,7 +519,9 @@ mod query {
         Timestamp::from_microsecond(micros).map_err(kept_wrong)
     }
 
-    /// Whether a write of `rows` rows wrote; a stale one writes none.
+    /// Whether a write of `rows` rows wrote.
+    ///
+    /// A stale one writes none.
     fn written_by(rows: u64) -> Written {
         if rows == 0 {
             Written::Stale

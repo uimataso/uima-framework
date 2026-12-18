@@ -472,8 +472,9 @@ mod query {
     pub struct Purged {
         /// How many families it found ended.
         pub found: u64,
-        /// How many of them it deleted; another write may have deleted or rotated the rest
-        /// since.
+        /// How many of them it deleted.
+        ///
+        /// Another write may have deleted or rotated the rest since.
         pub deleted: u64,
     }
 
@@ -554,7 +555,9 @@ mod query {
         Timestamp::from_microsecond(micros).map_err(kept_wrong)
     }
 
-    /// Whether a write of `rows` rows wrote; a stale one writes none.
+    /// Whether a write of `rows` rows wrote.
+    ///
+    /// A stale one writes none.
     fn written_by(rows: u64) -> Written {
         if rows == 0 {
             Written::Stale

@@ -339,7 +339,9 @@ impl Variant {
     }
 
     /// `inner.method()` through the trait for a transparent variant, so an inherent
-    /// method of the same name doesn't answer instead; `own` otherwise.
+    /// method of the same name doesn't answer instead.
+    ///
+    /// Otherwise it is `own`.
     fn arm(&self, krate: &syn::Path, method: &str, own: TokenStream) -> TokenStream {
         let ident = &self.ident;
         match &self.kind {
