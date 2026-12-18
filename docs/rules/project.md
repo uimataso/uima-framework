@@ -93,8 +93,9 @@ committed, and neither is the `Cargo.lock` it rewrites.
 ## Toolchain
 
 The flake functions read `rust-toolchain.toml` with [rust-overlay] for the build, the checks and the
-dev shell, so CI gets the same release. An app's toolchain is at least the framework's
-`rust-version`.
+dev shell, so CI gets the same release. The framework's `rust-version` is the release in its
+`rust-toolchain.toml`, bumped with it, so an app on an older toolchain gets Cargo's error naming the
+release it needs.
 
 ### U-TOOLCHAIN: Pin an exact release in `rust-toolchain.toml`
 
@@ -109,19 +110,6 @@ it names an exact release, not `stable`.
 - **How to check**: manual.
   - Review: look for a `channel` that isn't a version, and for a toolchain pinned anywhere else. A
     library's `rust-version` is its minimum, not a pin.
-
-### U-RUST-VERSION: A library sets `rust-version`, a service doesn't
-
-By default, a library sets `rust-version` to the oldest Rust it builds with, and a service leaves it
-out.
-
-- **Level**: should.
-- **Why**:
-  - An app learns from Cargo which Rust a library needs.
-  - A service's `rust-version` would be a second toolchain number beside `rust-toolchain.toml`,
-    which goes stale when one is bumped without the other.
-- **How to check**: manual.
-  - Review: look for `rust-version` in a service, or a library without it.
 
 ## Build
 
