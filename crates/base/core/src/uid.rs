@@ -24,7 +24,7 @@ use std::fmt;
 /// - `FromStr`, `TryFrom<String>`, `TryFrom<&str>`, and `From<Name> for String`.
 /// - `Display` as the hyphenated uuid.
 ///
-/// It has no `Default`: a uid is generated or read back. Its errors are
+/// It has no `Default`, since a uid is generated or read back. Its errors are
 /// [`Invalid<Name>`](crate::Invalid), whose kind is a [`UidErrorKind`].
 ///
 /// # Distinct types

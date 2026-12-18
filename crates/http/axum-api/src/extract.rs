@@ -11,10 +11,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use uima_http_api::FrameworkError;
 
-/// [`axum::Json`], refusing a body with `unsupported-media-type` without a JSON
-/// content type, `invalid-json` when it doesn't parse, `invalid-body` when it isn't
-/// what `T` takes, and `body-too-large` over axum's limit. As a response it is `T`
-/// as JSON, or `internal-error` when `T` fails to serialize.
+/// [`axum::Json`], refusing a bad body with an API error.
+///
+/// It refuses a body with `unsupported-media-type` without a JSON content type,
+/// `invalid-json` when it doesn't parse, `invalid-body` when it isn't what `T`
+/// takes, and `body-too-large` over axum's limit. As a response it is `T` as JSON,
+/// or `internal-error` when `T` fails to serialize.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ApiJson<T>(pub T);
 
