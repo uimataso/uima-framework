@@ -110,5 +110,13 @@ A flake sees only files git tracks, so `git add` each new file before running a 
   registry still keeps that image. A tag pushed earlier fails, and a re-run tags it. A release
   already on another image is refused, and so is a pre-release tag. Done when the registry shows
   `1.2.3` on the image main published for that commit.
-- **Local framework checkout.** Patch as U-LOCAL-PATCH says. Done when `git status` shows neither
-  `.cargo/config.toml` nor a changed `Cargo.lock` once you're back on the `rev`.
+- **Local framework checkout.** Point the crates at the checkout in `.cargo/config.toml`, which the
+  copied `.gitignore` keeps out of git, and leave the `Cargo.lock` cargo rewrites uncommitted, as
+  CI's build fails on either:
+
+  ```toml
+  [patch."https://github.com/uimataso/uima-framework"]
+  uima-log-tracing-subscriber = { path = "../uima-framework/crates/log/tracing-subscriber" }
+  ```
+
+  Done when `git status` shows no changed `Cargo.lock` once you're back on the `rev`.

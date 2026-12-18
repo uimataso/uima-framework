@@ -68,27 +68,6 @@ single-crate app.
 - **How to check**: manual.
   - Review: look for a `uima-*` dependency with another `rev`, a `branch`, or a `tag`.
 
-### U-LOCAL-PATCH: Keep a local framework checkout out of git
-
-A `[patch]` to a local framework checkout goes in the app's `.cargo/config.toml`, which isn't
-committed, and neither is the `Cargo.lock` it rewrites.
-
-- **Level**: must.
-- **Why**:
-  - A committed patch path doesn't exist in CI or on another machine, so the build fails there.
-  - `nix build` ignores the untracked `.cargo/config.toml`, so once `Cargo.lock` is restored it
-    builds the `rev` the app names, as CI does.
-- **How to check**: manual.
-  - Review: look for a committed `.cargo/config.toml` with a `[patch]`, or a `Cargo.lock` pointing
-    at a path.
-- **Example**:
-
-  ```toml
-  # .cargo/config.toml, not committed
-  [patch."https://github.com/uimataso/uima-framework"]
-  uima-log-tracing-subscriber = { path = "../uima-framework/crates/log/tracing-subscriber" }
-  ```
-
 ## Toolchain
 
 The flake functions read `rust-toolchain.toml` with [rust-overlay] for the build, the checks and the
