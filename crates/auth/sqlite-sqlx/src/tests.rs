@@ -391,8 +391,8 @@ async fn purge_finds_a_sign_in_without_a_max_by_its_idle_expiry(sqlite: &TestSql
     check!(kept(&sqlite).await == 0);
 }
 
-// The purge reads no other sign-in, which an expression that only means the same
-// as the index's would.
+// The purge reads no other sign-in, as it would with an expression that only means
+// the same as the index's.
 async fn purge_finds_the_sign_ins_that_ended_by_the_index(sqlite: &TestSqlite) {
     let (sqlite, store) = isolated(sqlite).await;
     let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
