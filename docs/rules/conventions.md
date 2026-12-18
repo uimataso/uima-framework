@@ -100,15 +100,19 @@ doesn't, such as an ID, a page size from 1 to 100, or a name with a length limit
 ### U-NEWTYPE-MACRO: Define a newtype with a `uima-core` macro
 
 By default, define a newtype with one of `uima-core`'s macros, such as `uid!` for an ID or `text!`
-for a string; `uima-core`'s docs list the others.
+for a string; `uima-core`'s docs list the others. A newtype written by hand under the exception
+never implements `Deref` or `DerefMut` to its primitive.
 
 - **Level**: should.
 - **Why**:
   - The field is private and the only way in is a constructor that checks the rule, so every value
     of the type is valid.
   - The constructor's error is `Invalid<T>`, whose message names the type and states the rule.
+  - The macros generate no `Deref`, which would hand out the primitive at every use, nor `DerefMut`,
+    which would let a caller change the value past the rule.
 - **How to check**: manual.
   - Review: look for a hand-written struct with one field of a primitive type.
+  - Review: look for `impl Deref for` or `impl DerefMut for` on a newtype.
 - **Exceptions**: a newtype whose value isn't built by checking a primitive, such as the queue's
   `Payload`, the JSON it writes from a task.
 
@@ -131,29 +135,6 @@ or config, and turn it back into a primitive only where it leaves.
 
   // Good
   pub async fn redeem(&self, code: &InviteCode, now: Timestamp) -> Result<(), RedeemError> { ... }
-  ```
-
-### U-NO-DEREF: A newtype doesn't deref to its primitive
-
-A newtype never implements `Deref` or `DerefMut` to the primitive it wraps.
-
-- **Level**: must.
-- **Why**:
-  - `Deref` hands out the primitive at every use, which loses the point of the newtype.
-  - `DerefMut` lets a caller change the value past the rule its constructor checked.
-- **How to check**: manual.
-  - Review: look for `impl Deref for` or `impl DerefMut for` on a newtype.
-- **Example**:
-
-  ```rust
-  // Bad
-  impl Deref for InviteCode {
-      type Target = str;
-      fn deref(&self) -> &str { &self.0 }
-  }
-
-  // Good: the `text!` macro gives it `as_str`
-  let code = invite_code.as_str();
   ```
 
 ## Time
