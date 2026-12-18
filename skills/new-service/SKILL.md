@@ -94,8 +94,7 @@ A flake sees only files git tracks, so `git add` each new file before running a 
 9. **Pointer.** Add a line to the service's `AGENTS.md` naming this skill
    (`https://github.com/uimataso/uima-framework/blob/main/skills/new-service/SKILL.md`) for bumps
    and releases, since a session in the service's repo doesn't load it. Done when every rule in
-   project.md, and U-MIGRATIONS-LOCK, U-PROPTEST-REGRESSIONS and U-RUSTLS, holds for the service's
-   repo.
+   project.md, and U-MIGRATIONS-LOCK and U-RUSTLS, holds for the service's repo.
 
 ## Maintaining
 
