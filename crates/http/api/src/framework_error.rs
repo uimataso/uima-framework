@@ -60,9 +60,9 @@ pub enum FrameworkError {
     /// The service couldn't answer in time, such as waiting for a database connection.
     #[api(status = 503)]
     Timeout,
-    /// Anything else.
+    /// An internal error, for anything the other variants don't cover.
     ///
-    /// Its error is never answered, but in `data` when this crate is built with
+    /// Its error is never in the answer, except in `data` when this crate is built with
     /// `debug_assertions`.
     #[api(status = 500, debug_data)]
     InternalError(anyhow::Error),

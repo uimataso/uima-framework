@@ -238,7 +238,7 @@ macro_rules! text {
             pub const MAX_LENGTH: ::core::primitive::usize =
                 *::core::ops::RangeInclusive::<::core::primitive::usize>::end(&$len);
 
-            /// `text`.
+            /// The text `text`, once it passes every check.
             ///
             /// # Errors
             ///

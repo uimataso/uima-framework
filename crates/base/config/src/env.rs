@@ -234,7 +234,8 @@ impl<T> Parsed<'_, T> {
     }
 }
 
-/// A required variable is unset, or a variable didn't parse.
+/// The error for a required variable that is unset, or a variable that didn't
+/// parse.
 ///
 /// The message names the variable but not its value; the parse error is its
 /// [`source`](Error::source), so print the error chain to see it. A parser's own

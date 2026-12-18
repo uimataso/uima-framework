@@ -245,8 +245,9 @@ impl Postgres {
 
 /// Sets `lock_timeout` on a new pool connection, before any query runs on it.
 ///
-/// Not on the connection's startup options, which PgBouncer refuses, and through
-/// `set_config`, which binds the value instead of writing it into the SQL.
+/// It sets it through `set_config`, which binds the value instead of writing it
+/// into the SQL, and not on the connection's startup options, which PgBouncer
+/// refuses.
 async fn set_lock_timeout(
     connection: &mut PgConnection,
     lock_timeout: Duration,

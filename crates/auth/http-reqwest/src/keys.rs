@@ -31,7 +31,7 @@ pub(crate) struct Keys {
     fetched: Mutex<Option<Fetched>>,
     /// Held while fetching, so one fetch runs at a time.
     ///
-    /// Keeps when a fetch last failed.
+    /// It also keeps when a fetch last failed.
     fetching: tokio::sync::Mutex<Option<Instant>>,
 }
 

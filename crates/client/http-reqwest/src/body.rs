@@ -43,13 +43,13 @@ impl BodyError {
         })
     }
 
-    /// A 2xx body that reqwest failed to read.
+    /// The error for a 2xx body that reqwest failed to read.
     pub(crate) fn of_2xx_read(error: reqwest::Error) -> HttpError {
         Self::of_2xx(BodyReason::from_read_error(error))
     }
 }
 
-/// Only its reason, whose source is its own, so a chain of messages tells the
+/// Shows only its reason, whose source is its own, so a chain of messages tells the
 /// reason once.
 impl fmt::Display for BodyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -82,7 +82,7 @@ pub(crate) enum BodyReason {
 }
 
 impl BodyReason {
-    /// A body that couldn't be read, without the URL its error holds.
+    /// The reason a body couldn't be read, without the URL its error holds.
     fn from_read_error(error: reqwest::Error) -> Self {
         Self::Read(error.without_url())
     }

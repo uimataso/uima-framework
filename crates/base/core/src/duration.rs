@@ -98,7 +98,7 @@ macro_rules! duration {
             pub const MAX: Self =
                 Self(*::core::ops::RangeInclusive::<::core::time::Duration>::end(&$range));
 
-            /// `duration`.
+            /// The length `duration`, checked against `MIN` and `MAX`.
             ///
             /// # Errors
             ///

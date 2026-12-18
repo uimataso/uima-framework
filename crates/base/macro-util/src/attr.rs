@@ -60,7 +60,7 @@ pub fn unknown_key(meta: &ParseNestedMeta<'_>, keys: &[&str]) -> syn::Error {
     meta.error(expected(keys))
 }
 
-/// "expected `a`, `b` or `c`".
+/// The error message that lists `keys`, such as "expected `a`, `b` or `c`".
 fn expected(keys: &[&str]) -> String {
     let keys: Vec<String> = keys.iter().map(|key| format!("`{key}`")).collect();
     match keys.as_slice() {

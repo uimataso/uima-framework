@@ -94,7 +94,7 @@ impl Builder {
     /// Whether to print each event on stdout as one line, with every newline in it as
     /// `\n`.
     ///
-    /// Off by default.
+    /// It is off by default.
     ///
     /// For a log collector that reads line by line, which takes each line of a panic's
     /// message or an error's `Debug` as an event of its own.
@@ -265,7 +265,7 @@ enum ColorChoice {
 }
 
 impl ColorChoice {
-    /// Reads the color variables through `var`; see the crate docs.
+    /// Reads the color variables, which the crate docs list, through `var`.
     fn from_env(var: impl Fn(&str) -> Option<String>) -> Self {
         let is_set = |name| var(name).is_some_and(|value| !value.is_empty());
         if is_set("FORCE_COLOR") {

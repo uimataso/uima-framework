@@ -24,8 +24,8 @@ mod try_lock;
 
 const TTL: Ttl = Ttl::from_secs(3);
 
-/// Longer than any test waits, so one that never sees its event fails instead of
-/// hanging.
+/// How long a test waits for an event, longer than any test waits, so one that
+/// never sees its event fails instead of hanging.
 const GIVE_UP: Duration = Duration::from_secs(3600);
 
 /// How a [`Faulty`] store extends leases.
@@ -63,11 +63,11 @@ struct Faulty {
     last_extended: Arc<Mutex<Option<Instant>>>,
     /// The keys of each extend that reached the store.
     extends: Arc<Mutex<Vec<Vec<LockKey>>>>,
-    /// When each of them did.
+    /// When each extend reached the store.
     extends_at: Arc<Mutex<Vec<Instant>>>,
     acquire_fails: Arc<AtomicBool>,
     unlock_fails: Arc<AtomicBool>,
-    /// Cancelled as a lock is taken, to stop the driver then.
+    /// A token cancelled as a lock is taken, to stop the driver then.
     on_acquire: Arc<Mutex<Option<CancelToken>>>,
 }
 

@@ -112,7 +112,7 @@ impl Kept {
 
     /// When it is next due, to be extended or given up on.
     ///
-    /// While it is being extended, only the latter.
+    /// While it is being extended, it is only due to be given up on.
     pub(super) fn due(&self) -> Instant {
         if self.extending {
             self.deadline()

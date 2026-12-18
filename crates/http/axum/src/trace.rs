@@ -203,8 +203,9 @@ impl ErrorCode {
 }
 
 /// Logs a 5xx response once, with its [`LoggedError`], and an error the inner
-/// service returns in place of a response; `tower_http`'s debug event for every
-/// response stays.
+/// service returns in place of a response.
+///
+/// `tower_http`'s debug event for every response stays.
 #[derive(Debug, Clone, Copy)]
 pub struct ResponseLog;
 

@@ -68,8 +68,8 @@ pub enum TryAcquire {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lease {
     pub key: LockKey,
-    /// Made anew at each acquisition, so a holder extends or lets go only its own
-    /// lease.
+    /// A token made anew at each acquisition, so a holder extends or lets go only its
+    /// own lease.
     pub token: Uuid,
     pub ttl: Ttl,
 }

@@ -104,7 +104,8 @@ impl IdTokenVerifier {
     }
 }
 
-/// Only the issuer and audience, since the rest is the fetched keys and settings.
+/// Shows only the issuer and audience, since the rest is the fetched keys and
+/// settings.
 impl fmt::Debug for IdTokenVerifier {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("IdTokenVerifier")

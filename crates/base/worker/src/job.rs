@@ -49,7 +49,7 @@ pub struct JobMetrics {
 
     /// When the last run that succeeded ended.
     ///
-    /// Until one does, there is none.
+    /// Until a run succeeds, there is no value.
     #[metric(name = "job_last_success_timestamp_seconds")]
     last_success: Gauge,
 

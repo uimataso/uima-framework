@@ -206,7 +206,7 @@ impl AccessTokenKey for Hs256AccessTokenKey {
     }
 }
 
-/// Only the issuer and lifetime, since the keys sign tokens.
+/// Shows only the issuer and lifetime, since the keys sign tokens.
 impl fmt::Debug for Hs256AccessTokenKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Hs256AccessTokenKey")

@@ -304,8 +304,8 @@ pub struct RefreshPolicy {
 }
 
 impl RefreshPolicy {
-    /// Sign-ins that expire after `idle` without a refresh, and last while they are
-    /// refreshed, with the [`RefreshGrace::DEFAULT`] grace.
+    /// A policy whose sign-ins expire after `idle` without a refresh, and last while
+    /// they are refreshed, with the [`RefreshGrace::DEFAULT`] grace.
     pub const fn new(idle: RefreshIdleTtl) -> Self {
         Self {
             idle: idle.get(),
@@ -492,7 +492,8 @@ impl<S> fmt::Debug for RefreshTokenManager<S> {
     }
 }
 
-/// The metrics of refresh tokens.
+/// The counters of a service's refresh tokens, such as the spent tokens traded in
+/// again.
 #[metrics]
 pub struct RefreshMetrics {
     /// Spent refresh tokens traded again, each revoking its sign-in.
@@ -669,12 +670,12 @@ fn ends_at(idle_expires_at: Timestamp, expires_at: Option<Timestamp>) -> Timesta
 enum Judged {
     /// The family expired.
     Invalid,
-    /// Spent before, so revoke the family.
+    /// Spent before, so the refresh revokes the family.
     Reused,
-    /// The newest, so move the family to the next generation.
+    /// The newest, so the refresh moves the family to the next generation.
     Rotate,
-    /// Spent just before the newest within the grace, so add a token to the newest
-    /// generation.
+    /// Spent just before the newest within the grace, so the refresh adds a token to
+    /// the newest generation.
     Again,
 }
 

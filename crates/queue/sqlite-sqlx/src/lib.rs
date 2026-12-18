@@ -229,7 +229,7 @@ mod query {
 
     /// Takes up to `limit` due tasks of `kind` in `table`.
     ///
-    /// Writes take turns, so no other claim sees them due.
+    /// Writes take turns, so no other claim sees the tasks taken as due.
     pub async fn claim<'c>(
         e: impl SqliteExecutor<'c>,
         table: &str,
@@ -374,7 +374,7 @@ mod query {
     }
 }
 
-/// A queue can't be used once its transaction ends:
+/// Examples that don't compile, as a queue can't be used once its transaction ends:
 ///
 /// ```compile_fail
 /// # use uima_client_sqlite_sqlx::Sqlite;
@@ -547,8 +547,8 @@ mod tests {
         check!(claim(&store).await == [file("deleted")]);
     }
 
-    /// Such a table, shadowing the store's on the connection that made it, mustn't get
-    /// the trigger's task, which would then go nowhere.
+    /// A temporary table shadowing the store's on the connection that made it doesn't
+    /// get the trigger's task, which would then go nowhere.
     async fn a_trigger_s_task_is_kept_from_a_temporary_table(sqlite: &TestSqlite) {
         let (sqlite, store) = isolated(sqlite).await;
         with_photos(&sqlite).await;
@@ -565,7 +565,8 @@ mod tests {
         check!(claim(&store).await == [file("deleted")]);
     }
 
-    /// As no [`TaskKind`] could claim it, or no [`Task`] read it.
+    /// A trigger's task of an invalid kind or payload fails, as no [`TaskKind`] could
+    /// claim it, or no [`Task`] read it.
     async fn a_trigger_s_task_of_an_invalid_kind_or_payload_fails(sqlite: &TestSqlite) {
         let (sqlite, store) = isolated(sqlite).await;
         let add = async |kind: &str, payload: &str| {

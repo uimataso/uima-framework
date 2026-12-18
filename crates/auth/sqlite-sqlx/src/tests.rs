@@ -158,7 +158,8 @@ async fn refreshes_of_one_token_on_two_transactions_at_once_each_get_a_token(sql
     }
 }
 
-/// Why a refresh goes on the pool.
+/// The revoke of a reuse found on a transaction rolls back with it, which is why a
+/// refresh goes on the pool.
 ///
 /// The revoke of a reuse found on a transaction that is then dropped rolls back,
 /// keeping the thief's sign-in.
@@ -396,8 +397,8 @@ async fn purge_finds_a_sign_in_without_a_max_by_its_idle_expiry(sqlite: &TestSql
     check!(kept(&sqlite).await == 0);
 }
 
-/// Rather than reading every sign-in, which an expression that only means the same
-/// as the index's would.
+/// A purge reads only the sign-ins that ended, rather than every sign-in, which an
+/// expression that only means the same as the index's would read.
 async fn purge_finds_the_sign_ins_that_ended_by_the_index(sqlite: &TestSqlite) {
     let (sqlite, store) = isolated(sqlite).await;
     let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(

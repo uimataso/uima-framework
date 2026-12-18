@@ -215,7 +215,7 @@ impl<P: LockProvider> Driving<P> {
     /// Forgets `lease`, giving how long to wait on letting it go, which is until it may
     /// have expired.
     ///
-    /// None when there is nothing to let go.
+    /// It gives `None` when there is nothing to let go.
     fn forget(&mut self, lease: &Lease) -> Option<Duration> {
         let expires = match self.leases.remove(&lease.token)? {
             Leased::Kept(kept) => kept.expires(),

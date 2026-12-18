@@ -71,8 +71,8 @@ impl CronSchedule {
     }
 }
 
-/// [`CronSchedule::new`] got a pattern that isn't a valid one of standard cron's
-/// five fields; its source says why.
+/// The error [`CronSchedule::new`] gives for a pattern that isn't a valid one of
+/// standard cron's five fields, whose source says why.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvalidCronSchedule {
     pattern: String,

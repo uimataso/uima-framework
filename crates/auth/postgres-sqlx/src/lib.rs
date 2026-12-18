@@ -63,8 +63,8 @@ use uima_time::jiff::Timestamp;
 
 /// How many sign-ins a purge deletes at most.
 ///
-/// Few, since a sign-in has any number of tokens, and the statement holds the
-/// sign-ins' rows until their tokens are deleted too.
+/// The batch is small, since a sign-in has any number of tokens, and the statement
+/// holds the sign-ins' rows until their tokens are deleted too.
 const PURGE_BATCH: u64 = 10;
 
 /// The migrations that make the `uima_refresh_families` and `uima_refresh_tokens`
@@ -564,7 +564,8 @@ mod query {
     }
 }
 
-/// An issuer can't be used once its transaction ends:
+/// Examples that don't compile, as an issuer can't be used once its transaction
+/// ends:
 ///
 /// ```compile_fail
 /// # use uima_auth::refresh::{RefreshPolicy, RefreshTokenIssuer as _, RefreshTokenManager};
@@ -781,7 +782,8 @@ mod tests {
         }
     }
 
-    /// Shows why a refresh goes on the pool.
+    /// The revoke of a reuse found on a transaction rolls back with it, which is why a
+    /// refresh goes on the pool.
     ///
     /// The revoke of a reuse found on a transaction that is then dropped rolls back,
     /// keeping the thief's sign-in.
@@ -854,9 +856,12 @@ mod tests {
         (postgres, store)
     }
 
+    /// A subject's revoke and a purge, which would lock the subject's families in
+    /// another order, both delete on a big table.
+    ///
     /// On a table big enough that a purge goes by when each sign-in ends, while a
     /// subject's revoke goes by where its rows lie, the two meet on families of the
-    /// subject, which each would lock in another order.
+    /// subject.
     async fn revoke_subject_and_purge_at_once_on_a_big_table_both_delete(
         postgres: &TestPostgres,
         uids: [u128; 4],

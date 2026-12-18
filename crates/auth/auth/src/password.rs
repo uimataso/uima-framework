@@ -192,7 +192,7 @@ impl Default for PasswordHasher {
     }
 }
 
-/// Only its Argon2id parameters, as the hashes it makes show them.
+/// Shows only its Argon2id parameters, as the hashes it makes show them.
 impl fmt::Debug for PasswordHasher {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let params = self.inner.argon.params();
@@ -211,13 +211,15 @@ pub enum Verified {
     /// The password is the one the hash was made from, and the hash isn't at other
     /// parameters than the hasher's.
     Match,
-    /// It matched a hash at other parameters than the hasher's; store this new one in
-    /// its place, only where the user's hash is still the one checked, so a password
-    /// changed since isn't undone.
+    /// The password matched a hash at other parameters than the hasher's, and this is a
+    /// new hash of it at the hasher's.
+    ///
+    /// Store it in the old one's place, only where the user's hash is still the one
+    /// checked, so a password changed since isn't undone.
     ///
     /// Dropping it only leaves the user's hash at the old parameters.
     Rehashed(HashedPassword),
-    /// It isn't, or there was no hash.
+    /// The password isn't the one the hash was made from, or there was no hash.
     Mismatch,
 }
 

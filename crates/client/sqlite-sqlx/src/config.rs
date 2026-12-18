@@ -15,7 +15,8 @@ const MAX_TIMEOUT: Duration = Duration::from_millis(2_147_483_647);
 uima_core::number!(
     /// How many connections a pool opens at most, from 1 to 1000.
     ///
-    /// Reads run side by side on them; writes take turns, one at a time.
+    /// Reads run side by side on the pool's connections, and writes take turns, one at
+    /// a time.
     pub MaxConnections, u32, range = 1..=1000
 );
 

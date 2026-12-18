@@ -30,7 +30,7 @@ mod kept;
 pub struct LockDriver<P> {
     provider: Arc<P>,
     messages: mpsc::UnboundedReceiver<Message>,
-    /// Set once it stops, so no lock is taken from then on.
+    /// Whether the driver stopped, set once it does, so no lock is taken from then on.
     stopping: Arc<AtomicBool>,
 }
 
@@ -183,16 +183,17 @@ impl ToDriver {
 
 /// What a [`ToDriver`] sends.
 enum Message {
-    /// A lock was taken; keep it alive.
+    /// A lock was taken, for the driver to keep alive.
     ///
-    /// Dropped unread, as with the driver, it cancels `lost`.
+    /// A `Keep` dropped unread cancels `lost`, as when the driver is dropped.
     Keep(Kept),
-    /// Let the lock go; answer through `done` once the store has.
+    /// A guard lets the lock go, for the driver to answer through `done` once the store
+    /// has.
     Release {
         lease: Lease,
         done: oneshot::Sender<PortResult<()>>,
     },
-    /// A guard was dropped; let the lock go.
+    /// A guard was dropped, so the driver lets the lock go.
     Dropped { lease: Lease },
 }
 
