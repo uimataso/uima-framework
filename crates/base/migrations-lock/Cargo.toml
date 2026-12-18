@@ -7,6 +7,7 @@ authors.workspace = true
 
 [package.metadata.uima]
 role = "helper"
+heavy = true
 
 [dependencies]
 # workspace dependencies
