@@ -12,8 +12,9 @@ use std::fmt;
 /// );
 ///
 /// let post = PostUid::generate();
-/// let parsed: PostUid = post.to_string().parse().unwrap();
+/// let parsed: PostUid = post.to_string().parse()?;
 /// assert_eq!(parsed, post);
+/// # Ok::<_, Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// The type is `Copy`, ordered, and hashable. It has:
@@ -56,6 +57,10 @@ macro_rules! uid {
 
         impl $name {
             /// A new uid, ordered by when it was generated (UUID v7).
+            ///
+            /// # Panics
+            ///
+            /// When the OS can't give random bytes, or the system clock is before 1970.
             pub fn generate() -> Self {
                 Self($crate::__private::Uuid::now_v7())
             }

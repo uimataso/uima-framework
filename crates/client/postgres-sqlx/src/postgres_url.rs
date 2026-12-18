@@ -39,6 +39,11 @@ impl PostgresUrl {
     /// [`QUERY_KEYS`](Self::QUERY_KEYS) in its query.
     ///
     /// The server judges the database's name when connecting.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Invalid`] for a URL that isn't such a URL, its
+    /// [`PostgresUrlErrorKind`] saying why.
     pub fn new(url: &str) -> Result<Self, Invalid<Self>> {
         let url = url::Url::parse(url)
             .map_err(|error| Invalid::new(PostgresUrlErrorKind::Malformed(error.to_string())))?;
@@ -100,6 +105,11 @@ impl PostgresUrl {
     }
 
     /// Reads `{prefix}_URL` (required), checked as [`new`](Self::new) checks it.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`EnvError`] when the variable is unset or [`new`](Self::new) fails
+    /// on it.
     pub fn from_env(env: &Env, prefix: &str) -> Result<Self, EnvError> {
         env.var(&format!("{prefix}_URL"))
             .parse(Self::from_str)

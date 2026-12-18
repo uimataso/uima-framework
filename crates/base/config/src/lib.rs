@@ -29,9 +29,10 @@
 //! }
 //!
 //! let env = Env::from_pairs([("APP_DATA_DIR", "/srv"), ("APP_API_KEY", "k3y")]);
-//! let config = Config::from_env(&env).unwrap();
+//! let config = Config::from_env(&env)?;
 //! assert_eq!(config.data_dir, "/srv");
 //! assert_eq!(config.workers, 4);
+//! # Ok::<_, EnvError>(())
 //! ```
 
 mod env;

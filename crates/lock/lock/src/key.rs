@@ -34,7 +34,10 @@ impl LockKey {
 
     /// A key of `key`.
     ///
-    /// Fails for a key the type's rule doesn't allow.
+    /// # Errors
+    ///
+    /// Fails with [`Invalid`] for a key the type's rule doesn't allow, its
+    /// [`LockKeyErrorKind`] saying why.
     pub fn new(key: impl Into<String>) -> Result<Self, Invalid<Self>> {
         let key = key.into();
         Self::check(&key)?;
@@ -42,6 +45,8 @@ impl LockKey {
     }
 
     /// `key`.
+    ///
+    /// # Panics
     ///
     /// Panics for a key [`new`](Self::new) fails, so a constant one doesn't compile:
     ///

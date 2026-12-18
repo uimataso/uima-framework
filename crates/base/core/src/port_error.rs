@@ -118,6 +118,10 @@ pub trait FailureContext<T> {
     /// The failure wrapped in `context`, keeping its kind and wait; an outcome of a
     /// port's contract the caller doesn't handle becomes an
     /// [`Other`](FailureKind::Other) failure.
+    ///
+    /// # Errors
+    ///
+    /// Fails with the wrapped [`Failure`] when `self` is an error.
     fn failure_context<C>(self, context: C) -> Result<T, Failure>
     where
         C: fmt::Display + Send + Sync + 'static;

@@ -66,14 +66,20 @@ impl<T> OffsetPage<T> {
     ///
     /// const LOG_PAGE: PageRule = PageRule::new(2, 50);
     ///
-    /// let query = LOG_PAGE.offset_query(None, None).unwrap();
+    /// let query = LOG_PAGE.offset_query(None, None)?;
     /// // a read with `LIMIT query.fetch_limit()`, which is 3
     /// let rows = vec!["a", "b", "c"];
     ///
     /// let page = OffsetPage::from_rows(rows, query);
     /// assert_eq!(page.items, ["a", "b"]);
     /// assert!(page.has_more);
+    /// # Ok::<_, uima_core::InvalidPage>(())
     /// ```
+    ///
+    /// # Panics
+    ///
+    /// In a build with `debug_assertions`, when `rows` has more than
+    /// `query.fetch_limit()` rows.
     pub fn from_rows(mut rows: Vec<T>, query: OffsetQuery) -> Self {
         let limit = usize::try_from(query.limit).unwrap_or(usize::MAX);
 
