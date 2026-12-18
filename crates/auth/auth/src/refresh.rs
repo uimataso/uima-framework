@@ -492,7 +492,7 @@ impl<S> fmt::Debug for RefreshTokenManager<S> {
     }
 }
 
-/// The counter of a service's refresh tokens traded in again after they were spent.
+/// The metrics a refresh token manager records.
 #[metrics]
 pub struct RefreshMetrics {
     /// Spent refresh tokens traded again, each revoking its sign-in.

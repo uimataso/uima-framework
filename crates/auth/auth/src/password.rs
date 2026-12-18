@@ -552,8 +552,7 @@ mod tests {
         check!(hasher.verify(&password("ABC123"), Some(&new)).await == Verified::Match);
     }
 
-    /// A hash of the password as typed has no fallback, so it doesn't verify when NFKC
-    /// changes the password.
+    /// `verify` has no fallback to the form typed.
     #[tokio::test]
     async fn a_hash_of_the_un_normalized_password_does_not_verify() {
         let hasher = fast_hasher();

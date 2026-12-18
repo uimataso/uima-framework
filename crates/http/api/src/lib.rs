@@ -61,8 +61,9 @@ pub use patch::{Patch, PatchOption};
 pub use schema::{CodeSchema, schema};
 pub use uima_http_api_macro::ApiError;
 
-/// An error a JSON API answers with an [`ErrorResponse`], which
-/// [`ApiError`](macro@ApiError) derives.
+/// An error a JSON API answers with an [`ErrorResponse`].
+///
+/// [`ApiError`](macro@ApiError) derives it.
 pub trait ApiError: std::fmt::Display {
     /// The response's status.
     fn status(&self) -> StatusCode;
