@@ -38,7 +38,7 @@ A flake sees only files git tracks, so `git add` each new file before running a 
 3. **Copied files.** Copy from this repo, then adjust:
    - `.config/nextest.toml`, `.envrc` and `.gitignore`;
    - `[workspace.lints]` from `Cargo.toml`, with `[lints] workspace = true` in every crate
-     (U-LINTS), and no `rust-version` (U-RUST-VERSION);
+     (U-LINTS);
    - `clippy.toml` from U-CLIPPY-TOML's example, with the lists for the crates the service uses;
    - the `justfile` recipes (U-RECIPES). Drop `test-nix` from `test` until the service has a
      `test-*` check, as it fails when there is none, drop `cargo test --doc` until a crate has a
@@ -71,6 +71,9 @@ A flake sees only files git tracks, so `git add` each new file before running a 
    - put the jobs that move tags, with `move-tag` or a release's `tag-image`, in one `concurrency`
      group, so two runs can't move a tag in the wrong order, and publish in a job of its own outside
      it, so every commit on main still gets its images when a host drops a queued tag job;
+   - in the release job, take the version from the tag with `release-version` and tag the image with
+     `tag-image --no-overwrite`, which refuse a pre-release tag and a release already on another
+     image;
    - give the tag and deploy jobs an `origin` they can read, as `is-tip`, `move-tag` and
      `wait-for-build` run `git ls-remote origin`;
    - on GitHub, limit the registry credentials to main and release tags, through an environment or
@@ -93,9 +96,11 @@ A flake sees only files git tracks, so `git add` each new file before running a 
    has those three.
 9. **Pointer.** Add a line to the service's `AGENTS.md` naming this skill
    (`https://github.com/uimataso/uima-framework/blob/main/skills/new-service/SKILL.md`) for bumps
-   and releases, since a session in the service's repo doesn't load it. Done when every rule in
-   project.md, and U-MIGRATIONS-LOCK, U-PROPTEST-REGRESSIONS and U-RUSTLS, holds for the service's
-   repo.
+   and releases, since a session in the service's repo doesn't load it. Done when the line is in
+   `AGENTS.md`.
+
+Setup is done when every rule in project.md, and U-MIGRATIONS-LOCK and U-RUSTLS, holds for the
+service's repo.
 
 ## Maintaining
 
@@ -110,5 +115,13 @@ A flake sees only files git tracks, so `git add` each new file before running a 
   registry still keeps that image. A tag pushed earlier fails, and a re-run tags it. A release
   already on another image is refused, and so is a pre-release tag. Done when the registry shows
   `1.2.3` on the image main published for that commit.
-- **Local framework checkout.** Patch as U-LOCAL-PATCH says. Done when `git status` shows neither
-  `.cargo/config.toml` nor a changed `Cargo.lock` once you're back on the `rev`.
+- **Local framework checkout.** Point the crates at the checkout in `.cargo/config.toml`, which the
+  copied `.gitignore` keeps out of git, and leave the `Cargo.lock` cargo rewrites uncommitted, as
+  CI's build fails on either:
+
+  ```toml
+  [patch."https://github.com/uimataso/uima-framework"]
+  uima-log-tracing-subscriber = { path = "../uima-framework/crates/log/tracing-subscriber" }
+  ```
+
+  Done when `git status` shows no changed `Cargo.lock` once you're back on the `rev`.
