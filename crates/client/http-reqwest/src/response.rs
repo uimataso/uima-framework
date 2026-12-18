@@ -33,6 +33,8 @@ impl HttpResponse {
 
     /// The body, parsed as JSON.
     ///
+    /// # Errors
+    ///
     /// Fails with [`HttpError::Body`] when it can't be read or isn't `T`.
     pub async fn json<T: DeserializeOwned>(self) -> Result<T, HttpError> {
         let bytes = self.bytes().await?;
@@ -41,12 +43,16 @@ impl HttpResponse {
 
     /// The body, as text, decoded by its `Content-Type` charset.
     ///
+    /// # Errors
+    ///
     /// Fails with [`HttpError::Body`] when it can't be read.
     pub async fn text(self) -> Result<String, HttpError> {
         self.response.text().await.map_err(BodyError::of_2xx_read)
     }
 
     /// The body.
+    ///
+    /// # Errors
     ///
     /// Fails with [`HttpError::Body`] when it can't be read.
     pub async fn bytes(self) -> Result<Vec<u8>, HttpError> {

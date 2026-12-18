@@ -19,9 +19,18 @@ pub trait Job: Send {
     /// Runs the job once.
     ///
     /// A run that can take long checks `cancel` to stop early. It gives `Ok` once it
-    /// ends cleanly, done or stopped where it is safe to, and an error when something
-    /// went wrong. After a run panics, the next one runs on the same `self`, as the
-    /// panic left it.
+    /// ends cleanly, done or stopped where it is safe to. After a run panics, the next
+    /// one runs on the same `self`, as the panic left it.
+    ///
+    /// # Errors
+    ///
+    /// Fails when something went wrong in the run.
+    ///
+    /// # Panics
+    ///
+    /// An implementation may panic. [`periodic::Runner`](crate::periodic::Runner)
+    /// catches the panic, logs it and runs the job again when it is next due, or stops
+    /// with an error when the service is stopping.
     fn run_once(&mut self, cancel: &CancelToken)
     -> impl Future<Output = anyhow::Result<()>> + Send;
 }

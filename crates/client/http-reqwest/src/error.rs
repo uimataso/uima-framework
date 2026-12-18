@@ -187,14 +187,20 @@ impl ErrorResponse {
 
     /// The body, parsed as JSON.
     ///
-    /// Fails with [`HttpError::Body`] when it can't be read or isn't `T`.
+    /// # Errors
+    ///
+    /// Fails with [`HttpError::Body`] when the body can't be read, is over
+    /// [`MAX_BODY`](Self::MAX_BODY) bytes, was read before, or isn't `T`.
     pub async fn read_json<T: DeserializeOwned>(&mut self) -> Result<T, HttpError> {
         self.read_with(|body| parse_json(&body)).await
     }
 
     /// The body, as text.
     ///
-    /// Fails with [`HttpError::Body`] when it can't be read or isn't UTF-8.
+    /// # Errors
+    ///
+    /// Fails with [`HttpError::Body`] when the body can't be read, is over
+    /// [`MAX_BODY`](Self::MAX_BODY) bytes, was read before, or isn't UTF-8.
     pub async fn read_text(&mut self) -> Result<String, HttpError> {
         self.read_with(|body| {
             String::from_utf8(body).map_err(|error| BodyReason::NotUtf8(error.utf8_error()))
@@ -204,7 +210,10 @@ impl ErrorResponse {
 
     /// The body.
     ///
-    /// Fails with [`HttpError::Body`] when it can't be read.
+    /// # Errors
+    ///
+    /// Fails with [`HttpError::Body`] when the body can't be read, is over
+    /// [`MAX_BODY`](Self::MAX_BODY) bytes, or was read before.
     pub async fn read_bytes(&mut self) -> Result<Vec<u8>, HttpError> {
         self.read_with(Ok).await
     }

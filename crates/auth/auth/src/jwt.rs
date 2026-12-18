@@ -33,8 +33,12 @@ pub trait AccessTokenKey: Send + Sync {
     /// A token for `subject`, such as the user's id, with `payload`'s fields, issued at
     /// `now` to the second.
     ///
-    /// Fails when `subject` is empty, or `payload` doesn't serialize to a JSON object
-    /// or has a field named as a registered claim of a JWT, such as `aud`.
+    /// # Errors
+    ///
+    /// Fails with [`SignError::EmptySubject`] when `subject` is empty,
+    /// [`SignError::Payload`] or [`SignError::NotAnObject`] when `payload` doesn't
+    /// serialize to a JSON object, and [`SignError::RegisteredClaim`] when it has a
+    /// field named as a registered claim of a JWT, such as `aud`.
     ///
     /// # Panics
     ///
@@ -49,14 +53,16 @@ pub trait AccessTokenKey: Send + Sync {
     /// The claims of `token`, checked to be signed by this service and not expired at
     /// `now`.
     ///
+    /// `P` is read from the token's fields beside the registered claims, as serde reads
+    /// a `#[serde(flatten)]` field, so it can't hold a `u128` or an `i128`, and its
+    /// `#[serde(deny_unknown_fields)]` is ignored.
+    ///
+    /// # Errors
+    ///
     /// Fails with [`VerifyError::Invalid`] when the token isn't one this service
     /// signed, or its payload isn't `P`, and with [`VerifyError::Expired`] when it is
     /// but has expired. There is no leeway past its expiry, so a user sends a token
     /// that has just expired again after a refresh.
-    ///
-    /// `P` is read from the token's fields beside the registered claims, as serde reads
-    /// a `#[serde(flatten)]` field, so it can't hold a `u128` or an `i128`, and its
-    /// `#[serde(deny_unknown_fields)]` is ignored.
     fn verify<P: DeserializeOwned>(
         &self,
         token: &str,
@@ -67,6 +73,11 @@ pub trait AccessTokenKey: Send + Sync {
     /// a token that expired less than `grace` before `now`.
     ///
     /// For telling who sent a request, never for letting it in.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`verify`](Self::verify) does, except with [`VerifyError::Expired`]
+    /// only once the token expired at least `grace` before `now`.
     fn verify_lapsed<P: DeserializeOwned>(
         &self,
         token: &str,
@@ -88,6 +99,10 @@ pub struct Hs256AccessTokenKey {
 impl Hs256AccessTokenKey {
     /// The key for tokens signed with `secret`, naming `issuer` as the service that
     /// issued them, each lasting `ttl`.
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "U-DOC-SECTIONS: an AccessTokenSecret is never empty, so only a bug can panic"
+    )]
     pub fn new(secret: AccessTokenSecret, issuer: impl Into<String>, ttl: AccessTtl) -> Self {
         let issuer = issuer.into();
         let key = secret.expose().as_bytes();
@@ -337,9 +352,10 @@ pub mod testing {
     ///
     /// let key = TestAccessTokenKey::default();
     /// let now = Timestamp::now();
-    /// let issued = key.sign("user-7", &serde_json::json!({}), now).unwrap();
-    /// let claims = key.verify::<serde_json::Value>(issued.token.expose(), now).unwrap();
+    /// let issued = key.sign("user-7", &serde_json::json!({}), now)?;
+    /// let claims = key.verify::<serde_json::Value>(issued.token.expose(), now)?;
     /// assert_eq!(claims.subject, "user-7");
+    /// # Ok::<_, Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Debug, Clone)]
     pub struct TestAccessTokenKey(Hs256AccessTokenKey);

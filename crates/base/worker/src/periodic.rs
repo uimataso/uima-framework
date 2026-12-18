@@ -123,8 +123,18 @@ pub enum FirstRun {
 ///
 /// Once cancelled, it ends without waiting for the next run, and a run in progress
 /// finishes first, as long as [`Subsystem::run`] is awaited to the end; dropping it
-/// drops the run where it is. If that run fails, [`Subsystem::run`] gives its
-/// error.
+/// drops the run where it is.
+///
+/// # Errors
+///
+/// [`Subsystem::run`] fails when the run in progress at cancellation fails or
+/// panics, and when a [`CronSchedule`] has no time left to run, such as
+/// `0 0 30 2 *`, at the start or after a run.
+///
+/// # Panics
+///
+/// [`Subsystem::run`] panics when [`SystemClock`]'s `now` does, for a system clock
+/// outside jiff's range.
 pub struct Runner<J> {
     job: J,
     config: Config,

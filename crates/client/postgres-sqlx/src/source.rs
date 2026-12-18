@@ -42,6 +42,11 @@ impl<S: Source> Conn<'_, S> {
     /// Past 64 of them Postgres no longer caches them for the transaction, and every
     /// session's reads then look them up in `pg_subtrans`, so a use case writing many
     /// rows in one transaction writes them in one repo call rather than one per row.
+    ///
+    /// # Errors
+    ///
+    /// Fails with a [`Failure`] of the kind the database's error shows when the `BEGIN`
+    /// or `SAVEPOINT` fails.
     pub async fn begin(&mut self) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, Failure> {
         S::begin(&mut self.inner).await
     }

@@ -19,7 +19,10 @@ pub struct MemoryLockProvider {
 impl LockProvider for MemoryLockProvider {
     async fn try_acquire(&self, key: &LockKey, ttl: Ttl) -> PortResult<TryAcquire> {
         let now = Instant::now();
-        let mut leases = self.leases.lock().unwrap();
+        let mut leases = self
+            .leases
+            .lock()
+            .expect("a provider's lock isn't poisoned");
         if leases.get(key).is_some_and(|&(_, expires)| expires > now) {
             return Ok(TryAcquire::Busy);
         }
@@ -34,7 +37,10 @@ impl LockProvider for MemoryLockProvider {
 
     async fn extend(&self, leases: &[Lease]) -> PortResult<Vec<Extended>> {
         let now = Instant::now();
-        let mut held = self.leases.lock().unwrap();
+        let mut held = self
+            .leases
+            .lock()
+            .expect("a provider's lock isn't poisoned");
         let extended = leases
             .iter()
             .map(|lease| match held.get_mut(&lease.key) {
@@ -49,7 +55,10 @@ impl LockProvider for MemoryLockProvider {
     }
 
     async fn unlock(&self, lease: &Lease) -> PortResult<()> {
-        let mut leases = self.leases.lock().unwrap();
+        let mut leases = self
+            .leases
+            .lock()
+            .expect("a provider's lock isn't poisoned");
         if leases
             .get(&lease.key)
             .is_some_and(|&(token, _)| token == lease.token)

@@ -81,7 +81,11 @@ impl<'a> Var<'a> {
         self.env.value(self.name)
     }
 
-    /// The value, or an error when unset.
+    /// The value.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`EnvError`] when the variable is unset.
     pub fn required(self) -> Result<String, EnvError> {
         self.optional().ok_or_else(|| EnvError::unset(self.name))
     }
@@ -154,6 +158,10 @@ impl VarOr<'_> {
 
     /// Parses the value, or the default when unset, with `parse`.
     ///
+    /// # Errors
+    ///
+    /// Fails with [`EnvError`] when the variable is set and its value doesn't parse.
+    ///
     /// # Panics
     ///
     /// If the default doesn't parse, even when the variable is set.
@@ -181,22 +189,38 @@ pub struct Parsed<'a, T> {
 
 impl<T> Parsed<'_, T> {
     /// The value, or `default` when unset.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`EnvError`] when the value doesn't parse.
     pub fn or(self, default: T) -> Result<T, EnvError> {
         self.parsed.map(|value| value.unwrap_or(default))
     }
 
     /// The value, or `default()` when unset, for a default that is costly to build or
     /// only valid to build when needed.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`EnvError`] when the value doesn't parse.
     pub fn or_else(self, default: impl FnOnce() -> T) -> Result<T, EnvError> {
         self.parsed.map(|value| value.unwrap_or_else(default))
     }
 
     /// The value, or `None` when unset.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`EnvError`] when the value doesn't parse.
     pub fn optional(self) -> Result<Option<T>, EnvError> {
         self.parsed
     }
 
-    /// The value, or an error when unset.
+    /// The value.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`EnvError`] when the variable is unset or its value doesn't parse.
     pub fn required(self) -> Result<T, EnvError> {
         self.parsed?.ok_or_else(|| EnvError::unset(self.name))
     }
