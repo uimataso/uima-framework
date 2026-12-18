@@ -33,10 +33,10 @@ Many items need nothing more.
   - Lint: clippy's `too_long_first_doc_paragraph` rejects a first paragraph over about 200
     characters on a public module, type, function or other top-level item whose doc has a second
     paragraph.
-  - Review: look for a first paragraph of more than one sentence that is short, or on a method, a
-    trait item, a field, a variant, a private item, a crate's `lib.rs` doc or a doc of one
-    paragraph. Look for a first sentence that doesn't say what the item is or does, isn't in the
-    third person, or repeats the item's name.
+  - Review: look for a first paragraph of more than one sentence where the lint doesn't reach it,
+    that is one under about 200 characters, or one on a method, a trait item, a field, a variant, a
+    private item, a crate's `lib.rs` doc or a doc of one paragraph. Look for a first sentence that
+    doesn't say what the item is or does, isn't in the third person, or repeats the item's name.
 - **Example**:
 
   ```rust
@@ -261,9 +261,9 @@ propagates errors with `?`, not `unwrap`.
 ### U-CRATE-DOC: A crate's doc has a sentence, examples and features
 
 By default, a crate's `lib.rs` doc opens with one sentence of what the crate is for, then has
-`# Examples` with its common use, `# Features` listing what each feature adds, and a section only
-for what no single item holds, such as how several items fit together. A public module's doc opens
-with a sentence of what it holds, and leaves the examples to its items.
+`# Examples` with its common use and `# Features` listing what each feature adds. It adds a section
+only for what no single item holds, such as how several items fit together. A public module's doc
+opens with a sentence of what it holds, and leaves the examples to its items.
 
 - **Level**: should.
 - **Why**:
