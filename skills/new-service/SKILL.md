@@ -60,7 +60,7 @@ A flake sees only files git tracks, so `git add` each new file before running a 
    service with no HTTP server. Done when a binary from `nix build .#<service>` reports the sha that
    `nix run .#build-sha` prints.
 7. **Workflows.** Copy the example service's workflows for the host, then adjust names, registry and
-   deploy steps (U-ACTIONS-PIN, U-PUBLISH-JOBS, U-TAG-CONCURRENCY, U-CI-TIMEOUT):
+   deploy steps (U-ACTIONS-PIN, U-PUBLISH-JOBS, U-CI-TIMEOUT):
    - trigger on `push` and `workflow_dispatch`, with main's run skipping a push that changes no file
      the images are built from, through `paths-ignore`;
    - have the user create the registry and its push credential, as both need their account, such as
@@ -68,6 +68,9 @@ A flake sees only files git tracks, so `git add` each new file before running a 
      the registry's trust of GitHub's OIDC on GitHub;
    - run the publish and tag jobs only on main or a release tag, with an `if:` on the ref, as
      `workflow_dispatch` can start a run on any branch (U-PUBLISH-JOBS);
+   - put the jobs that move tags, with `move-tag` or a release's `tag-image`, in one `concurrency`
+     group, so two runs can't move a tag in the wrong order, and publish in a job of its own outside
+     it, so every commit on main still gets its images when a host drops a queued tag job;
    - give the tag and deploy jobs an `origin` they can read, as `is-tip`, `move-tag` and
      `wait-for-build` run `git ls-remote origin`;
    - on GitHub, limit the registry credentials to main and release tags, through an environment or
