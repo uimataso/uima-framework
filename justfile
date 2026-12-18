@@ -27,15 +27,15 @@ fmt:
     treefmt
 
 # check formatting without modifying files
-fmt-check:
+check-fmt:
     treefmt --fail-on-change
 
 # lint (warnings are errors)
-lint:
+check-lint:
     cargo clippy --workspace --all-targets --all-features -- -D warnings
 
-# static checks: formatting + lint; `just check test` before a commit
-check: fmt-check lint
+# every check-* recipe, the static checks; `just check test` before a commit
+check: check-fmt check-lint
 
 # mutation testing: break the code in small ways and check a test fails;
 # slower than `test`, so it isn't part of `check` or CI
