@@ -2,11 +2,8 @@
 
 ## Where tests live
 
-A module's tests sit in the module, where they can reach its private items.
-
-Code a crate can't test from inside, such as a proc macro's expansion, is tested in `tests/` at the
-crate root. Which other tests go there, such as one that uses a crate as an app does or builds it
-with a feature on, is still settling.
+A module's tests sit in the module, where they can reach its private items. A test of what another
+crate sees sits in `tests/` at the crate root.
 
 ### U-TESTS-MODULE: Tests live in the module's `tests` submodule
 
@@ -27,9 +24,9 @@ the file. Its `testing` and `contract` modules grow the same way.
   - A file's submodules are listed in one place, so a reader finds `tests` with the rest.
   - Cost: moving a suite to a file as it grows is a change of its own.
 - **How to check**: manual.
-  - Review: look for tests outside the module they test, a suite, `testing` or `contract` moved to a
-    file while still small enough to stay inline, a `tests/` with no `mod.rs`, and a `mod tests;`
-    below the file's items.
+  - Review: look for tests outside the module they test, other than U-TESTS-OUTSIDE's, a suite,
+    `testing` or `contract` moved to a file while still small enough to stay inline, a `tests/` with
+    no `mod.rs`, and a `mod tests;` below the file's items.
 - **Exceptions**: another kind of test, such as proptest's `props` or a `shadowed` module that only
   has to compile, sits at the end of the file, after an inline `tests`.
 - **Example**:
@@ -46,6 +43,39 @@ the file. Its `testing` and `contract` modules grow the same way.
   mod tests;
 
   pub fn parse(input: &str) -> Result<Config, ParseError> { ... }
+  ```
+
+### U-TESTS-OUTSIDE: Test what another crate sees in the crate root's `tests/`
+
+By default, a test whose point is what another crate sees goes in `tests/` at the crate root, with a
+file per topic, such as a test of a proc macro's expansion, of what a feature makes public, or of
+the API as an app imports it. Every other test lives in its module (U-TESTS-MODULE).
+
+- **Level**: should.
+- **Why**:
+  - `tests/` builds as a crate of its own, which sees only the public items, behind the features the
+    build turns on, so the test fails where an app would.
+  - Cost: a crate's tests sit in two places.
+- **How to check**: manual.
+  - Review: look for a file in `tests/` that tests private behavior through the public items and
+    could live in its module, and for a module test of a macro's expansion or a feature's gate.
+- **Example**:
+
+  ```rust
+  // Bad: in src/testing.rs, which still passes when LogCapture isn't `pub`
+  #[cfg(test)]
+  mod tests {
+      #[test]
+      fn the_testing_feature_exposes_log_capture() { ... }
+  }
+
+  // Good: tests/testing.rs, built only with the feature, as an app's tests use it
+  #![cfg(feature = "testing")]
+
+  use uima_log_tracing_subscriber::testing::LogCapture;
+
+  #[test]
+  fn the_testing_feature_exposes_log_capture() { ... }
   ```
 
 ### U-TESTS-PARENT: Tests that span modules go in their common parent
