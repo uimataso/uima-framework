@@ -20,6 +20,7 @@ Every project's `justfile` has these recipes, and adds its own (such as `run`) b
 
 A recipe for one kind of check or test is named `check-*` or `test-*`, and `check` or `test` runs
 it. `nix flake check` also runs `cargo doc` with rustdoc's warnings as errors, in its `doc` check,
+checks the characters in text and the test files, in its `text-chars` and `testing-files` checks,
 and builds a service.
 
 ### U-RECIPES: A project has the shared recipes

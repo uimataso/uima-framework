@@ -429,9 +429,9 @@ Never use emoji in text.
 - **Why**:
   - Emoji are decoration, and add no meaning.
 - **How to check**: partly automated.
-  - CI (this repo only): the `test-text-chars` flake check fails on an emoji in a Markdown file
-    outside code, or in a comment line of code or of another file commented with `#`, such as the
-    `justfile`, outside backticks.
+  - CI: the `text-chars` flake check fails on an emoji in a Markdown file outside code, or in a
+    comment line of code or of another file commented with `#`, such as the `justfile`, outside
+    backticks.
   - Review: look for emoji where the check doesn't look:
     - in a trailing or block comment, or a file the check doesn't read;
     - in backticks or a code block, unless it's a value the code handles;
@@ -452,9 +452,9 @@ Never use em or en dashes in text, or `--` in a sentence.
 - **Why**:
   - A comma, semicolon or parentheses reads better.
 - **How to check**: partly automated.
-  - CI (this repo only): the `test-text-chars` flake check fails on `—` or `–` in a Markdown file
-    outside code, or in a comment line of code or of another file commented with `#`, such as the
-    `justfile`, outside backticks.
+  - CI: the `text-chars` flake check fails on `—` or `–` in a Markdown file outside code, or in a
+    comment line of code or of another file commented with `#`, such as the `justfile`, outside
+    backticks.
   - Review: look for `--` in a sentence, and for `—` or `–` where the check doesn't look:
     - in a trailing or block comment, or a file the check doesn't read;
     - in backticks or a code block, unless it's a value the code handles;
@@ -514,9 +514,9 @@ Always use straight quotes and `...`, never curly quotes or the ellipsis charact
   - Code needs straight quotes, and tools that turn them curly often get it wrong.
   - In review it's hard to see whether a mark is straight or curly.
 - **How to check**: partly automated.
-  - CI (this repo only): the `test-text-chars` flake check fails on `‘`, `’`, `“`, `”` or `…` in a
-    Markdown file outside code, or in a comment line of code or of another file commented with `#`,
-    such as the `justfile`, outside backticks.
+  - CI: the `text-chars` flake check fails on `‘`, `’`, `“`, `”` or `…` in a Markdown file outside
+    code, or in a comment line of code or of another file commented with `#`, such as the
+    `justfile`, outside backticks.
   - Review: look for them where the check doesn't look:
     - in a trailing or block comment, or a file the check doesn't read;
     - in backticks or a code block, unless it's a value the code handles;
