@@ -17,7 +17,8 @@ writeShellApplication {
     findutils
     gawk
   ];
-  runtimeEnv.LC_ALL = "C";
+  # UTF-8, so awk measures a cell in characters, as prettier does.
+  runtimeEnv.LC_ALL = "C.UTF-8";
   text = ''
     index=docs/rules/index.md
 
@@ -43,6 +44,8 @@ writeShellApplication {
           }
           n++
           cell[n, 1] = id
+          # A `|` would end the cell.
+          gsub(/\|/, "\\|", title)
           cell[n, 2] = title
           cell[n, 3] = level
           cell[n, 4] = check
@@ -51,12 +54,31 @@ writeShellApplication {
         }
         FNR == 1 {
           flush()
+          fence = ""
           name = FILENAME
           sub(/.*\//, "", name)
           link = "[" name "](" (FILENAME ~ /^docs\/rules\// ? name : "../" name) ")"
         }
-        /^### U-[A-Z0-9-]+: / {
-          flush()
+        # A fence opens a code block, and one of the same character at least
+        # as long closes it; a heading inside it is an example.
+        match($0, /^(```+|~~~+)/) {
+          run = substr($0, RSTART, RLENGTH)
+          if (fence == "") {
+            fence = run
+          } else if (substr(run, 1, 1) == substr(fence, 1, 1) && length(run) >= length(fence)) {
+            fence = ""
+          }
+          next
+        }
+        fence != "" { next }
+        # Any heading ends a rule.
+        /^#+ / { flush() }
+        /^#+ *U-/ && !/^### U-[A-Z0-9-]+: ./ {
+          printf "rule-index: %s:%d: a rule heading not of the form `### U-<ID>: <title>`\n", FILENAME, FNR > "/dev/stderr"
+          failed = 1
+          next
+        }
+        /^### U-/ {
           id = $2
           sub(/:$/, "", id)
           title = $0
@@ -65,7 +87,6 @@ writeShellApplication {
           check = ""
           next
         }
-        /^### / { flush() }
         id != "" && /^- \*\*Level\*\*: / {
           level = $0
           sub(/^- \*\*Level\*\*: /, "", level)

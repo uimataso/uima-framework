@@ -1165,8 +1165,11 @@ in
       '';
 
   # The index lists each rule of docs/rules/, in name order, then of the
-  # architecture, but not README's example; `--check` passes on it and fails
-  # on an index that differs, and a rule with no Level fails the build.
+  # architecture, but not README's example or one in a code block. A rule ends
+  # at any heading, and has a `|` escaped and its width counted in
+  # characters. `--check` passes on the index and fails on
+  # one that differs, and a rule with no Level or How to check, or a heading
+  # like a rule's that isn't one, fails the build.
   test-rule-index-builds =
     let
       ruleIndex = lib.getExe (pkgs.callPackage ./rule-index.nix { });
@@ -1182,6 +1185,7 @@ in
         | -------- | ------------------- | -------- | ---------------- | ------------------------------------- |
         | U-A      | Do `a`              | must     | manual           | [a.md](a.md)                          |
         | U-B-2    | Do b                | should   | partly automated | [b.md](b.md)                          |
+        | U-C-PIPE | Use `a\|b` or café  | must     | manual           | [c.md](c.md)                          |
         | U-FW-ARC | Lay crates out well | consider | automated        | [architecture.md](../architecture.md) |
       '';
     in
@@ -1191,6 +1195,7 @@ in
       printf '%s\n' '### U-EXAMPLE: An example' "" '- **Level**: must.' '- **How to check**: manual.' > docs/rules/README.md
       printf '%s\n' '### U-B-2: Do b' "" '- **Level**: should.' '- **How to check**: partly automated.' > docs/rules/b.md
       printf '%s\n' '# A' "" '### U-A: Do `a`' "" '- **Level**: must.' '- **How to check**: manual.' "" '### Not a rule' "" '- **Level**: should.' > docs/rules/a.md
+      printf '%s\n' '### U-C-PIPE: Use `a|b` or café' "" '- **Level**: must.' '- **How to check**: manual.' "" '```markdown' '### U-FENCED: An example' '- **Level**: should.' '```' "" '## Later' "" '- **Level**: should.' > docs/rules/c.md
       printf '%s\n' '### U-FW-ARC: Lay crates out well' "" '- **Level**: consider.' '- **How to check**: automated.' > docs/architecture.md
       ${ruleIndex} > ../out
       diff ${expected} ../out
@@ -1201,11 +1206,17 @@ in
       ${ruleIndex} --check > ../out 2>&1 || status=$?
       [[ $status == 1 ]]
       grep -qF 'run `just rule-index`' ../out
-      printf '%s\n' '### U-C: Do c' "" '- **How to check**: manual.' >> docs/rules/b.md
+      printf '%s\n' '###U-F: Do f' > docs/rules/d.md
       status=0
       ${ruleIndex} > ../out 2>&1 || status=$?
       [[ $status == 1 ]]
-      grep -qF 'U-C has no Level or How to check' ../out
+      grep -qF 'docs/rules/d.md:1: a rule heading not of the form' ../out
+      printf '%s\n' '### U-D: Do d' "" '- **How to check**: manual.' '### U-E: Do e' "" '- **Level**: must.' > docs/rules/d.md
+      status=0
+      ${ruleIndex} > ../out 2>&1 || status=$?
+      [[ $status == 1 ]]
+      grep -qF 'U-D has no Level or How to check' ../out
+      grep -qF 'U-E has no Level or How to check' ../out
       touch $out
     '';
 
