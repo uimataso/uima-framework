@@ -150,6 +150,40 @@ or config, and turn it back into a primitive only where it leaves.
   pub async fn redeem(&self, code: &InviteCode, now: Timestamp) -> Result<(), RedeemError> { ... }
   ```
 
+## Errors
+
+### U-ERROR-VARIANT: Name an error variant for what is wrong
+
+By default, an error variant's name says what is wrong, such as `TooLong` or `NoHost`, not only
+which part is wrong, such as `Length` or `Host`.
+
+- **Level**: should.
+- **Why**:
+  - A caller matching on the variant reads what went wrong without opening its doc, as with std's
+    `IntErrorKind::InvalidDigit` or `io::ErrorKind::UnexpectedEof`.
+  - Cost: a longer name.
+- **How to check**: manual.
+  - Review: look for a variant named by a bare noun for a part of the input, such as `Char`,
+    `Format` or `Scheme`.
+- **Exceptions**: a variant that wraps another error is named for where that error comes from, such
+  as `Rule(R)` or `Payload(serde_json::Error)`, as the wrapped error says what is wrong.
+- **Example**:
+
+  ```rust
+  // Bad: names the part
+  pub enum InviteCodeError {
+      Length { received: usize },
+      Char { at: usize },
+  }
+
+  // Good: says what is wrong
+  pub enum InviteCodeError {
+      TooShort { received: usize },
+      TooLong { received: usize },
+      DisallowedChar { at: usize },
+  }
+  ```
+
 ## Time
 
 The example below follows U-TIME-TYPES.

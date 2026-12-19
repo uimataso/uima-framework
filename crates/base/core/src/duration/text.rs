@@ -18,10 +18,10 @@ use jiff::{SignedDuration, Span, SpanRelativeTo, SpanRound, Unit};
 ///
 /// # Errors
 ///
-/// Fails with [`InvalidDuration::Format`] when `s` isn't a length of time,
+/// Fails with [`InvalidDuration::NotADuration`] when `s` isn't a length of time,
 /// [`InvalidDuration::Negative`] when it is negative, and
-/// [`InvalidDuration::Calendar`] when it is in months or years, which have no fixed
-/// length.
+/// [`InvalidDuration::InMonthsOrYears`] when it is in months or years, which have
+/// no fixed length.
 #[expect(
     clippy::disallowed_types,
     reason = "U-TIME-TYPES: jiff parses days and weeks only into its own Span"
@@ -31,13 +31,13 @@ pub fn parse_duration(s: &str) -> Result<Duration, InvalidDuration> {
     if s == "0" {
         return Ok(Duration::ZERO);
     }
-    let span: Span = s.parse().map_err(|_| InvalidDuration::Format)?;
+    let span: Span = s.parse().map_err(|_| InvalidDuration::NotADuration)?;
     if span.get_years() != 0 || span.get_months() != 0 {
-        return Err(InvalidDuration::Calendar);
+        return Err(InvalidDuration::InMonthsOrYears);
     }
     let duration = span
         .to_duration(SpanRelativeTo::days_are_24_hours())
-        .map_err(|_| InvalidDuration::Format)?;
+        .map_err(|_| InvalidDuration::NotADuration)?;
     // A negative span gives a negative duration, which std's can't hold.
     Duration::try_from(duration).map_err(|_| InvalidDuration::Negative)
 }
@@ -49,19 +49,19 @@ pub fn parse_duration(s: &str) -> Result<Duration, InvalidDuration> {
 #[non_exhaustive]
 pub enum InvalidDuration {
     /// It isn't a length of time, such as `30s`, `1h 30m` or `PT30S`.
-    Format,
+    NotADuration,
     /// It's below zero.
     Negative,
     /// It's in months or years, which have no fixed length.
-    Calendar,
+    InMonthsOrYears,
 }
 
 impl std::fmt::Display for InvalidDuration {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::Format => "isn't a length of time such as `30s`, `1h 30m` or `PT30S`",
+            Self::NotADuration => "isn't a length of time such as `30s`, `1h 30m` or `PT30S`",
             Self::Negative => "can't be negative",
-            Self::Calendar => "can't be in months or years, which have no fixed length",
+            Self::InMonthsOrYears => "can't be in months or years, which have no fixed length",
         })
     }
 }
@@ -167,7 +167,10 @@ mod tests {
     #[test]
     fn not_a_duration_is_a_format_error() {
         for s in ["", " ", "00", "30", "abc", "30 parsecs", "1h-", "1.5.5s"] {
-            check!(parse_duration(s) == Err(InvalidDuration::Format), "{s:?}");
+            check!(
+                parse_duration(s) == Err(InvalidDuration::NotADuration),
+                "{s:?}"
+            );
         }
     }
 
@@ -181,16 +184,19 @@ mod tests {
     #[test]
     fn months_and_years_are_refused() {
         for s in ["1mo", "1y", "P1M", "1y 1d"] {
-            check!(parse_duration(s) == Err(InvalidDuration::Calendar), "{s}");
+            check!(
+                parse_duration(s) == Err(InvalidDuration::InMonthsOrYears),
+                "{s}"
+            );
         }
     }
 
     #[test]
     fn each_error_has_its_own_message() {
         let messages = [
-            InvalidDuration::Format,
+            InvalidDuration::NotADuration,
             InvalidDuration::Negative,
-            InvalidDuration::Calendar,
+            InvalidDuration::InMonthsOrYears,
         ]
         .map(|e| e.to_string());
 
@@ -313,7 +319,7 @@ mod props {
         let written = format!("{n}{unit} {days}d");
         prop_assert_eq!(
             parse_duration(&written),
-            Err(InvalidDuration::Calendar),
+            Err(InvalidDuration::InMonthsOrYears),
             "{}",
             written
         );

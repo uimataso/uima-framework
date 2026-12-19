@@ -15,7 +15,7 @@ uima_core::text!(
     chars = |c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_',
     rule: TablePrefixErrorKind = |s| {
         if !s.starts_with(|c: char| c.is_ascii_lowercase()) {
-            Err(TablePrefixErrorKind::Start)
+            Err(TablePrefixErrorKind::NoLeadingLetter)
         } else if s == "sqlite" || s.starts_with("sqlite_") {
             Err(TablePrefixErrorKind::Reserved)
         } else {
@@ -36,7 +36,7 @@ impl TablePrefix {
 pub enum TablePrefixErrorKind {
     /// Starts with a digit or `_`, where a name SQLite reads unquoted starts with a
     /// letter.
-    Start,
+    NoLeadingLetter,
     /// Is `sqlite` or starts with `sqlite_`, which would name tables as SQLite names
     /// its own.
     Reserved,
@@ -45,7 +45,7 @@ pub enum TablePrefixErrorKind {
 impl fmt::Display for TablePrefixErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Start => f.write_str("must start with a lowercase letter"),
+            Self::NoLeadingLetter => f.write_str("must start with a lowercase letter"),
             Self::Reserved => f.write_str(
                 "can't be 'sqlite' or start with 'sqlite_', names SQLite keeps for itself",
             ),
