@@ -108,13 +108,14 @@ writeShellApplication {
     # a testdata/. grep -r without a directory reads the current one, and
     # prints paths without `./`.
     test_files() {
-      matches -rnE --include='*.rs' '^[[:space:]]*#\[[[:space:]]*(path[[:space:]]*[]=]|cfg_attr\(.*[(,][[:space:]]*path[[:space:]]*=)' | sort -t: -k1,1 -k2,2n |
+      matches -rnE --include='*.rs' -e '^[[:space:]]*#\[[[:space:]]*(path[[:space:]]*[]=]|cfg_attr\(.*[(,][[:space:]]*path[[:space:]]*=)' | sort -t: -k1,1 -k2,2n |
         sed -E 's/^([^:]*:[0-9]*):.*/U-NO-TEST-PATH: \1: a #[path] attribute/'
       find . -type f \( -name '*_test.rs' -o -name '*_tests.rs' \) -printf '%P\n' | sort |
         sed 's/.*/U-NO-TEST-PATH: &: tests in a file named for a topic/'
-      mapfile -t testdata < <(find . -type d -name testdata -printf '%P\n')
+      # A testdata/ inside another is read with the outer one.
+      mapfile -t testdata < <(find . -type d -name testdata -printf '%P\n' -prune)
       if ((''${#testdata[@]} > 0)); then
-        matches -rlE -e '-----BEGIN [A-Z ]*PRIVATE KEY[A-Z ]*-----' "''${testdata[@]}" | sort |
+        matches -rlE -e '-----BEGIN [A-Z ]*PRIVATE KEY[A-Z ]*-----' -- "''${testdata[@]}" | sort |
           while read -r file; do
             if [[ ''${file##*/} != test-only-* ]]; then
               echo "U-TEST-ONLY-KEY: $file: a private key not named test-only-*"

@@ -667,6 +667,20 @@ let
         b = pkgs.writeShellScript "stream-b" "echo image-b";
       };
     };
+
+  # A project with a dash and a misnamed key, written here, as this repo's
+  # own checks would fail on it as a file.
+  ruleFixture = pkgs.runCommand "rule-fixture" { } ''
+    mkdir -p $out/testdata
+    printf 'a \xe2\x80\x94 b\n' > $out/README.md
+    printf -- '-----BEGIN PRIVATE KEY-----\n' > $out/testdata/key.pem
+  '';
+  ruleProject = uimaLib.mkRustProject {
+    self.outPath = ruleFixture;
+    inherit (pkgs.stdenv.hostPlatform) system;
+    name = "warning";
+    root = ./tests/warning;
+  };
 in
 {
   test-lib =
@@ -1029,6 +1043,7 @@ in
         put docs/tilde.md '```\n~~~\n\xe2\x80\x94\n```\n\xe2\x80\x94\n'
         put docs/a0.md '```\nx\n'
         put docs/a1.md '\xe2\x80\x94\n'
+        put docs/rules/docs.md '\xe2\x80\x94\n'
         put docs/zh-TW/a.md '\xe2\x80\x94\n'
         put src/a.rs '// a \xe2\x80\x93 b\n    /// it\xe2\x80\x99s\n//! wait\xe2\x80\xa6\n'
         put a.nix '  # a \xe2\x80\x94 b\n'
@@ -1060,6 +1075,7 @@ in
         U-NO-EMOJI: docs/b.zh-TW.md:1: an emoji
         U-NO-DASH: docs/crlf.md:4: an em or en dash
         U-NO-DASH: docs/list.md:6: an em or en dash
+        U-NO-DASH: docs/rules/docs.md:1: an em or en dash
         U-NO-DASH: docs/tilde.md:5: an em or en dash
         U-NO-DASH: docs/zh-TW/a.md:1: an em or en dash
         U-NO-DASH: justfile:1: an em or en dash
@@ -1097,6 +1113,7 @@ in
         put crates/a/b/testdata/a-test-only-key.pem '-----BEGIN PRIVATE KEY-----\n'
         put src/lib.rs '#[path = "x.rs"]\nmod a;\n'
         put testdata/key.pem '-----BEGIN PRIVATE KEY-----\n'
+        put testdata/sub/testdata/key.pem '-----BEGIN PRIVATE KEY-----\n'
         put crates/app/testdata/key.pem '-----BEGIN PRIVATE KEY-----\n'
       ''
       ''
@@ -1117,6 +1134,7 @@ in
         U-TEST-ONLY-KEY: crates/a/b/testdata/only-test-key.pem: a private key not named test-only-*
         U-TEST-ONLY-KEY: crates/app/testdata/key.pem: a private key not named test-only-*
         U-TEST-ONLY-KEY: testdata/key.pem: a private key not named test-only-*
+        U-TEST-ONLY-KEY: testdata/sub/testdata/key.pem: a private key not named test-only-*
       '';
 
   # A crate in crates/<group>/ records its migrations in
@@ -1202,6 +1220,10 @@ in
         name = "warning";
         root = ./tests/warning;
       }).checks.doc;
+
+  # A project's text-chars and testing-files checks read its own files.
+  test-text-chars = failsWith "U-NO-DASH: README.md:1" ruleProject.checks.text-chars;
+  test-testing-files = failsWith "U-TEST-ONLY-KEY: testdata/key.pem" ruleProject.checks.testing-files;
 
   # The dev shell's pkg-config finds the `nativeLibs`, and only them.
   test-dev-shell =
