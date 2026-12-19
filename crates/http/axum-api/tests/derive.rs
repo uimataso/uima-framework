@@ -1,4 +1,4 @@
-//! `#[derive(IntoResponse)]` from an app's side.
+// `#[derive(IntoResponse)]` from an app's side.
 
 use axum::body::Body;
 use axum::http::StatusCode;

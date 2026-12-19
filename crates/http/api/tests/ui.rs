@@ -1,4 +1,4 @@
-//! The compile errors of `#[derive(ApiError)]`, with where they point.
+// The compile errors of `#[derive(ApiError)]`, with where they point.
 
 #[test]
 fn ui() {

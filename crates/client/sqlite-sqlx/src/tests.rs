@@ -1,4 +1,4 @@
-//! Tests of opening and migrating.
+// Tests of opening and migrating.
 
 use std::time::Duration;
 

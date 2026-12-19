@@ -1,4 +1,4 @@
-//! The compile errors, with where they point.
+// The compile errors, with where they point.
 
 #[test]
 fn ui() {
