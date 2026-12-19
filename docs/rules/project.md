@@ -203,9 +203,9 @@ A project's `[workspace.lints]` is a copy of this repo's in [`Cargo.toml`](../..
 
 ### U-CLIPPY-TOML: `clippy.toml` bans what the framework replaces
 
-A project's `clippy.toml` has the `disallowed-macros` below, plus the lists that each framework
-crate it uses gives in the `# Clippy` section of its crate doc. Entries for the same key, such as
-two crates' `disallowed-types`, go in one list.
+A project's `clippy.toml` has the lists that each framework crate it uses gives in the `# Clippy`
+section of its crate doc. Entries for the same key, such as two crates' `disallowed-types`, go in
+one list.
 
 - **Level**: must.
 - **Why**:
@@ -216,13 +216,12 @@ two crates' `disallowed-types`, go in one list.
   - Review: look for a project whose `clippy.toml` lacks an entry from, or changes an entry of, the
     `# Clippy` list of a crate it uses.
 - **Exceptions**: this repo's crates that implement those wrappers need the banned items, so its
-  `clippy.toml` has `disallowed-macros` and `uima-time`'s list, with an `expect` where a crate needs
-  a banned time item, but not the other crates' lists.
+  `clippy.toml` has `uima-testing`'s and `uima-time`'s lists, with an `expect` where a crate needs a
+  banned time item, but not the other crates' lists.
 - **Example**:
 
   ```toml
-  # A test asserts with uima_testing::check!. std's assert! stays allowed, since the code and the
-  # framework's macros check invariants with it, and the lint can't tell a test from the code.
+  # uima-testing's list, for a project whose tests use it.
   disallowed-macros = [
     { path = "std::assert_eq", reason = "U-CHECK: use uima_testing::check" },
     { path = "std::assert_ne", reason = "U-CHECK: use uima_testing::check" },

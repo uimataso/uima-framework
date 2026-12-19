@@ -1,6 +1,7 @@
 # U-DOC-LINKS: names doc_markdown takes without backticks, beside clippy's defaults ("..")
 doc-valid-idents = ["OpenAPI", "OpenID", "PgBouncer", ".."]
 
+# uima-testing's # Clippy list
 disallowed-macros = [
   { path = "std::assert_eq", reason = "U-CHECK: use uima_testing::check" },
   { path = "std::assert_ne", reason = "U-CHECK: use uima_testing::check" },

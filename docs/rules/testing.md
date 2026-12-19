@@ -128,8 +128,8 @@ Tests assert with `uima_testing::check!` and `uima_testing::assert!`, never `std
   - Cost: code after a failed `check!` still runs, so use `assert!` where the lines after it depend
     on it holding.
 - **How to check**: partly automated.
-  - Lint: clippy's `disallowed-macros` in `clippy.toml` rejects `std::assert_eq!` and
-    `std::assert_ne!`.
+  - Lint: clippy's `disallowed-macros`, from `uima-testing`'s `# Clippy` list (U-CLIPPY-TOML),
+    rejects `std::assert_eq!` and `std::assert_ne!`.
   - Review: look in tests for `assert!` without `uima_testing::assert` in scope, which the lint
     can't reject since code outside tests checks invariants with it.
 - **Exceptions**: a doc example asserts with std's macros, which every reader knows, since it shows
