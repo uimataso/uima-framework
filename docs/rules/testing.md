@@ -4,9 +4,10 @@
 
 A module's tests sit in the module, where they can reach its private items.
 
-Code a crate can't test from inside, such as a proc macro's expansion, is tested in `tests/` at the
-crate root. Which other tests go there, such as one that uses a crate as an app does or builds it
-with a feature on, is still settling.
+A crate root's `tests/` holds a proc macro's expansion and compile-error tests, which
+U-TESTS-MODULE's Exceptions name. Any other test there departs from U-TESTS-MODULE or
+U-TESTS-PARENT, so its file's opening comment says why, as
+`crates/log/tracing-subscriber/tests/testing.rs` does.
 
 ### U-TESTS-MODULE: Tests live in the module's `tests` submodule
 
@@ -28,10 +29,13 @@ the file. Its `testing` and `contract` modules grow the same way.
   - Cost: moving a suite to a file as it grows is a change of its own.
 - **How to check**: manual.
   - Review: look for tests outside the module they test, a suite, `testing` or `contract` moved to a
-    file while still small enough to stay inline, a `tests/` with no `mod.rs`, and a `mod tests;`
-    below the file's items.
-- **Exceptions**: another kind of test, such as proptest's `props` or a `shadowed` module that only
-  has to compile, sits at the end of the file, after an inline `tests`.
+    file while still small enough to stay inline, a module's `tests/` with no `mod.rs`, and a
+    `mod tests;` below the file's items.
+- **Exceptions**:
+  - Another kind of test, such as proptest's `props` or a `shadowed` module that only has to
+    compile, sits at the end of the file, after an inline `tests`.
+  - A proc macro's expansion as an app writes it, and its compile errors, are tested in `tests/` at
+    the crate root, since inside the crate the macro can't be used or names the crate as `crate`.
 - **Example**:
 
   ```rust
@@ -69,9 +73,8 @@ Never place tests in sibling files named by topic (`<topic>_test.rs`) or with `#
 - **Why**:
   - Tests are found only through a module's `tests`, so a reader never searches for them.
 - **How to check**: partly automated.
-  - CI (this repo only): the `test-test-files` flake check fails on a file named `*_test.rs` or
-    `*_tests.rs`, or a line in `crates/` starting with a `path` attribute or a `cfg_attr` that sets
-    `path`.
+  - CI: the `testing-files` flake check fails on a file named `*_test.rs` or `*_tests.rs`, or a line
+    of a `.rs` file starting with a `path` attribute or a `cfg_attr` that sets `path`.
   - Review: look for a new file of tests named for a topic some other way, and for a `path`
     attribute that doesn't start its line or a `cfg_attr` split across lines.
 
@@ -108,10 +111,10 @@ A key or credential in `testdata/` is named `test-only-*`.
 - **Why**:
   - It reads as one no service trusts.
 - **How to check**: partly automated.
-  - CI (this repo only): the `test-test-files` flake check fails on a file in a crate's `testdata/`
-    holding a PEM private key whose name doesn't start with `test-only-`.
+  - CI: the `testing-files` flake check fails on a file in any `testdata/` holding a PEM private key
+    whose name doesn't start with `test-only-`.
   - Review: look at the name of a new key or credential file in `testdata/` in another format, such
-    as a JWK or a token, and of a new key in a `testdata/` elsewhere.
+    as a JWK or a token.
 
 ## Assertions
 

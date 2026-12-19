@@ -67,7 +67,9 @@
           nixpkgs.lib.filesystem.listFilesRecursive ./crates
         );
         crates = map nixpkgs.lib.importTOML cargoTomls;
-        roleViolations = import ./nix/crate-roles.nix { inherit (nixpkgs) lib; } crates;
+        roleViolations = import ./nix/crate-roles.nix {
+          inherit (nixpkgs) lib;
+        } ((nixpkgs.lib.importTOML ./Cargo.toml).workspace.dependencies) crates;
         dirViolations = import ./nix/crate-dirs.nix { inherit (nixpkgs) lib; } (
           map (path: {
             dir = nixpkgs.lib.removePrefix "./" (nixpkgs.lib.path.removePrefix ./. (dirOf path));
@@ -102,9 +104,7 @@
                 pkgs.runCommand "test-crate-dirs" { } "touch $out"
               else
                 throw "crates break their directories:\n${nixpkgs.lib.concatLines dirViolations}";
-            # The rules nix/rule-checks.nix finds a break of.
-            test-text-chars = ruleCheck "test-text-chars" "text";
-            test-test-files = ruleCheck "test-test-files" "test-files";
+            # U-FW-MIGRATIONS-TABLE, which nix/rule-checks.nix finds a break of.
             test-migrations-tables = ruleCheck "test-migrations-tables" "migrations-tables";
             # Each crate opts in to the workspace's lints, which cargo doesn't ask for.
             test-crate-lints =

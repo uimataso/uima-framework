@@ -34,8 +34,15 @@ check-fmt:
 check-lint:
     cargo clippy --workspace --all-targets --all-features -- -D warnings
 
+# the text and test file checks of the docs and testing rules, built by nix
+check-text:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    checks=".#checks.$(nix eval --impure --raw --expr builtins.currentSystem)"
+    nix build --no-link -L "$checks.text-chars" "$checks.testing-files"
+
 # every check-* recipe, the static checks; `just check test` before a commit
-check: check-fmt check-lint
+check: check-fmt check-lint check-text
 
 # mutation testing: break the code in small ways and check a test fails;
 # slower than `test`, so it isn't part of `check` or CI
