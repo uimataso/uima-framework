@@ -185,13 +185,12 @@ impl<S: TaskStore, H: Handler> Subsystem for Worker<S, H> {
     async fn run(self, cancel: CancelToken) -> anyhow::Result<()> {
         let task_kind = H::Task::KIND.as_str();
         let shared = self.shared;
-        let lease = shared.config.timeout.get() + LEASE_MARGIN;
         let mut running = JoinSet::new();
         info!(task_kind, "started");
 
         // Beside the claims, so a slow read holds up none.
         let stats = shared.record_stats_until(&cancel);
-        let claims = shared.claim_until(&mut running, lease, &cancel);
+        let claims = shared.claim_until(&mut running, &cancel);
         tokio::join!(stats, claims);
 
         // Each ends by the end of its claim.
@@ -211,12 +210,69 @@ struct Shared<S, H> {
 }
 
 impl<S: TaskStore, H: Handler> Shared<S, H> {
-    /// Claims up to `limit` due tasks for `lease`, or none when the claim fails or
-    /// isn't answered within [`CLAIM_TIMEOUT`], which it logs.
-    async fn claim(&self, limit: u32, lease: Duration) -> Vec<ClaimedTask> {
+    /// How long a claim lasts: the task's timeout, and the margin past it for writing
+    /// what came of its run.
+    fn lease(&self) -> Duration {
+        self.config.timeout.get() + LEASE_MARGIN
+    }
+
+    /// Claims due tasks whenever `running` has room for them, and runs each in it,
+    /// until `cancel`.
+    async fn claim_until(self: &Arc<Self>, running: &mut JoinSet<()>, cancel: &CancelToken) {
+        let task_kind = H::Task::KIND.as_str();
+        let mut next_claim = Instant::now();
+        loop {
+            // Each task that ended since, as during a claim, makes room for a task that
+            // came due.
+            while let Some(settled) = running.try_join_next() {
+                log_panic(task_kind, settled);
+                next_claim = Instant::now();
+            }
+            if cancel.is_cancelled() {
+                break;
+            }
+            let now = Instant::now();
+            // It runs the concurrency at most, which fits a `u32`, unless a store claims
+            // more than asked.
+            let room = self
+                .config
+                .concurrency
+                .get()
+                .saturating_sub(running.len() as u32);
+            if room > 0 && now >= next_claim {
+                let claim = self.claim(room).until_cancelled(cancel);
+                let Some(claimed) = claim.await else {
+                    continue;
+                };
+                // Fewer than it had room for, so none was left due, or it failed.
+                let answered = Instant::now();
+                next_claim = match claimed.len() == room as usize {
+                    true => answered,
+                    false => answered + self.config.poll.get(),
+                };
+                for task in claimed {
+                    running.spawn(Arc::clone(self).settle(task, now));
+                }
+                continue;
+            }
+            tokio::select! {
+                () = cancel.cancelled() => {}
+                Some(settled) = running.join_next() => {
+                    log_panic(task_kind, settled);
+                    // Its room may take a task that came due since.
+                    next_claim = Instant::now();
+                }
+                () = tokio::time::sleep_until(next_claim), if room > 0 => {}
+            }
+        }
+    }
+
+    /// Claims up to `limit` due tasks for a [`lease`](Self::lease), or none when the
+    /// claim fails or isn't answered within [`CLAIM_TIMEOUT`], which it logs.
+    async fn claim(&self, limit: u32) -> Vec<ClaimedTask> {
         let kind = H::Task::KIND;
         let task_kind = kind.as_str();
-        let claim = caught(self.store.claim(kind, limit, lease));
+        let claim = caught(self.store.claim(kind, limit, self.lease()));
         let Ok(claimed) = tokio::time::timeout(CLAIM_TIMEOUT, claim).await else {
             warn!(task_kind, "failed to claim tasks in time");
             return Vec::new();
@@ -246,7 +302,7 @@ impl<S: TaskStore, H: Handler> Shared<S, H> {
     async fn settle(self: Arc<Self>, task: ClaimedTask, claimed: Instant) {
         let ClaimedTask { claim, payload } = task;
         let timeout = self.config.timeout.get();
-        let by = claimed + timeout + LEASE_MARGIN;
+        let by = claimed + self.lease();
         if claim.attempt > self.config.max_attempts.get() {
             let (task_kind, task_id, attempt) = fields(H::Task::KIND, &claim);
             error!(
@@ -354,62 +410,6 @@ impl<S: TaskStore, H: Handler> Shared<S, H> {
                     task_kind,
                     task_id, attempt, "failed to {what} a task in time"
                 );
-            }
-        }
-    }
-
-    /// Claims due tasks for `lease` whenever `running` has room for them, and runs each
-    /// in it, until `cancel`.
-    async fn claim_until(
-        self: &Arc<Self>,
-        running: &mut JoinSet<()>,
-        lease: Duration,
-        cancel: &CancelToken,
-    ) {
-        let task_kind = H::Task::KIND.as_str();
-        let mut next_claim = Instant::now();
-        loop {
-            // Each task that ended since, as during a claim, makes room for a task that
-            // came due.
-            while let Some(settled) = running.try_join_next() {
-                log_panic(task_kind, settled);
-                next_claim = Instant::now();
-            }
-            if cancel.is_cancelled() {
-                break;
-            }
-            let now = Instant::now();
-            // It runs the concurrency at most, which fits a `u32`, unless a store claims
-            // more than asked.
-            let room = self
-                .config
-                .concurrency
-                .get()
-                .saturating_sub(running.len() as u32);
-            if room > 0 && now >= next_claim {
-                let claim = self.claim(room, lease).until_cancelled(cancel);
-                let Some(claimed) = claim.await else {
-                    continue;
-                };
-                // Fewer than it had room for, so none was left due, or it failed.
-                let answered = Instant::now();
-                next_claim = match claimed.len() == room as usize {
-                    true => answered,
-                    false => answered + self.config.poll.get(),
-                };
-                for task in claimed {
-                    running.spawn(Arc::clone(self).settle(task, now));
-                }
-                continue;
-            }
-            tokio::select! {
-                () = cancel.cancelled() => {}
-                Some(settled) = running.join_next() => {
-                    log_panic(task_kind, settled);
-                    // Its room may take a task that came due since.
-                    next_claim = Instant::now();
-                }
-                () = tokio::time::sleep_until(next_claim), if room > 0 => {}
             }
         }
     }
