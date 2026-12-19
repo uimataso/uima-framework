@@ -1,5 +1,6 @@
 // Tests that `tzdb-bundle-always` builds the tz database into the binary, for an
-// image without `/usr/share/zoneinfo`.
+// image without `/usr/share/zoneinfo`. It sits here, apart from the modules, as it
+// builds only with the feature on.
 #![cfg(feature = "tzdb-bundle-always")]
 
 use uima_testing::check;
