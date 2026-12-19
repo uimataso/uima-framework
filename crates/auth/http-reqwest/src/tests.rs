@@ -1,5 +1,5 @@
-//! Tests of the verifier, against an issuer on a local port or, when ignored,
-//! Google.
+// Tests of the verifier, against an issuer on a local port or, when ignored,
+// Google.
 
 use std::sync::Arc;
 use std::time::Duration;

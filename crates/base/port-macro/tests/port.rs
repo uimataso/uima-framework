@@ -1,4 +1,4 @@
-//! What the generated code does, with real ports and contexts.
+// What the generated code does, with real ports and contexts.
 
 use std::future::Future;
 use std::sync::Arc;

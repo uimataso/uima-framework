@@ -1,4 +1,4 @@
-//! Tests of connecting and migrating.
+// Tests of connecting and migrating.
 
 use uima_testing::check;
 

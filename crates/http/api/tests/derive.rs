@@ -1,4 +1,4 @@
-//! What `#[derive(ApiError)]` gives an app's error enum.
+// What `#[derive(ApiError)]` gives an app's error enum.
 
 use http::StatusCode;
 use serde::Serialize;

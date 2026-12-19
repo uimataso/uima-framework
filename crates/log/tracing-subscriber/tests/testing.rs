@@ -1,5 +1,5 @@
-//! `LogCapture` as an app's tests use it. Only another crate can check that the
-//! `testing` feature makes it public, as the crate's own tests see it either way.
+// `LogCapture` as an app's tests use it. Only another crate can check that the
+// `testing` feature makes it public, as the crate's own tests see it either way.
 
 #![cfg(feature = "testing")]
 

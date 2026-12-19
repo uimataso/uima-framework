@@ -1,4 +1,4 @@
-//! What the generated functions record, and the descriptions in `ALL`.
+// What the generated functions record, and the descriptions in `ALL`.
 
 use uima_metrics::testing::MetricsCapture;
 use uima_metrics::{Counter, Description, Gauge, Histogram, Kind, LabelValue, Unit, metrics};
