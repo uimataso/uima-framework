@@ -4,9 +4,9 @@
 
 A module's tests sit in the module, where they can reach its private items.
 
-Code a crate can't test from inside, such as a proc macro's expansion, is tested in `tests/` at the
-crate root. Any other test there departs from U-TESTS-MODULE, so its file's opening comment says
-why, as `crates/base/worker/tests/metrics.rs` does.
+A crate root's `tests/` holds what a crate can't test from inside, which U-TESTS-MODULE's Exceptions
+name. Any other test there departs from U-TESTS-MODULE or U-TESTS-PARENT, so its file's opening
+comment says why, as `crates/base/worker/tests/metrics.rs` does.
 
 ### U-TESTS-MODULE: Tests live in the module's `tests` submodule
 
@@ -30,8 +30,11 @@ the file. Its `testing` and `contract` modules grow the same way.
   - Review: look for tests outside the module they test, a suite, `testing` or `contract` moved to a
     file while still small enough to stay inline, a module's `tests/` with no `mod.rs`, and a
     `mod tests;` below the file's items.
-- **Exceptions**: another kind of test, such as proptest's `props` or a `shadowed` module that only
-  has to compile, sits at the end of the file, after an inline `tests`.
+- **Exceptions**:
+  - Another kind of test, such as proptest's `props` or a `shadowed` module that only has to
+    compile, sits at the end of the file, after an inline `tests`.
+  - A proc macro's expansion and compile errors, which a crate can't test from inside, are tested in
+    `tests/` at the crate root.
 - **Example**:
 
   ```rust

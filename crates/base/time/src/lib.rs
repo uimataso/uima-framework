@@ -68,3 +68,15 @@ pub use crate::clock::contract;
 pub use crate::clock::{Clock, HasClock, SystemClock};
 pub use crate::timestamp::TimestampExt;
 pub use crate::zone::{InvalidTimeZone, NamedTimeZone};
+
+#[cfg(all(test, feature = "tzdb-bundle-always"))]
+mod tests {
+    use jiff::tz::TimeZoneDatabase;
+    use uima_testing::check;
+
+    // For an image without `/usr/share/zoneinfo`.
+    #[test]
+    fn the_tzdb_bundle_feature_builds_the_zones_in() {
+        check!(TimeZoneDatabase::bundled().get("Asia/Taipei").is_ok());
+    }
+}
