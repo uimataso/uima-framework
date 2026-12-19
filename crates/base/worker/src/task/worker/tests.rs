@@ -158,13 +158,15 @@ async fn a_failed_task_is_retried_later_each_time_then_given_up() {
 async fn a_failure_s_asked_wait_is_followed_when_longer_than_its_backoff() {
     // Up to a tenth longer than asked, found within a poll, when longer than the first
     // backoff, of 15 to 30 seconds, and that backoff when shorter or none; asked by a
-    // `Failure` in the chain or by a `PortError<!>`.
+    // `Failure` in the chain or by a `PortError<!>`, but not by a `PortError` with
+    // contract errors, which keeps its `Failure` out of the chain.
     for (text, soonest, latest) in [
         ("busy", secs(90), secs(100)),
         ("busy-soon", secs(15), secs(31)),
         ("busy-now", secs(15), secs(31)),
         ("busy-port", secs(90), secs(100)),
         ("busy-port-soon", secs(15), secs(31)),
+        ("busy-contract-port", secs(15), secs(31)),
     ] {
         let (store, worker, handled) = setup(config());
         store.add(text).await;
@@ -228,11 +230,28 @@ async fn a_task_that_times_out_or_panics_fails() {
     check!(handled.texts().len() == 2);
     let timed_out = logged(&logs, Level::WARN, "task failed");
     assert!(let [timed_out] = &timed_out[..]);
-    check!(timed_out.fields["error"] == "timed out after 10s");
+    check!(timed_out.fields["error"] == "timed out 10s after its claim");
     let panicked = logged(&logs, Level::ERROR, "task failed");
     assert!(let [panicked] = &panicked[..]);
     check!(panicked.fields["error"] == "broken");
     check!(store.stats_now().await.pending == 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_task_that_times_out_is_retried_after_its_backoff_keeping_the_error() {
+    let (store, worker, handled) = setup(config());
+    store.add("slow").await;
+
+    run_for(worker, secs(45)).await;
+
+    // 15 to 30 seconds after it timed out, found within a poll.
+    let gaps = handled.gaps();
+    check!((secs(25)..=secs(41)).contains(&gaps[0]), "{gaps:?}");
+    let kept = store.kept();
+    check!(
+        kept[0] == ("retry", "timed out 10s after its claim".to_owned()),
+        "{kept:?}"
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -295,14 +314,15 @@ async fn a_task_claimed_past_its_last_attempt_is_given_up_without_running() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_store_claiming_more_than_asked_breaks_no_worker() {
+async fn a_store_claiming_more_than_asked_is_asked_for_no_more_until_a_task_ends() {
     let (store, worker, handled) = setup(config());
-    for _ in 0..3 {
+    for _ in 0..10 {
         store.add("wait").await;
     }
     store.claims_over.store(true, Ordering::SeqCst);
 
-    run_for(worker, secs(1)).await;
+    // Past the poll after the claim, and before any task ends.
+    run_for(worker, secs(2)).await;
 
     check!(handled.texts() == ["wait"; 3]);
 }
@@ -433,7 +453,7 @@ async fn a_task_s_run_ends_by_its_timeout_from_when_it_was_claimed() {
         tokio::time::sleep(config().timeout.get() + secs(1)).await;
         let timed_out = logged(&logs, Level::WARN, "task failed");
         assert!(let [timed_out] = &timed_out[..]);
-        check!(timed_out.fields["error"] == "timed out after 10s");
+        check!(timed_out.fields["error"] == "timed out 10s after its claim");
     })
     .await;
 }
@@ -520,6 +540,19 @@ async fn once_cancelled_it_reads_the_stats_no_later_than_its_tasks_could_end() {
     let lease = config().timeout.get() + LEASE_MARGIN;
     check!(started.elapsed() == secs(1) + lease);
     check!(logs.has_message(Level::WARN, "failed to read the task stats in time"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn once_cancelled_with_a_task_running_it_reads_the_stats_no_later_than_its_tasks_could_end() {
+    let (store, worker, _) = setup(config());
+    store.add("slow").await;
+    *store.stats_take.lock().unwrap() = secs(60 * 60);
+    let started = Instant::now();
+
+    run_for(worker, secs(1)).await;
+
+    let lease = config().timeout.get() + LEASE_MARGIN;
+    check!(started.elapsed() == secs(1) + lease);
 }
 
 #[tokio::test(start_paused = true)]
@@ -720,6 +753,19 @@ async fn the_metrics_show_the_store_s_stats_every_minute_however_long_the_poll()
 }
 
 #[test]
+fn backoff_at_its_cap_reaches_but_never_passes_an_hour() {
+    let delays: Vec<_> = (1..=100_000).map(|id| backoff(&claim(id, 8))).collect();
+
+    let half_to_an_hour = secs(30 * 60)..=secs(60 * 60);
+    check!(delays.iter().all(|delay| half_to_an_hour.contains(delay)));
+    check!(
+        delays
+            .iter()
+            .any(|delay| *delay > secs(60 * 60) - millis(500))
+    );
+}
+
+#[test]
 fn backoff_doubles_up_to_an_hour_and_spreads_tasks_apart() {
     let delay = |id, attempt| backoff(&claim(id, attempt));
     for (attempt, full) in [(1, 30), (2, 60), (3, 120), (8, 3600), (u32::MAX, 3600)] {
@@ -903,6 +949,7 @@ async fn handle(handled: &Handled, task: Note) -> anyhow::Result<()> {
         "busy-soon" => Err(anyhow::Error::from(rate_limited(1)).context("delete")),
         "busy-port" => Err(PortError::<!>::Failed(rate_limited(90)).into()),
         "busy-port-soon" => Err(PortError::<!>::Failed(rate_limited(1)).into()),
+        "busy-contract-port" => Err(PortError::<std::fmt::Error>::Failed(rate_limited(90)).into()),
         "busy-now" => Err(rate_limited(0).into()),
         text => panic!("no such note: {text}"),
     }
@@ -986,8 +1033,8 @@ struct Inner {
     tasks: MemoryTaskStore,
     claims_fail: Mutex<Option<FailureKind>>,
     claims_take: Mutex<Duration>,
-    /// Whether claims take a task more than asked, as a store breaking its contract
-    /// may.
+    /// Whether the next claim takes a task more than asked, as a store breaking its
+    /// contract may.
     claims_over: AtomicBool,
     /// How long a claim's answer takes after the claim is made.
     answers_take: Mutex<Duration>,
@@ -1053,7 +1100,7 @@ impl TaskStore for Store {
         if let Some(fails) = *self.claims_fail.lock().unwrap() {
             return Err(down(fails));
         }
-        let over = u32::from(self.claims_over.load(Ordering::SeqCst));
+        let over = u32::from(self.claims_over.swap(false, Ordering::SeqCst));
         let claimed = self.tasks.claim(kind, limit + over, lease).await;
         let answers_take = *self.answers_take.lock().unwrap();
         tokio::time::sleep(answers_take).await;

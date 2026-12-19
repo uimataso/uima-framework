@@ -41,13 +41,19 @@ const ASKED_SPREAD: f64 = 0.1;
 /// How a [`Worker`] runs its tasks.
 #[derive(Debug, Clone, Copy)]
 pub struct Config {
-    /// How many times a task runs before it is given up. A task claimed past it, as
-    /// after it is lowered, is given up without running.
+    /// How many times a task runs before it is given up.
+    ///
+    /// A task claimed past it, as after it is lowered, is given up without running.
     pub max_attempts: MaxAttempts,
-    /// How long a task's run may take from when its claim was made, so a claim slow to
-    /// be answered leaves it less. After that the run is dropped and counts as failed.
+    /// How long a task's run may take from when its claim was made.
+    ///
+    /// A claim slow to be answered leaves the run less. After it, the run is dropped
+    /// and counts as failed.
     pub timeout: Timeout,
     /// How many tasks the worker runs at once.
+    ///
+    /// Each task takes one of the store's connections to write what came of it, so a
+    /// store with fewer makes the writes of tasks ending together wait for one.
     pub concurrency: Concurrency,
     /// How long the worker waits to look again after finding no task due.
     pub poll: Poll,
@@ -91,8 +97,9 @@ pub struct WorkerMetrics {
     given_up: Gauge,
 }
 
-/// A [`Subsystem`] that runs the due tasks of its [`Handler`]'s kind. Its name is
-/// the kind.
+/// A [`Subsystem`] that runs the due tasks of its [`Handler`]'s kind.
+///
+/// Its name is the kind.
 ///
 /// ```
 /// use serde::{Deserialize, Serialize};
@@ -121,9 +128,9 @@ pub struct WorkerMetrics {
 ///
 /// fn delete_files(store: impl TaskStore) -> impl Subsystem {
 ///     let config = task::Config {
-///         max_attempts: task::MaxAttempts::new(10).unwrap(),
+///         max_attempts: task::MaxAttempts::new(10).expect("10 is within 1 to 100"),
 ///         timeout: task::Timeout::from_secs(60),
-///         concurrency: task::Concurrency::new(4).unwrap(),
+///         concurrency: task::Concurrency::new(4).expect("4 is within 1 to 1000"),
 ///         poll: task::Poll::from_secs(5),
 ///     };
 ///     task::Worker::new(store, DeleteFiles, config)
@@ -143,12 +150,14 @@ pub struct WorkerMetrics {
 /// A task that can't be read as its kind fails, with an error log that leaves its
 /// payload out. A task claimed past its last attempt, as when the instances running
 /// it keep stopping, is given up without running. A claim that fails, or isn't
-/// answered within 30 seconds, is logged and made again a poll later.
+/// answered within 30 seconds, is logged and made again a poll later, or sooner
+/// when a task ends.
 ///
 /// Once cancelled, it claims no more and ends when its tasks do, at most 30 seconds
-/// past [`Config::timeout`]. A task cut off by a stop runs again once its claim
-/// ends, or is given up when next claimed if that was its last attempt. So do the
-/// tasks a claim dropped by a stop or after 30 seconds may already have taken.
+/// past [`Config::timeout`]. A task cut off when the process is killed runs again
+/// once its claim ends, or is given up when next claimed if that was its last
+/// attempt. So do the tasks a claim dropped by a stop or after 30 seconds may
+/// already have taken.
 pub struct Worker<S, H> {
     shared: Arc<Shared<S, H>>,
 }
@@ -322,7 +331,7 @@ impl<S: TaskStore, H: Handler> Shared<S, H> {
                 return;
             }
             Ok(Ok(Err(error))) => Failed::Error(error),
-            Ok(Err(_)) => Failed::Error(anyhow::anyhow!("timed out after {timeout:?}")),
+            Ok(Err(_)) => Failed::Error(anyhow::anyhow!("timed out {timeout:?} after its claim")),
             Err(panic) => Failed::Bug(panic_error(panic)),
         };
         self.fail(claim, failed, by).await;
@@ -469,10 +478,11 @@ fn fields(kind: TaskKind, claim: &Claim) -> (&'static str, i64, u32) {
 
 /// A write to a claimed task.
 enum Write<'a> {
+    /// Completes the task.
     Complete,
-    /// After the delay, keeping the error.
+    /// Retries the task after the delay, keeping the error.
     Retry(Duration, &'a anyhow::Error),
-    /// Keeping the error.
+    /// Gives the task up, keeping the error.
     GiveUp(&'a anyhow::Error),
 }
 
