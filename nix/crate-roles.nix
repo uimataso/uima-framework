@@ -1,8 +1,9 @@
 # The ways crates break U-FW-ROLE, U-FW-LIGHT, U-FW-PORT-SPLIT and U-FW-TESTING
 # (docs/architecture.md), one message each.
-# `crates` is the crates' parsed Cargo.tomls.
+# `workspaceDeps` is the workspace Cargo.toml's `[workspace.dependencies]`,
+# and `crates` the crates' parsed Cargo.tomls.
 { lib }:
-crates:
+workspaceDeps: crates:
 let
   # The roles a crate of each role may depend on.
   mayDependOn = {
@@ -58,17 +59,18 @@ let
   isHeavy = crate: crate.package.metadata.uima.heavy or false;
   heavyCrates = map (crate: crate.package.name) (lib.filter isHeavy crates);
 
-  # The packages a crate depends on, for every target. Dev-dependencies are
-  # left out, since no app builds them. One renamed in the workspace's
-  # Cargo.toml goes unseen.
+  # The packages a crate depends on, for every target, also one renamed in
+  # the crate's or the workspace's Cargo.toml. Dev-dependencies are left out,
+  # since no app builds them.
   depsOf =
     crate:
     lib.unique (
       lib.concatMap (
         table:
-        lib.mapAttrsToList (name: dep: dep.package or name) (
-          (table.dependencies or { }) // (table.build-dependencies or { })
-        )
+        lib.mapAttrsToList (
+          name: dep:
+          if dep.workspace or false then workspaceDeps.${name}.package or name else dep.package or name
+        ) ((table.dependencies or { }) // (table.build-dependencies or { }))
       ) ([ crate ] ++ lib.attrValues (crate.target or { }))
     );
 

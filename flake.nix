@@ -67,7 +67,9 @@
           nixpkgs.lib.filesystem.listFilesRecursive ./crates
         );
         crates = map nixpkgs.lib.importTOML cargoTomls;
-        roleViolations = import ./nix/crate-roles.nix { inherit (nixpkgs) lib; } crates;
+        roleViolations = import ./nix/crate-roles.nix {
+          inherit (nixpkgs) lib;
+        } ((nixpkgs.lib.importTOML ./Cargo.toml).workspace.dependencies) crates;
         dirViolations = import ./nix/crate-dirs.nix { inherit (nixpkgs) lib; } (
           map (path: {
             dir = nixpkgs.lib.removePrefix "./" (nixpkgs.lib.path.removePrefix ./. (dirOf path));
