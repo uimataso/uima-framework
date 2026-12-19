@@ -39,7 +39,10 @@ writeShellApplication {
             return
           }
           if (level == "" || check == "") {
-            printf "rule-index: %s: %s has no Level or How to check\n", rulefile, id > "/dev/stderr"
+            printf "rule-index: %s: %s has no Level or How to check\n", file, id > "/dev/stderr"
+            failed = 1
+          } else if (level !~ /^(must|should|consider)$/ || check !~ /^(automated|partly automated|manual)([ ,;]|$)/) {
+            printf "rule-index: %s: %s has a Level or How to check README doesn\047t list\n", file, id > "/dev/stderr"
             failed = 1
           }
           n++
@@ -90,7 +93,6 @@ writeShellApplication {
           next
         }
         /^### U-/ {
-          rulefile = FILENAME
           id = $2
           sub(/:$/, "", id)
           title = $0

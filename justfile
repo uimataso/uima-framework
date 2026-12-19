@@ -44,7 +44,7 @@ check-text:
 # every check-* recipe, the static checks; `just check test` before a commit
 check: check-fmt check-lint check-text
 
-# write docs/rules/index.md from the rules; test-rule-index fails until it's run
+# write docs/rules/index.md from the rules; test-rule-index fails while it's out of date
 rule-index:
     nix run .#rule-index -- --write
 
