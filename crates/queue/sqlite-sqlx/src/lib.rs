@@ -336,11 +336,11 @@ mod query {
         table: &str,
         kind: TaskKind,
     ) -> PortResult<TaskStats> {
-        let (pending, oldest_age, given_up): (i64, Option<i64>, i64) =
+        let (pending, lag, given_up): (i64, Option<i64>, i64) =
             sqlx::query_as(AssertSqlSafe(formatdoc! {"
                 SELECT
                   count(*),
-                  {NOW} - min(added_at),
+                  {NOW} - min(due_at) FILTER (WHERE due_at <= {NOW}),
                   (SELECT count(*) FROM {table} WHERE kind = ?1 AND given_up_at IS NOT NULL)
                 FROM {table}
                 WHERE kind = ?1 AND given_up_at IS NULL
@@ -351,9 +351,8 @@ mod query {
             .sqlite_context(format!("failed to count tasks of kind {kind}"))?;
         Ok(TaskStats {
             pending: pending.unsigned_abs(),
-            // Negative once the machine's clock was set back.
-            oldest_age: oldest_age
-                .map(|micros| Duration::from_micros(u64::try_from(micros).unwrap_or_default())),
+            // Never negative, as SQLite's clock holds still for the whole query.
+            lag: lag.map(|micros| Duration::from_micros(u64::try_from(micros).unwrap_or_default())),
             given_up: given_up.unsigned_abs(),
         })
     }

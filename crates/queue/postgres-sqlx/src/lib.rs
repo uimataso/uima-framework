@@ -345,11 +345,14 @@ mod query {
         table: &str,
         kind: TaskKind,
     ) -> PortResult<TaskStats> {
-        let (pending, oldest_age, given_up): (i64, Option<i64>, i64) =
+        let (pending, lag, given_up): (i64, Option<i64>, i64) =
             sqlx::query_as(AssertSqlSafe(formatdoc! {"
                 SELECT
                   count(*),
-                  (extract(epoch FROM clock_timestamp() - min(added_at)) * 1000000)::int8,
+                  (
+                    extract(epoch FROM clock_timestamp() - min(due_at) FILTER (WHERE due_at <= clock_timestamp()))
+                    * 1000000
+                  )::int8,
                   (SELECT count(*) FROM {table} WHERE kind = $1 AND given_up_at IS NOT NULL)
                 FROM {table}
                 WHERE kind = $1 AND given_up_at IS NULL
@@ -360,9 +363,8 @@ mod query {
             .pg_context(format!("failed to count tasks of kind {kind}"))?;
         Ok(TaskStats {
             pending: pending.unsigned_abs(),
-            // Negative once the database's clock was set back.
-            oldest_age: oldest_age
-                .map(|micros| Duration::from_micros(u64::try_from(micros).unwrap_or_default())),
+            // Negative only if the database's clock steps back during the query.
+            lag: lag.map(|micros| Duration::from_micros(u64::try_from(micros).unwrap_or_default())),
             given_up: given_up.unsigned_abs(),
         })
     }

@@ -82,9 +82,10 @@ pub struct WorkerMetrics {
     #[metric(name = "task_queue_pending_tasks")]
     pending: Gauge,
 
-    /// How long ago the oldest pending task was added, in seconds, 0 when none is.
-    #[metric(name = "task_queue_oldest_pending_age_seconds")]
-    oldest_pending_age: Gauge,
+    /// How long the task due longest ago has waited since it came due, in seconds, 0
+    /// when no task is due.
+    #[metric(name = "task_queue_lag_seconds")]
+    lag: Gauge,
 
     /// Tasks given up.
     #[metric(name = "task_queue_given_up_tasks")]
@@ -449,8 +450,8 @@ impl<S: TaskStore, H: Handler> Shared<S, H> {
         };
         let metrics = WorkerMetrics::with(task_kind);
         metrics.pending().set(stats.pending as f64);
-        let oldest = stats.oldest_age.unwrap_or_default();
-        metrics.oldest_pending_age().set(oldest.as_secs_f64());
+        let lag = stats.lag.unwrap_or_default();
+        metrics.lag().set(lag.as_secs_f64());
         metrics.given_up().set(stats.given_up as f64);
     }
 }

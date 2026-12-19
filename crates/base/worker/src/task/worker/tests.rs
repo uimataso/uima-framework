@@ -599,19 +599,19 @@ async fn the_metrics_show_the_store_s_stats_as_it_starts_and_after() {
     let (store, worker, _) = setup(config);
     store.add("busy").await;
     store.add("ok").await;
-    tokio::time::sleep(secs(20)).await;
+    tokio::time::sleep(secs(20) + millis(250)).await;
     let gauge = |name| metrics.gauge(name, &[("task_kind", "note")]);
 
     run_until(worker, async {
         tokio::time::sleep(millis(500)).await;
         check!(gauge("task_queue_pending_tasks") == Some(2.0));
-        check!(gauge("task_queue_oldest_pending_age_seconds") == Some(20.0));
+        check!(gauge("task_queue_lag_seconds") == Some(20.25));
         check!(gauge("task_queue_given_up_tasks") == Some(0.0));
         // Past the second attempt of `busy`, 90 to 99 seconds after its first, and the stats of
         // two minutes in.
         tokio::time::sleep(secs(120)).await;
         check!(gauge("task_queue_pending_tasks") == Some(0.0));
-        check!(gauge("task_queue_oldest_pending_age_seconds") == Some(0.0));
+        check!(gauge("task_queue_lag_seconds") == Some(0.0));
         check!(gauge("task_queue_given_up_tasks") == Some(1.0));
     })
     .await;

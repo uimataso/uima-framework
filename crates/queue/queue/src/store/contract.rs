@@ -52,6 +52,10 @@ pub async fn run_all<S: HasTaskQueue + TaskStore>(isolated: impl AsyncFn() -> S)
     cases.run(a_failure_s_error_of_any_text_is_written).await;
     cases.run(the_longest_lease_and_delay_are_taken).await;
     cases.run(stats_count_tasks_of_their_kind).await;
+    cases.run(the_lag_is_the_task_s_due_longest_ago).await;
+    cases.run(a_task_added_without_a_delay_lags_at_once).await;
+    cases.run(a_retried_task_lags_from_its_retry_s_end).await;
+    cases.run(a_claimed_task_lags_from_its_lease_s_end).await;
 }
 
 async fn claim_takes_an_added_task<S: HasTaskQueue + TaskStore>(store: &S) -> anyhow::Result<()> {
@@ -312,7 +316,7 @@ async fn stats_count_tasks_of_their_kind<S: HasTaskQueue + TaskStore>(
 ) -> anyhow::Result<()> {
     check!(store.stats(Note::KIND).await? == TaskStats::default());
 
-    // Given up first, so the oldest of all isn't the oldest pending.
+    // A given-up task is neither pending nor due.
     store.task_queue().enqueue(&Note::new("given up")).await?;
     let claim = claim_one(store, LONG).await?.claim;
     store.give_up(&claim, &failed()).await?;
@@ -326,24 +330,86 @@ async fn stats_count_tasks_of_their_kind<S: HasTaskQueue + TaskStore>(
             }
     );
 
-    // Long, so on a slow store the retried one is still the younger.
-    let gap = SHORT * 4;
-    tokio::time::sleep(gap).await;
+    // Pending, but none due, as one waits to be retried, one is claimed and one was
+    // added with a delay.
     store.task_queue().enqueue(&Note::new("retried")).await?;
     let claim = claim_one(store, LONG).await?.claim;
     store.retry(&claim, LONG, &failed()).await?;
-    tokio::time::sleep(SHORT / 2).await;
     store.task_queue().enqueue(&Note::new("claimed")).await?;
     claim_one(store, LONG).await?;
-    store.task_queue().enqueue(&Note::new("due")).await?;
+    store
+        .task_queue()
+        .enqueue_after(&Note::new("later"), LONG)
+        .await?;
+    let stats = store.stats(Note::KIND).await?;
+    check!((stats.pending, stats.lag) == (3, None));
+
+    // Counted from when it came due, a gap after it was added.
+    let gap = SHORT * 4;
+    store
+        .task_queue()
+        .enqueue_after(&Note::new("due"), gap)
+        .await?;
+    tokio::time::sleep(gap * 2).await;
+    let stats = store.stats(Note::KIND).await?;
+    check!((stats.pending, stats.given_up) == (4, 1));
+    assert!(let Some(lag) = stats.lag);
+    check!((gap..gap * 2).contains(&lag), "{lag:?}, as the due one's");
+    Ok(())
+}
+
+async fn the_lag_is_the_task_s_due_longest_ago<S: HasTaskQueue + TaskStore>(
+    store: &S,
+) -> anyhow::Result<()> {
+    let gap = SHORT * 2;
+    store.task_queue().enqueue(&Note::new("first")).await?;
+    tokio::time::sleep(gap).await;
+    store.task_queue().enqueue(&Note::new("second")).await?;
+    tokio::time::sleep(gap).await;
 
     let stats = store.stats(Note::KIND).await?;
-    check!((stats.pending, stats.given_up) == (3, 1));
-    assert!(let Some(age) = stats.oldest_age);
-    check!(
-        (SHORT / 2..gap).contains(&age),
-        "{age:?}, as the retried one's"
-    );
+
+    assert!(let Some(lag) = stats.lag);
+    check!(lag >= gap * 2, "{lag:?}, as the first one's");
+    Ok(())
+}
+
+async fn a_task_added_without_a_delay_lags_at_once<S: HasTaskQueue + TaskStore>(
+    store: &S,
+) -> anyhow::Result<()> {
+    store.task_queue().enqueue(&Note::new("now")).await?;
+    check!(store.stats(Note::KIND).await?.lag.is_some());
+    Ok(())
+}
+
+async fn a_retried_task_lags_from_its_retry_s_end<S: HasTaskQueue + TaskStore>(
+    store: &S,
+) -> anyhow::Result<()> {
+    store.task_queue().enqueue(&Note::new("a")).await?;
+    tokio::time::sleep(SHORT * 2).await;
+    let claim = claim_one(store, LONG).await?.claim;
+    store.retry(&claim, SHORT, &failed()).await?;
+    tokio::time::sleep(ENDED).await;
+
+    let stats = store.stats(Note::KIND).await?;
+
+    assert!(let Some(lag) = stats.lag);
+    check!(lag < SHORT, "{lag:?}, from the retry's end");
+    Ok(())
+}
+
+async fn a_claimed_task_lags_from_its_lease_s_end<S: HasTaskQueue + TaskStore>(
+    store: &S,
+) -> anyhow::Result<()> {
+    store.task_queue().enqueue(&Note::new("a")).await?;
+    tokio::time::sleep(SHORT * 2).await;
+    claim_one(store, SHORT).await?;
+    tokio::time::sleep(ENDED).await;
+
+    let stats = store.stats(Note::KIND).await?;
+
+    assert!(let Some(lag) = stats.lag);
+    check!(lag < SHORT, "{lag:?}, from the lease's end");
     Ok(())
 }
 
