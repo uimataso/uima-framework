@@ -76,7 +76,7 @@ mod tests {
 
     // For an image without `/usr/share/zoneinfo`.
     #[test]
-    fn the_tzdb_bundle_feature_builds_the_zones_in() {
+    fn the_tzdb_bundle_feature_puts_the_zones_in_the_binary() {
         check!(TimeZoneDatabase::bundled().get("Asia/Taipei").is_ok());
     }
 }
