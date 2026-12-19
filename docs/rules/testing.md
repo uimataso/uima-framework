@@ -69,9 +69,8 @@ Never place tests in sibling files named by topic (`<topic>_test.rs`) or with `#
 - **Why**:
   - Tests are found only through a module's `tests`, so a reader never searches for them.
 - **How to check**: partly automated.
-  - CI (this repo only): the `test-test-files` flake check fails on a file named `*_test.rs` or
-    `*_tests.rs`, or a line in `crates/` starting with a `path` attribute or a `cfg_attr` that sets
-    `path`.
+  - CI: the `testing-files` flake check fails on a file named `*_test.rs` or `*_tests.rs`, or a line
+    of a `.rs` file starting with a `path` attribute or a `cfg_attr` that sets `path`.
   - Review: look for a new file of tests named for a topic some other way, and for a `path`
     attribute that doesn't start its line or a `cfg_attr` split across lines.
 
@@ -108,10 +107,10 @@ A key or credential in `testdata/` is named `test-only-*`.
 - **Why**:
   - It reads as one no service trusts.
 - **How to check**: partly automated.
-  - CI (this repo only): the `test-test-files` flake check fails on a file in a crate's `testdata/`
-    holding a PEM private key whose name doesn't start with `test-only-`.
+  - CI: the `testing-files` flake check fails on a file in any `testdata/` holding a PEM private key
+    whose name doesn't start with `test-only-`.
   - Review: look at the name of a new key or credential file in `testdata/` in another format, such
-    as a JWK or a token, and of a new key in a `testdata/` elsewhere.
+    as a JWK or a token.
 
 ## Assertions
 

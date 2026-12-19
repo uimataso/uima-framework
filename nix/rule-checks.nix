@@ -2,7 +2,8 @@
 # U-ASCII-PUNCT (docs/rules/docs.md), U-NO-TEST-PATH, U-TEST-ONLY-KEY
 # (docs/rules/testing.md) and U-FW-MIGRATIONS-TABLE (docs/architecture.md),
 # one message each. `rule-checks <check>` prints the messages of one check,
-# and fails when there are any.
+# and fails when there are any. `text` and `test-files` read any project's
+# layout; `migrations-tables` reads this repo's crates/.
 {
   writeShellApplication,
   coreutils,
@@ -34,15 +35,14 @@ writeShellApplication {
     }
 
     # U-NO-EMOJI, U-NO-DASH and U-ASCII-PUNCT, in Markdown outside code, and
-    # in the comment lines of code and of the files commented with `#`.
-    # docs/rules/docs.md is the rules' own text, and a testdata/ holds values
-    # the code handles.
+    # in the comment lines of code and of the files commented with `#`. A
+    # testdata/ holds values the code handles.
     text() {
       # The program's `$` are awk's, not the shell's.
       # shellcheck disable=SC2016
       find . -type f \( -name '*.md' -o -name '*.rs' -o -name '*.nix' -o -name '*.toml' \
         -o -name '*.sql' -o -name '*.yaml' -o -name '*.yml' -o -name justfile -o -name .envrc \
-        -o -name .gitignore \) ! -path ./docs/rules/docs.md ! -path '*/testdata/*' \
+        -o -name .gitignore \) ! -path '*/testdata/*' \
         -printf './%P\0' | sort -z | xargs -0 -r awk '
           BEGIN {
             # Any character from U+1F000 to U+1FFFF, U+FE0F, which shows the one
@@ -105,15 +105,17 @@ writeShellApplication {
 
     # U-NO-TEST-PATH, for a `#[path]` attribute that starts its line, also
     # in a `cfg_attr` on that line, and U-TEST-ONLY-KEY, for a private key in
-    # a crate's testdata/.
+    # a testdata/. grep -r without a directory reads the current one, and
+    # prints paths without `./`.
     test_files() {
-      matches -rnE --include='*.rs' '^[[:space:]]*#\[[[:space:]]*(path[[:space:]]*[]=]|cfg_attr\(.*[(,][[:space:]]*path[[:space:]]*=)' crates | sort -t: -k1,1 -k2,2n |
+      matches -rnE --include='*.rs' -e '^[[:space:]]*#\[[[:space:]]*(path[[:space:]]*[]=]|cfg_attr\(.*[(,][[:space:]]*path[[:space:]]*=)' | sort -t: -k1,1 -k2,2n |
         sed -E 's/^([^:]*:[0-9]*):.*/U-NO-TEST-PATH: \1: a #[path] attribute/'
       find . -type f \( -name '*_test.rs' -o -name '*_tests.rs' \) -printf '%P\n' | sort |
         sed 's/.*/U-NO-TEST-PATH: &: tests in a file named for a topic/'
-      mapfile -t testdata < <(find crates -mindepth 3 -maxdepth 3 -type d -name testdata)
+      # A testdata/ inside another is read with the outer one.
+      mapfile -t testdata < <(find . -type d -name testdata -printf '%P\n' -prune)
       if ((''${#testdata[@]} > 0)); then
-        matches -rlE -e '-----BEGIN [A-Z ]*PRIVATE KEY[A-Z ]*-----' "''${testdata[@]}" | sort |
+        matches -rlE -e '-----BEGIN [A-Z ]*PRIVATE KEY[A-Z ]*-----' -- "''${testdata[@]}" | sort |
           while read -r file; do
             if [[ ''${file##*/} != test-only-* ]]; then
               echo "U-TEST-ONLY-KEY: $file: a private key not named test-only-*"

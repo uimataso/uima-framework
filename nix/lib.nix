@@ -53,6 +53,15 @@ let
 
       craneLib = (crane.mkLib pkgs).overrideToolchain (_: toolchain);
 
+      # The flake check that runs `rule-checks <check>` on the tracked files.
+      ruleCheck =
+        name: check:
+        pkgs.runCommand name { } ''
+          cd ${self}
+          ${lib.getExe (pkgs.callPackage ./rule-checks.nix { })} ${check}
+          touch $out
+        '';
+
       common = {
         pname = name;
         inherit (craneLib.crateNameFromCargoToml { cargoToml = root + "/Cargo.toml"; }) version;
@@ -199,6 +208,11 @@ let
               '';
             }
           );
+
+          # U-NO-EMOJI, U-NO-DASH and U-ASCII-PUNCT, and U-NO-TEST-PATH and
+          # U-TEST-ONLY-KEY, as rule-checks finds them.
+          text-chars = ruleCheck "text-chars" "text";
+          testing-files = ruleCheck "testing-files" "test-files";
         };
 
       devShell = pkgs.mkShell {
@@ -220,9 +234,9 @@ let
       };
     };
 
-  # The parts every Rust project has: the formatting, clippy and doc checks,
-  # the formatter and the dev shell, all on the toolchain rust-toolchain.toml
-  # names.
+  # The parts every Rust project has: the formatting, clippy, doc, text-chars
+  # and testing-files checks, the formatter and the dev shell, all on the
+  # toolchain rust-toolchain.toml names.
   #
   # `extraSrc` lists the files the build reads besides the Rust sources and
   # Cargo files, such as an `include_str!` asset or a test fixture.

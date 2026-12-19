@@ -129,6 +129,8 @@ let
         "doc"
         "fixture"
         "formatting"
+        "testing-files"
+        "text-chars"
       ];
     };
     testApps = {
@@ -665,6 +667,20 @@ let
         b = pkgs.writeShellScript "stream-b" "echo image-b";
       };
     };
+
+  # A project with a dash and a misnamed key, written here, as this repo's
+  # own checks would fail on it as a file.
+  ruleFixture = pkgs.runCommand "rule-fixture" { } ''
+    mkdir -p $out/testdata
+    printf 'a \xe2\x80\x94 b\n' > $out/README.md
+    printf -- '-----BEGIN PRIVATE KEY-----\n' > $out/testdata/key.pem
+  '';
+  ruleProject = uimaLib.mkRustProject {
+    self.outPath = ruleFixture;
+    inherit (pkgs.stdenv.hostPlatform) system;
+    name = "warning";
+    root = ./tests/warning;
+  };
 in
 {
   test-lib =
@@ -996,11 +1012,10 @@ in
 
   # Emoji, em and en dashes, curly quotes and the ellipsis character are
   # fine in code, also in a file whose name holds `md`, in test data, in
-  # backticks, in the rules' own text, and, all but emoji, in Chinese, as are
-  # `--` and symbols that aren't emoji, such as a check mark.
+  # backticks, and, all but emoji, in Chinese, as are `--` and symbols that
+  # aren't emoji, such as a check mark.
   # A fence with an info string doesn't close a block.
   test-rule-text-passes = ruleCheckPrints "test-rule-text-passes" "text" ''
-    put docs/rules/docs.md '\xe2\x80\x94 \xe2\x80\xa6 \xf0\x9f\x8e\x89\n'
     put docs/a.md 'Run `a \xe2\x80\x94 b` with --all.\n\n````markdown\n```\n\xe2\x80\x9cx\xe2\x80\x9d\n```\n````\n\n~~~\n\xe2\x9c\x85\n~~~\n'
     put docs/tree.md 'crates/\n\xe2\x94\x94\xe2\x94\x80\xe2\x94\x80 base/ \xe2\x86\x92 \xe2\x9c\x93 \xe2\x98\x85\n'
     put docs/a.zh-TW.md '\xe7\x94\xa8\xe2\x80\x94\xe2\x80\x94\xe3\x80\x8c\xe2\x80\x9cx\xe2\x80\x9d\xe2\x80\xa6\xe2\x80\xa6\n'
@@ -1028,6 +1043,7 @@ in
         put docs/tilde.md '```\n~~~\n\xe2\x80\x94\n```\n\xe2\x80\x94\n'
         put docs/a0.md '```\nx\n'
         put docs/a1.md '\xe2\x80\x94\n'
+        put docs/rules/docs.md '\xe2\x80\x94\n'
         put docs/zh-TW/a.md '\xe2\x80\x94\n'
         put src/a.rs '// a \xe2\x80\x93 b\n    /// it\xe2\x80\x99s\n//! wait\xe2\x80\xa6\n'
         put a.nix '  # a \xe2\x80\x94 b\n'
@@ -1059,6 +1075,7 @@ in
         U-NO-EMOJI: docs/b.zh-TW.md:1: an emoji
         U-NO-DASH: docs/crlf.md:4: an em or en dash
         U-NO-DASH: docs/list.md:6: an em or en dash
+        U-NO-DASH: docs/rules/docs.md:1: an em or en dash
         U-NO-DASH: docs/tilde.md:5: an em or en dash
         U-NO-DASH: docs/zh-TW/a.md:1: an em or en dash
         U-NO-DASH: justfile:1: an em or en dash
@@ -1094,6 +1111,10 @@ in
         put crates/a/b/testdata/key.asc '-----BEGIN PGP PRIVATE KEY BLOCK-----\n'
         put crates/a/b/testdata/only-test-key.pem '-----BEGIN PRIVATE KEY-----\n'
         put crates/a/b/testdata/a-test-only-key.pem '-----BEGIN PRIVATE KEY-----\n'
+        put src/lib.rs '#[path = "x.rs"]\nmod a;\n'
+        put testdata/key.pem '-----BEGIN PRIVATE KEY-----\n'
+        put testdata/sub/testdata/key.pem '-----BEGIN PRIVATE KEY-----\n'
+        put crates/app/testdata/key.pem '-----BEGIN PRIVATE KEY-----\n'
       ''
       ''
         U-NO-TEST-PATH: crates/a/b/src/lib.rs:9: a #[path] attribute
@@ -1101,6 +1122,7 @@ in
         U-NO-TEST-PATH: crates/a/b/src/lib.rs:13: a #[path] attribute
         U-NO-TEST-PATH: crates/a/b/src/lib.rs:15: a #[path] attribute
         U-NO-TEST-PATH: crates/a/b/src/lib.rs:17: a #[path] attribute
+        U-NO-TEST-PATH: src/lib.rs:1: a #[path] attribute
         U-NO-TEST-PATH: crates/a/b/src/a_test.rs: tests in a file named for a topic
         U-NO-TEST-PATH: crates/a/b/src/parse_test.rs: tests in a file named for a topic
         U-NO-TEST-PATH: crates/a/b/src/z_test.rs: tests in a file named for a topic
@@ -1110,6 +1132,9 @@ in
         U-TEST-ONLY-KEY: crates/a/b/testdata/key.asc: a private key not named test-only-*
         U-TEST-ONLY-KEY: crates/a/b/testdata/key.pem: a private key not named test-only-*
         U-TEST-ONLY-KEY: crates/a/b/testdata/only-test-key.pem: a private key not named test-only-*
+        U-TEST-ONLY-KEY: crates/app/testdata/key.pem: a private key not named test-only-*
+        U-TEST-ONLY-KEY: testdata/key.pem: a private key not named test-only-*
+        U-TEST-ONLY-KEY: testdata/sub/testdata/key.pem: a private key not named test-only-*
       '';
 
   # A crate in crates/<group>/ records its migrations in
@@ -1133,18 +1158,16 @@ in
         U-FW-MIGRATIONS-TABLE: crates/queue/queue/src/lib.rs:1: _sqlx_migrations, not _uima_queue_migrations
       '';
 
-  # A check that reads crates/ fails, rather than finds nothing, when there
-  # is none to read.
+  # The check that reads crates/ fails, rather than finds nothing, when
+  # there is none to read.
   test-rule-no-crates = pkgs.runCommand "test-rule-no-crates" { } ''
     mkdir fixture
     cd fixture
-    for check in test-files migrations-tables; do
-      status=0
-      ${lib.getExe (pkgs.callPackage ./rule-checks.nix { })} $check > ../out 2>&1 || status=$?
-      cat ../out
-      [[ $status != 0 ]]
-      grep -q crates ../out
-    done
+    status=0
+    ${lib.getExe (pkgs.callPackage ./rule-checks.nix { })} migrations-tables > ../out 2>&1 || status=$?
+    cat ../out
+    [[ $status != 0 ]]
+    grep -q crates ../out
     touch $out
   '';
 
@@ -1197,6 +1220,10 @@ in
         name = "warning";
         root = ./tests/warning;
       }).checks.doc;
+
+  # A project's text-chars and testing-files checks read its own files.
+  test-text-chars = failsWith "U-NO-DASH: README.md:1" ruleProject.checks.text-chars;
+  test-testing-files = failsWith "U-TEST-ONLY-KEY: testdata/key.pem" ruleProject.checks.testing-files;
 
   # The dev shell's pkg-config finds the `nativeLibs`, and only them.
   test-dev-shell =
