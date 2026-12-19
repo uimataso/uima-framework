@@ -363,7 +363,7 @@ mod query {
             .pg_context(format!("failed to count tasks of kind {kind}"))?;
         Ok(TaskStats {
             pending: pending.unsigned_abs(),
-            // Negative once the database's clock was set back.
+            // Negative only if the database's clock steps back during the query.
             lag: lag.map(|micros| Duration::from_micros(u64::try_from(micros).unwrap_or_default())),
             given_up: given_up.unsigned_abs(),
         })

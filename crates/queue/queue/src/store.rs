@@ -120,9 +120,10 @@ pub struct TaskStats {
     /// How long the task due longest ago has waited since it came due, `None` when no
     /// task is due.
     ///
-    /// A claimed task isn't due until its claim ends, and a task to retry or added with
-    /// a delay isn't due until its time comes, so this is how far behind the workers
-    /// are.
+    /// This is how far behind the workers are. A claimed task isn't due until its lease
+    /// ends, and a task to retry or added with a delay isn't due until its time comes.
+    /// A task added in a transaction is due from when it was added, not from when the
+    /// transaction commits, so a long transaction shows as lag once it commits.
     pub lag: Option<Duration>,
     /// Tasks given up.
     pub given_up: u64,
