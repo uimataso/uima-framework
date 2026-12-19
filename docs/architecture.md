@@ -246,9 +246,7 @@ Its dependencies and build-dependencies name no crate of this repo. Its dev-depe
 - **Why**:
   - Crates take `uima-testing` as a dev-dependency, and a dependency back on one would build that
     crate twice, with types that don't match.
-- **How to check**: partly automated.
+- **How to check**: automated.
   - CI: `test-crate-roles` fails on `uima-testing` depending on a crate of this repo that its role
-    allows, through its dependencies or build-dependencies; U-FW-ROLE fails on one its role doesn't
-    allow.
-  - Review: look for a dependency renamed in the workspace's `Cargo.toml`, which the check doesn't
-    see.
+    allows, through its dependencies or build-dependencies, also one renamed; U-FW-ROLE fails on one
+    its role doesn't allow.

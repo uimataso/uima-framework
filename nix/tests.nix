@@ -45,10 +45,11 @@ let
     };
 
   # The role violations of crates given as
-  # `{ <name> = { role, heavy, <Cargo.toml> }; }`.
-  findRoleViolations =
-    crates:
-    import ./crate-roles.nix { inherit lib; } (
+  # `{ <name> = { role, heavy, <Cargo.toml> }; }`, in a workspace with the
+  # `[workspace.dependencies]` `workspaceDeps`.
+  findRoleViolationsIn =
+    workspaceDeps: crates:
+    import ./crate-roles.nix { inherit lib; } workspaceDeps (
       lib.mapAttrsToList (
         name: crate:
         removeAttrs crate [
@@ -65,6 +66,7 @@ let
         }
       ) crates
     );
+  findRoleViolations = findRoleViolationsIn { };
   # The U-FW-CRATE-DIR violations of crates given as `{ <dir> = <package name>; }`.
   findDirViolations =
     crates:
@@ -328,14 +330,14 @@ let
         [ "U-FW-PORT-SPLIT: impl: impl must depend on one client, not 2" ]
       ];
     };
-    # Every kind of dependency an app builds counts, a renamed one too, and a
-    # dev-dependency doesn't.
+    # Every kind of dependency an app builds counts, one renamed in the crate
+    # or the workspace too, and a dev-dependency doesn't.
     testCrateRoleDependencies = {
       expr =
         map
           (
             toml:
-            findRoleViolations {
+            findRoleViolationsIn { renamed.package = "w"; } {
               w.role = "wiring";
               a = toml // {
                 role = "inside";
@@ -345,11 +347,15 @@ let
           [
             { dependencies.w.optional = true; }
             { dependencies.renamed.package = "w"; }
+            { dependencies.renamed.workspace = true; }
+            { dependencies.w.workspace = true; }
             { build-dependencies.w = { }; }
             { target."cfg(unix)".dependencies.w = { }; }
             { dev-dependencies.w = { }; }
           ];
       expected = [
+        true
+        true
         true
         true
         true
