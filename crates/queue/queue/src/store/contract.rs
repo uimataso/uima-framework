@@ -52,6 +52,8 @@ pub async fn run_all<S: HasTaskQueue + TaskStore>(isolated: impl AsyncFn() -> S)
     cases.run(a_failure_s_error_of_any_text_is_written).await;
     cases.run(the_longest_lease_and_delay_are_taken).await;
     cases.run(stats_count_tasks_of_their_kind).await;
+    cases.run(the_lag_is_the_task_s_due_longest_ago).await;
+    cases.run(a_task_added_without_a_delay_lags_at_once).await;
 }
 
 async fn claim_takes_an_added_task<S: HasTaskQueue + TaskStore>(store: &S) -> anyhow::Result<()> {
@@ -326,8 +328,8 @@ async fn stats_count_tasks_of_their_kind<S: HasTaskQueue + TaskStore>(
             }
     );
 
-    // Pending, but none due: one waiting to be retried, one claimed and one added
-    // with a delay.
+    // Pending, but none due, as one waits to be retried, one is claimed and one was
+    // added with a delay.
     store.task_queue().enqueue(&Note::new("retried")).await?;
     let claim = claim_one(store, LONG).await?.claim;
     store.retry(&claim, LONG, &failed()).await?;
@@ -351,6 +353,30 @@ async fn stats_count_tasks_of_their_kind<S: HasTaskQueue + TaskStore>(
     check!((stats.pending, stats.given_up) == (4, 1));
     assert!(let Some(lag) = stats.lag);
     check!((gap..gap * 2).contains(&lag), "{lag:?}, as the due one's");
+    Ok(())
+}
+
+async fn the_lag_is_the_task_s_due_longest_ago<S: HasTaskQueue + TaskStore>(
+    store: &S,
+) -> anyhow::Result<()> {
+    let gap = SHORT * 2;
+    store.task_queue().enqueue(&Note::new("first")).await?;
+    tokio::time::sleep(gap).await;
+    store.task_queue().enqueue(&Note::new("second")).await?;
+    tokio::time::sleep(gap).await;
+
+    let stats = store.stats(Note::KIND).await?;
+
+    assert!(let Some(lag) = stats.lag);
+    check!(lag >= gap * 2, "{lag:?}, as the first one's");
+    Ok(())
+}
+
+async fn a_task_added_without_a_delay_lags_at_once<S: HasTaskQueue + TaskStore>(
+    store: &S,
+) -> anyhow::Result<()> {
+    store.task_queue().enqueue(&Note::new("now")).await?;
+    check!(store.stats(Note::KIND).await?.lag.is_some());
     Ok(())
 }
 
