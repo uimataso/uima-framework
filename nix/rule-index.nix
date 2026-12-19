@@ -39,7 +39,7 @@ writeShellApplication {
             return
           }
           if (level == "" || check == "") {
-            printf "rule-index: %s: %s has no Level or How to check\n", FILENAME, id > "/dev/stderr"
+            printf "rule-index: %s: %s has no Level or How to check\n", rulefile, id > "/dev/stderr"
             failed = 1
           }
           n++
@@ -52,20 +52,31 @@ writeShellApplication {
           cell[n, 5] = link
           id = ""
         }
+        # A code block still open at the end of a file would hide the rules
+        # after it.
+        function unclosed() {
+          if (fence != "") {
+            printf "rule-index: %s: a code block opened with %s is never closed\n", file, fence > "/dev/stderr"
+            failed = 1
+          }
+        }
         FNR == 1 {
           flush()
+          unclosed()
+          file = FILENAME
           fence = ""
           name = FILENAME
           sub(/.*\//, "", name)
           link = "[" name "](" (FILENAME ~ /^docs\/rules\// ? name : "../" name) ")"
         }
         # A fence opens a code block, and one of the same character at least
-        # as long closes it; a heading inside it is an example.
+        # as long, with nothing after it, closes it; a heading inside it is an
+        # example.
         match($0, /^(```+|~~~+)/) {
           run = substr($0, RSTART, RLENGTH)
           if (fence == "") {
             fence = run
-          } else if (substr(run, 1, 1) == substr(fence, 1, 1) && length(run) >= length(fence)) {
+          } else if (substr(run, 1, 1) == substr(fence, 1, 1) && length(run) >= length(fence) && $0 ~ /^[`~]+[ \t]*$/) {
             fence = ""
           }
           next
@@ -79,6 +90,7 @@ writeShellApplication {
           next
         }
         /^### U-/ {
+          rulefile = FILENAME
           id = $2
           sub(/:$/, "", id)
           title = $0
@@ -99,6 +111,7 @@ writeShellApplication {
         }
         END {
           flush()
+          unclosed()
           if (failed) {
             exit 1
           }

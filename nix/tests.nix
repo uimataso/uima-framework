@@ -1165,11 +1165,12 @@ in
       '';
 
   # The index lists each rule of docs/rules/, in name order, then of the
-  # architecture, but not README's example or one in a code block. A rule ends
+  # architecture, but not README's example or one in a code block, which only
+  # a bare fence of its kind at least as long closes. A rule ends
   # at any heading, and has a `|` escaped and its width counted in
   # characters. `--check` passes on the index and fails on
-  # one that differs, and a rule with no Level or How to check, or a heading
-  # like a rule's that isn't one, fails the build.
+  # one that differs, and a rule with no Level or How to check, a heading like
+  # a rule's that isn't one, or a code block never closed fails the build.
   test-rule-index-builds =
     let
       ruleIndex = lib.getExe (pkgs.callPackage ./rule-index.nix { });
@@ -1195,7 +1196,7 @@ in
       printf '%s\n' '### U-EXAMPLE: An example' "" '- **Level**: must.' '- **How to check**: manual.' > docs/rules/README.md
       printf '%s\n' '### U-B-2: Do b' "" '- **Level**: should.' '- **How to check**: partly automated.' > docs/rules/b.md
       printf '%s\n' '# A' "" '### U-A: Do `a`' "" '- **Level**: must.' '- **How to check**: manual.' "" '### Not a rule' "" '- **Level**: should.' > docs/rules/a.md
-      printf '%s\n' '### U-C-PIPE: Use `a|b` or café' "" '- **Level**: must.' '- **How to check**: manual.' "" '```markdown' '### U-FENCED: An example' '- **Level**: should.' '```' "" '## Later' "" '- **Level**: should.' > docs/rules/c.md
+      printf '%s\n' '### U-C-PIPE: Use `a|b` or café' "" '- **Level**: must.' '- **How to check**: manual.' "" '```markdown' '```rust' '### U-FENCED: An example' '````' '~~~' '### U-TILDE: An example' '~~~' '````' '```' '### U-LONG: An example' '````' "" '## Later' "" '- **Level**: should.' > docs/rules/c.md
       printf '%s\n' '### U-FW-ARC: Lay crates out well' "" '- **Level**: consider.' '- **How to check**: automated.' > docs/architecture.md
       ${ruleIndex} > ../out
       diff ${expected} ../out
@@ -1215,8 +1216,15 @@ in
       status=0
       ${ruleIndex} > ../out 2>&1 || status=$?
       [[ $status == 1 ]]
-      grep -qF 'U-D has no Level or How to check' ../out
-      grep -qF 'U-E has no Level or How to check' ../out
+      grep -qF 'docs/rules/d.md: U-D has no Level or How to check' ../out
+      grep -qF 'docs/rules/d.md: U-E has no Level or How to check' ../out
+      printf '%s\n' '```' '### U-G: Do g' > docs/rules/d.md
+      printf '%s\n' '~~~' >> docs/architecture.md
+      status=0
+      ${ruleIndex} > ../out 2>&1 || status=$?
+      [[ $status == 1 ]]
+      grep -qF 'docs/rules/d.md: a code block opened with ``` is never closed' ../out
+      grep -qF 'docs/architecture.md: a code block opened with ~~~ is never closed' ../out
       touch $out
     '';
 
