@@ -80,7 +80,7 @@ uima_core::duration!(
 );
 
 /// The metrics of a [`Worker`]'s tasks, with their kind as their `task_kind` label,
-/// from the store when the worker starts, every minute, and as it stops.
+/// from the store when the worker starts and every minute after.
 #[metrics(labels(task_kind: &str))]
 pub struct WorkerMetrics {
     /// Tasks to do, claimed ones, those waiting to be retried and those not due yet
@@ -154,10 +154,11 @@ pub struct WorkerMetrics {
 /// when a task ends.
 ///
 /// Once cancelled, it claims no more and ends when its tasks do, at most 30 seconds
-/// past [`Config::timeout`]. A task cut off when the process is killed runs again
-/// once its claim ends, or is given up when next claimed if that was its last
-/// attempt. So do the tasks a claim dropped by a stop or after 30 seconds may
-/// already have taken.
+/// past [`Config::timeout`]. Give its process that long to stop, as a container's
+/// stop grace period, which is 10 seconds by default in Docker. A task cut off when
+/// the process is killed runs again once its claim ends, or is given up when next
+/// claimed if that was its last attempt. So do the tasks a claim dropped by a stop
+/// or after 30 seconds may already have taken.
 pub struct Worker<S, H> {
     shared: Arc<Shared<S, H>>,
 }
@@ -193,12 +194,10 @@ impl<S: TaskStore, H: Handler> Subsystem for Worker<S, H> {
         let claims = shared.claim_until(&mut running, lease, &cancel);
         tokio::join!(stats, claims);
 
-        // The tasks it runs end by then, as each ends by the end of its claim.
-        let stop_by = Instant::now() + lease;
+        // Each ends by the end of its claim.
         while let Some(settled) = running.join_next().await {
             log_panic(task_kind, settled);
         }
-        shared.record_stats(stop_by).await;
         info!(task_kind, "stopped");
         Ok(())
     }

@@ -529,30 +529,14 @@ async fn once_cancelled_it_drops_the_claim_it_is_making() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn once_cancelled_it_reads_the_stats_no_later_than_its_tasks_could_end() {
+async fn once_cancelled_it_waits_for_no_stats_read() {
     let (store, worker, _) = setup(config());
-    *store.stats_take.lock().unwrap() = secs(60 * 60);
-    let logs = LogCapture::start();
-    let started = Instant::now();
-
-    run_for(worker, secs(1)).await;
-
-    let lease = config().timeout.get() + LEASE_MARGIN;
-    check!(started.elapsed() == secs(1) + lease);
-    check!(logs.has_message(Level::WARN, "failed to read the task stats in time"));
-}
-
-#[tokio::test(start_paused = true)]
-async fn once_cancelled_with_a_task_running_it_reads_the_stats_no_later_than_its_tasks_could_end() {
-    let (store, worker, _) = setup(config());
-    store.add("slow").await;
     *store.stats_take.lock().unwrap() = secs(60 * 60);
     let started = Instant::now();
 
     run_for(worker, secs(1)).await;
 
-    let lease = config().timeout.get() + LEASE_MARGIN;
-    check!(started.elapsed() == secs(1) + lease);
+    check!(started.elapsed() == secs(1));
 }
 
 #[tokio::test(start_paused = true)]
@@ -610,10 +594,13 @@ async fn a_panic_claiming_or_reading_the_stats_is_logged() {
 
     run_for(worker, millis(1500)).await;
 
-    // As it started and a poll later, and as it stopped.
-    for message in ["claiming tasks panicked", "reading the task stats panicked"] {
+    // Claims as it started and a poll later, and the stats as it started.
+    for (message, times) in [
+        ("claiming tasks panicked", 2),
+        ("reading the task stats panicked", 1),
+    ] {
         let panicked = logged(&logs, Level::ERROR, message);
-        check!(panicked.len() == 2, "{message}");
+        check!(panicked.len() == times, "{message}");
         check!(panicked[0].fields["error"] == "store broken", "{message}");
     }
 }
@@ -641,7 +628,7 @@ fn its_name_is_the_kind() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_metrics_show_the_store_s_stats_as_it_starts_and_stops() {
+async fn the_metrics_show_the_store_s_stats_as_it_starts_and_after() {
     let config = Config {
         max_attempts: MaxAttempts::new(2).unwrap(),
         ..config()
@@ -660,14 +647,13 @@ async fn the_metrics_show_the_store_s_stats_as_it_starts_and_stops() {
         check!(gauge("task_queue_oldest_pending_age_seconds") == Some(20.0));
         check!(gauge("task_queue_given_up_tasks") == Some(0.0));
         // Past the second attempt of `busy`, 90 to 99 seconds after its first, and the stats of
-        // a minute in.
-        tokio::time::sleep(secs(110)).await;
+        // two minutes in.
+        tokio::time::sleep(secs(120)).await;
+        check!(gauge("task_queue_pending_tasks") == Some(0.0));
+        check!(gauge("task_queue_oldest_pending_age_seconds") == Some(0.0));
+        check!(gauge("task_queue_given_up_tasks") == Some(1.0));
     })
     .await;
-
-    check!(gauge("task_queue_pending_tasks") == Some(0.0));
-    check!(gauge("task_queue_oldest_pending_age_seconds") == Some(0.0));
-    check!(gauge("task_queue_given_up_tasks") == Some(1.0));
 }
 
 #[tokio::test(start_paused = true)]
