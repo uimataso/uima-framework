@@ -11,14 +11,16 @@ use tokio::task::{JoinError, JoinSet};
 use tokio::time::Instant;
 use tracing::{debug, error, info, warn};
 use uima_cancel::{CancelExt as _, CancelToken};
-use uima_core::{Failure, FailureKind, PortError, PortResult};
+use uima_core::{FailureKind, PortError, PortResult};
 use uima_metrics::{Gauge, metrics};
 use uima_queue::{Claim, ClaimedTask, Task, TaskKind, TaskStore, Written};
 use uima_subsystem::Subsystem;
 
+use self::retry::retry_delay;
 use super::Handler;
 use crate::panic_error;
 
+mod retry;
 #[cfg(test)]
 mod tests;
 
@@ -29,14 +31,6 @@ const LEASE_MARGIN: Duration = Duration::from_secs(30);
 const CLAIM_TIMEOUT: Duration = Duration::from_secs(30);
 /// How often a worker sets its [`WorkerMetrics`] from the store's stats.
 const STATS_EVERY: Duration = Duration::from_secs(60);
-/// The most a task waits before its second attempt, doubling for each attempt
-/// after.
-const FIRST_DELAY: Duration = Duration::from_secs(30);
-/// The longest backoff before any attempt, which a failure may ask to wait past.
-const LONGEST_DELAY: Duration = Duration::from_secs(60 * 60);
-/// The most a retry waits past the wait a [`Failure`] asks for, as a share of that
-/// wait.
-const ASKED_SPREAD: f64 = 0.1;
 
 /// How a [`Worker`] runs its tasks.
 #[derive(Debug, Clone, Copy)]
@@ -501,59 +495,6 @@ enum Failed {
     Error(anyhow::Error),
     /// A panic or a payload that can't be read, logged as an error.
     Bug(anyhow::Error),
-}
-
-/// The delay before the attempt after `claim`'s, which failed with `error`.
-///
-/// It is the [`backoff`], or the wait a [`Failure`] in `error` asks for when that
-/// is longer, up to [`ASKED_SPREAD`] of it longer. Where in that range is set by
-/// the task and attempt, so tasks asked to wait together are retried apart.
-fn retry_delay(claim: &Claim, error: &anyhow::Error) -> Duration {
-    let backoff = backoff(claim);
-    match asked_wait(error) {
-        Some(asked) if asked > backoff => {
-            asked.saturating_add(asked.mul_f64(ASKED_SPREAD * spread(claim)))
-        }
-        _ => backoff,
-    }
-}
-
-/// The wait a [`Failure`] in `error` asks for.
-fn asked_wait(error: &anyhow::Error) -> Option<Duration> {
-    error.chain().find_map(|cause| {
-        if let Some(failure) = cause.downcast_ref::<Failure>() {
-            return failure.retry_after();
-        }
-        match cause.downcast_ref::<PortError<!>>() {
-            Some(PortError::Failed(failure)) => failure.retry_after(),
-            _ => None,
-        }
-    })
-}
-
-/// The delay before the attempt after `claim`'s, between half and all of
-/// [`FIRST_DELAY`] doubled for each attempt before, up to [`LONGEST_DELAY`]. Where
-/// in that range is set by the task and attempt, so tasks failing together are
-/// retried apart.
-fn backoff(claim: &Claim) -> Duration {
-    let doublings = claim.attempt.saturating_sub(1).min(31);
-    let full = FIRST_DELAY
-        .saturating_mul(1 << doublings)
-        .min(LONGEST_DELAY);
-    full.mul_f64(0.5 + 0.5 * spread(claim))
-}
-
-/// A number in `0.0..1.0` that looks random, the same for the same task and
-/// attempt.
-fn spread(claim: &Claim) -> f64 {
-    // SplitMix64's finalizer.
-    let mut x = claim.id.get().cast_unsigned() ^ (u64::from(claim.attempt) << 40);
-    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    x ^= x >> 31;
-    // The top 53 bits, as many as an `f64` holds exactly.
-    (x >> 11) as f64 / (1_u64 << 53) as f64
 }
 
 /// `written`, unless it isn't made by `by`.
