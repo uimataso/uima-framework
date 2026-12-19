@@ -1,13 +1,12 @@
+use std::error::Error as StdError;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use serde::{Deserialize, Serialize};
-use std::error::Error as StdError;
 use tracing::Level;
 use uima_log_tracing_subscriber::testing::{CapturedEvent, LogCapture};
 use uima_metrics::testing::MetricsCapture;
 use uima_queue::testing::MemoryTaskStore;
-
 use uima_queue::{TaskId, TaskQueue as _, TaskStats, error_text};
 use uima_testing::{assert, check};
 
@@ -96,6 +95,35 @@ async fn a_task_that_ends_during_a_claim_makes_room_that_is_claimed_at_once() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn every_task_that_ends_during_a_claim_makes_room_that_is_claimed_at_once() {
+    let config = Config {
+        concurrency: Concurrency::new(3).unwrap(),
+        poll: Poll::from_secs(3),
+        ..config()
+    };
+    let (store, worker, handled) = setup(config);
+    store.add("wait").await;
+    store.add("wait").await;
+    // Claims are answered 3 seconds after they are made, so both `wait`s run from 3
+    // to 8 seconds in, and end during the claim made at 6.
+    *store.answers_take.lock().unwrap() = secs(3);
+
+    run_until(worker, async {
+        tokio::time::sleep(millis(8500)).await;
+        for _ in 0..3 {
+            store.add("ok").await;
+        }
+        tokio::time::sleep(secs(10)).await;
+    })
+    .await;
+
+    check!(
+        handled.starts() == [secs(3), secs(3), secs(12), secs(12), secs(12)],
+        "all three claimed at 9"
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_failed_task_is_retried_later_each_time_then_given_up() {
     let (store, worker, handled) = setup(config());
     store.add("fail").await;
@@ -149,19 +177,24 @@ async fn a_failure_s_asked_wait_is_followed_when_longer_than_its_backoff() {
 }
 
 #[test]
-fn an_asked_wait_shorter_than_the_backoff_gives_the_backoff() {
-    let asked = |secs| {
+fn an_asked_wait_no_longer_than_the_backoff_gives_the_backoff() {
+    let asked = |wait| {
         let failure = Failure::new(FailureKind::RateLimited, anyhow::anyhow!("429"))
-            .with_retry_after(Some(Duration::from_secs(secs)));
+            .with_retry_after(Some(wait));
         anyhow::Error::from(failure)
     };
     for (id, attempt) in [(1, 1), (2, 1), (1, 3), (5, 8)] {
         let claim = claim(id, attempt);
-        check!(retry_delay(&claim, &asked(1)) == backoff(&claim));
-        check!(retry_delay(&claim, &asked(0)) == backoff(&claim));
+        let backoff = backoff(&claim);
+        check!(retry_delay(&claim, &asked(secs(1))) == backoff);
+        check!(retry_delay(&claim, &asked(Duration::ZERO)) == backoff);
+        check!(
+            retry_delay(&claim, &asked(backoff)) == backoff,
+            "{id}, {attempt}"
+        );
     }
     let late = claim(1, 8);
-    check!(retry_delay(&late, &asked(100)) == backoff(&late));
+    check!(retry_delay(&late, &asked(secs(100))) == backoff(&late));
 }
 
 #[test]
@@ -262,6 +295,19 @@ async fn a_task_claimed_past_its_last_attempt_is_given_up_without_running() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_store_claiming_more_than_asked_breaks_no_worker() {
+    let (store, worker, handled) = setup(config());
+    for _ in 0..3 {
+        store.add("wait").await;
+    }
+    store.claims_over.store(true, Ordering::SeqCst);
+
+    run_for(worker, secs(1)).await;
+
+    check!(handled.texts() == ["wait"; 3]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn once_cancelled_it_claims_no_more_and_ends_with_the_tasks_it_runs() {
     let config = Config {
         concurrency: Concurrency::new(1).unwrap(),
@@ -349,6 +395,31 @@ async fn a_write_that_isn_t_made_is_logged_and_the_task_runs_again_later() {
     check!(failed.fields["error"] == "store down");
     check!(handled.texts() == ["ok"; 2]);
     check!(store.stats_now().await == TaskStats::default());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_write_whose_claim_was_lost_is_logged() {
+    let (store, worker, handled) = setup(config());
+    store.add("wait").await;
+    let logs = LogCapture::start();
+
+    run_until(worker, async {
+        tokio::time::sleep(secs(1)).await;
+        // Settled while it runs, as by another instance once its claim ran out.
+        let settled = store.tasks.complete(&claim(1, 1)).await.unwrap();
+        check!(settled == Written::Done);
+        tokio::time::sleep(WAIT).await;
+    })
+    .await;
+
+    check!(handled.texts() == ["wait"]);
+    let lost = logged(
+        &logs,
+        Level::WARN,
+        "failed to complete a task, as its claim was lost",
+    );
+    assert!(let [lost] = &lost[..]);
+    check!(lost.fields["task_id"] == "1");
 }
 
 #[tokio::test(start_paused = true)]
@@ -915,6 +986,9 @@ struct Inner {
     tasks: MemoryTaskStore,
     claims_fail: Mutex<Option<FailureKind>>,
     claims_take: Mutex<Duration>,
+    /// Whether claims take a task more than asked, as a store breaking its contract
+    /// may.
+    claims_over: AtomicBool,
     /// How long a claim's answer takes after the claim is made.
     answers_take: Mutex<Duration>,
     reads_panic: AtomicBool,
@@ -979,7 +1053,8 @@ impl TaskStore for Store {
         if let Some(fails) = *self.claims_fail.lock().unwrap() {
             return Err(down(fails));
         }
-        let claimed = self.tasks.claim(kind, limit, lease).await;
+        let over = u32::from(self.claims_over.load(Ordering::SeqCst));
+        let claimed = self.tasks.claim(kind, limit + over, lease).await;
         let answers_take = *self.answers_take.lock().unwrap();
         tokio::time::sleep(answers_take).await;
         claimed

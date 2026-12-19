@@ -25,6 +25,8 @@ mod tests;
 /// How long past a task's timeout its claim lasts, for writing what came of its
 /// run.
 const LEASE_MARGIN: Duration = Duration::from_secs(30);
+/// How long a claim may take to be answered.
+const CLAIM_TIMEOUT: Duration = Duration::from_secs(30);
 /// How often a worker sets its [`WorkerMetrics`] from the store's stats.
 const STATS_EVERY: Duration = Duration::from_secs(60);
 /// The most a task waits before its second attempt, doubling for each attempt
@@ -39,10 +41,11 @@ const ASKED_SPREAD: f64 = 0.1;
 /// How a [`Worker`] runs its tasks.
 #[derive(Debug, Clone, Copy)]
 pub struct Config {
-    /// How many times a task runs before it is given up.
+    /// How many times a task runs before it is given up. A task claimed past it, as
+    /// after it is lowered, is given up without running.
     pub max_attempts: MaxAttempts,
-    /// How long a task's run may take from its claim, after which it is dropped and
-    /// counts as failed.
+    /// How long a task's run may take from when its claim was made, so a claim slow to
+    /// be answered leaves it less. After that the run is dropped and counts as failed.
     pub timeout: Timeout,
     /// How many tasks the worker runs at once.
     pub concurrency: Concurrency,
@@ -74,7 +77,8 @@ uima_core::duration!(
 /// from the store when the worker starts, every minute, and as it stops.
 #[metrics(labels(task_kind: &str))]
 pub struct WorkerMetrics {
-    /// Tasks to do, claimed ones and those waiting to be retried included.
+    /// Tasks to do, claimed ones, those waiting to be retried and those not due yet
+    /// included.
     #[metric(name = "task_queue_pending_tasks")]
     pending: Gauge,
 
@@ -143,7 +147,8 @@ pub struct WorkerMetrics {
 ///
 /// Once cancelled, it claims no more and ends when its tasks do, at most 30 seconds
 /// past [`Config::timeout`]. A task cut off by a stop runs again once its claim
-/// ends, or is given up when next claimed if that was its last attempt.
+/// ends, or is given up when next claimed if that was its last attempt. So do the
+/// tasks a claim dropped by a stop or after 30 seconds may already have taken.
 pub struct Worker<S, H> {
     shared: Arc<Shared<S, H>>,
 }
@@ -190,8 +195,12 @@ impl<S: TaskStore, H: Handler> Subsystem for Worker<S, H> {
                     break;
                 }
                 let now = Instant::now();
-                // At most the concurrency, which fits a `u32`.
-                let room = config.concurrency.get() - running.len() as u32;
+                // It runs the concurrency at most, which fits a `u32`, unless a store claims
+                // more than asked.
+                let room = config
+                    .concurrency
+                    .get()
+                    .saturating_sub(running.len() as u32);
                 if room > 0 && now >= next_claim {
                     let claim = shared.claim(room, lease).until_cancelled(&cancel);
                     let Some(claimed) = claim.await else {
@@ -241,12 +250,12 @@ struct Shared<S, H> {
 
 impl<S: TaskStore, H: Handler> Shared<S, H> {
     /// Claims up to `limit` due tasks for `lease`, or none when the claim fails or
-    /// isn't answered within [`LEASE_MARGIN`], which it logs.
+    /// isn't answered within [`CLAIM_TIMEOUT`], which it logs.
     async fn claim(&self, limit: u32, lease: Duration) -> Vec<ClaimedTask> {
         let kind = H::Task::KIND;
         let task_kind = kind.as_str();
         let claim = caught(self.store.claim(kind, limit, lease));
-        let Ok(claimed) = tokio::time::timeout(LEASE_MARGIN, claim).await else {
+        let Ok(claimed) = tokio::time::timeout(CLAIM_TIMEOUT, claim).await else {
             warn!(task_kind, "failed to claim tasks in time");
             return Vec::new();
         };
