@@ -86,9 +86,16 @@
             ${nixpkgs.lib.getExe ruleChecks} ${check}
             touch $out
           '';
+        ruleIndex = pkgs.callPackage ./nix/rule-index.nix { };
       in
       {
         inherit (project) formatter;
+        # `just rule-index` writes docs/rules/index.md with it.
+        apps.rule-index = {
+          type = "app";
+          program = nixpkgs.lib.getExe ruleIndex;
+          inherit (ruleIndex) meta;
+        };
         checks =
           project.checks
           // {
@@ -104,6 +111,12 @@
                 pkgs.runCommand "test-crate-dirs" { } "touch $out"
               else
                 throw "crates break their directories:\n${nixpkgs.lib.concatLines dirViolations}";
+            # docs/rules/index.md is what `rule-index` builds from the rules.
+            test-rule-index = pkgs.runCommand "test-rule-index" { } ''
+              cd ${self}
+              ${nixpkgs.lib.getExe ruleIndex} --check
+              touch $out
+            '';
             # U-FW-MIGRATIONS-TABLE, which nix/rule-checks.nix finds a break of.
             test-migrations-tables = ruleCheck "test-migrations-tables" "migrations-tables";
             # Each crate opts in to the workspace's lints, which cargo doesn't ask for.

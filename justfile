@@ -44,6 +44,10 @@ check-text:
 # every check-* recipe, the static checks; `just check test` before a commit
 check: check-fmt check-lint check-text
 
+# write docs/rules/index.md from the rules; test-rule-index fails until it's run
+rule-index:
+    nix run .#rule-index -- --write
+
 # mutation testing: break the code in small ways and check a test fails;
 # slower than `test`, so it isn't part of `check` or CI
 mutants *args:

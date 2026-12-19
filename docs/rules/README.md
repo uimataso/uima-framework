@@ -13,6 +13,8 @@ How strictly a rule holds depends on its level; see [Rules](#rules).
 
 How this repo's own crates are laid out and named is in [docs/architecture.md](../architecture.md).
 
+[Index](index.md) lists every rule with its level and how it is checked, generated from the rules.
+
 ## Rules
 
 Each rule has a heading with its ID and a short title, the rule in one or two sentences, then its
