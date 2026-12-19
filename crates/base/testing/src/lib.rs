@@ -27,7 +27,8 @@
 //! ```
 //!
 //! `std::assert!` stays allowed, since code checks invariants with it and the lint
-//! can't tell a test from the code.
+//! can't tell a test from the code. Tests still assert with this crate's `assert!`,
+//! as U-CHECK asks.
 
 mod case;
 
