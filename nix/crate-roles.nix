@@ -1,4 +1,4 @@
-# The ways crates break U-FW-ROLE, U-FW-LIGHT and U-FW-PORT-SPLIT
+# The ways crates break U-FW-ROLE, U-FW-LIGHT, U-FW-PORT-SPLIT and U-FW-TESTING
 # (docs/architecture.md), one message each.
 # `crates` is the crates' parsed Cargo.tomls.
 { lib }:
@@ -103,6 +103,12 @@ let
       ++ lib.optional (
         role == "impl" && lib.length clients != 1
       ) "U-FW-PORT-SPLIT: ${name}: impl must depend on one client, not ${toString (lib.length clients)}"
+      # Only the ones U-FW-ROLE allows, as it reports the rest.
+      ++ lib.optionals (name == "uima-testing") (
+        map (dep: "U-FW-TESTING: ${name}: must not depend on ${dep}, a crate of this repo") (
+          lib.filter (dep: roles.${dep} != null && lib.elem roles.${dep} mayDependOn.${role}) localDeps
+        )
+      )
       ++ (
         if isHeavy crate then
           lib.optional (

@@ -459,6 +459,51 @@ let
         heavyInside = [ "U-FW-ROLE, U-FW-LIGHT: a: inside must not depend on sqlx, an outside technology" ];
       };
     };
+    # uima-testing depends on no local crate, though a helper may depend on a
+    # helper, and one U-FW-ROLE reports gets no second message.
+    testCrateTesting = {
+      expr = lib.mapAttrs (_: findRoleViolations) {
+        onHelper = {
+          h.role = "helper";
+          uima-testing = {
+            role = "helper";
+            dependencies.h = { };
+          };
+        };
+        onLibrary.uima-testing = {
+          role = "helper";
+          dependencies.assert2 = "1";
+        };
+        otherHelper = {
+          h.role = "helper";
+          a = {
+            role = "helper";
+            dependencies.h = { };
+          };
+        };
+        onInside = {
+          i.role = "inside";
+          uima-testing = {
+            role = "helper";
+            dependencies.i = { };
+          };
+        };
+        asWiring = {
+          i.role = "inside";
+          uima-testing = {
+            role = "wiring";
+            dependencies.i = { };
+          };
+        };
+      };
+      expected = {
+        onHelper = [ "U-FW-TESTING: uima-testing: must not depend on h, a crate of this repo" ];
+        onLibrary = [ ];
+        otherHelper = [ ];
+        onInside = [ "U-FW-ROLE: uima-testing: helper must not depend on i, which is inside" ];
+        asWiring = [ "U-FW-TESTING: uima-testing: must not depend on i, a crate of this repo" ];
+      };
+    };
     # A crate without a role isn't also reported by the crates that depend on
     # it.
     testCrateRoleUnknownDependency = {
