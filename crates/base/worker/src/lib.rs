@@ -85,7 +85,7 @@ mod tests {
             names(WorkerMetrics::ALL)
                 == [
                     "task_queue_pending_tasks",
-                    "task_queue_oldest_pending_age_seconds",
+                    "task_queue_lag_seconds",
                     "task_queue_given_up_tasks",
                 ]
         );

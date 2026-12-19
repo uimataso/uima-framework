@@ -312,7 +312,7 @@ async fn stats_count_tasks_of_their_kind<S: HasTaskQueue + TaskStore>(
 ) -> anyhow::Result<()> {
     check!(store.stats(Note::KIND).await? == TaskStats::default());
 
-    // Given up first, so the oldest of all isn't the oldest pending.
+    // A given-up task is neither pending nor due.
     store.task_queue().enqueue(&Note::new("given up")).await?;
     let claim = claim_one(store, LONG).await?.claim;
     store.give_up(&claim, &failed()).await?;
@@ -326,24 +326,28 @@ async fn stats_count_tasks_of_their_kind<S: HasTaskQueue + TaskStore>(
             }
     );
 
-    // Long, so on a slow store the retried one is still the younger.
-    let gap = SHORT * 4;
-    tokio::time::sleep(gap).await;
+    // Pending, but none due: one waiting to be retried, one claimed and one added
+    // with a delay.
     store.task_queue().enqueue(&Note::new("retried")).await?;
     let claim = claim_one(store, LONG).await?.claim;
     store.retry(&claim, LONG, &failed()).await?;
-    tokio::time::sleep(SHORT / 2).await;
     store.task_queue().enqueue(&Note::new("claimed")).await?;
     claim_one(store, LONG).await?;
-    store.task_queue().enqueue(&Note::new("due")).await?;
-
+    store
+        .task_queue()
+        .enqueue_after(&Note::new("later"), LONG)
+        .await?;
     let stats = store.stats(Note::KIND).await?;
-    check!((stats.pending, stats.given_up) == (3, 1));
-    assert!(let Some(age) = stats.oldest_age);
-    check!(
-        (SHORT / 2..gap).contains(&age),
-        "{age:?}, as the retried one's"
-    );
+    check!((stats.pending, stats.lag) == (3, None));
+
+    // Counted from when it came due, not from when the others were added.
+    store.task_queue().enqueue(&Note::new("due")).await?;
+    let gap = SHORT * 4;
+    tokio::time::sleep(gap).await;
+    let stats = store.stats(Note::KIND).await?;
+    check!((stats.pending, stats.given_up) == (4, 1));
+    assert!(let Some(lag) = stats.lag);
+    check!((gap..gap * 2).contains(&lag), "{lag:?}, as the due one's");
     Ok(())
 }
 

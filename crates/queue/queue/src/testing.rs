@@ -54,7 +54,6 @@ impl TaskQueue for MemoryTaskStore {
             kind: T::KIND,
             payload,
             attempt: 0,
-            added_at: now,
             due_at: now + delay.min(CENTURY),
             given_up: false,
         };
@@ -122,6 +121,7 @@ impl TaskStore for MemoryTaskStore {
     }
 
     async fn stats(&self, kind: TaskKind) -> PortResult<TaskStats> {
+        let now = Instant::now();
         let tasks = self.tasks.lock().expect("a store's lock isn't poisoned");
         let (given_up, pending): (Vec<&Kept>, Vec<&Kept>) = tasks
             .kept
@@ -130,7 +130,11 @@ impl TaskStore for MemoryTaskStore {
             .partition(|task| task.given_up);
         Ok(TaskStats {
             pending: pending.len() as u64,
-            oldest_age: pending.iter().map(|task| task.added_at.elapsed()).max(),
+            lag: pending
+                .iter()
+                .filter(|task| task.due_at <= now)
+                .map(|task| now - task.due_at)
+                .max(),
             given_up: given_up.len() as u64,
         })
     }
@@ -148,7 +152,6 @@ struct Kept {
     kind: TaskKind,
     payload: Payload,
     attempt: u32,
-    added_at: Instant,
     due_at: Instant,
     given_up: bool,
 }
