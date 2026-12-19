@@ -4,9 +4,10 @@
 
 A module's tests sit in the module, where they can reach its private items.
 
-A crate root's `tests/` holds a proc macro's tests, which U-TESTS-MODULE's Exceptions name. Any
-other test there departs from U-TESTS-MODULE or U-TESTS-PARENT, so its file's opening comment says
-why, as `crates/base/worker/tests/metrics.rs` does.
+A crate root's `tests/` holds a proc macro's expansion and compile-error tests, which
+U-TESTS-MODULE's Exceptions name. Any other test there departs from U-TESTS-MODULE or
+U-TESTS-PARENT, so its file's opening comment says why, as
+`crates/log/tracing-subscriber/tests/testing.rs` does.
 
 ### U-TESTS-MODULE: Tests live in the module's `tests` submodule
 
