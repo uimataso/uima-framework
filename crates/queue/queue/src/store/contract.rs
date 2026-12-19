@@ -340,10 +340,13 @@ async fn stats_count_tasks_of_their_kind<S: HasTaskQueue + TaskStore>(
     let stats = store.stats(Note::KIND).await?;
     check!((stats.pending, stats.lag) == (3, None));
 
-    // Counted from when it came due, not from when the others were added.
-    store.task_queue().enqueue(&Note::new("due")).await?;
+    // Counted from when it came due, a gap after it was added.
     let gap = SHORT * 4;
-    tokio::time::sleep(gap).await;
+    store
+        .task_queue()
+        .enqueue_after(&Note::new("due"), gap)
+        .await?;
+    tokio::time::sleep(gap * 2).await;
     let stats = store.stats(Note::KIND).await?;
     check!((stats.pending, stats.given_up) == (4, 1));
     assert!(let Some(lag) = stats.lag);
