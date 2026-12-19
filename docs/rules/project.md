@@ -221,10 +221,12 @@ one list.
 - **Example**:
 
   ```toml
-  # uima-testing's list, for a project whose tests use it.
-  disallowed-macros = [
-    { path = "std::assert_eq", reason = "U-CHECK: use uima_testing::check" },
-    { path = "std::assert_ne", reason = "U-CHECK: use uima_testing::check" },
+  # Part of uima-time's and uima-http-axum-api's disallowed-types, in one list.
+  disallowed-types = [
+    # uima-time
+    { path = "std::time::Instant", reason = "U-TOKIO-TIME: measure with tokio::time::Instant" },
+    # uima-http-axum-api
+    { path = "axum::Json", reason = "U-CLIPPY-TOML: use uima_http_axum_api::ApiJson" },
   ]
   ```
 

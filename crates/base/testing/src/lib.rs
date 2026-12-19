@@ -15,11 +15,9 @@
 //!
 //! # Clippy
 //!
-//! A failed `std::assert_eq!` prints the two values but not the expressions.
-//! `std::assert!` stays allowed, since code checks invariants with it and the lint
-//! can't tell a test from the code. So a project bans `std::assert_eq!` and
-//! `std::assert_ne!` in its `clippy.toml`, as U-CLIPPY-TOML in the framework's
-//! rules asks:
+//! A failed `std::assert_eq!` prints the two values but not the expressions. So a
+//! project bans `std::assert_eq!` and `std::assert_ne!` in its `clippy.toml`, as
+//! U-CLIPPY-TOML in the framework's rules asks:
 //!
 //! ```toml
 //! disallowed-macros = [
@@ -27,6 +25,9 @@
 //!   { path = "std::assert_ne", reason = "U-CHECK: use uima_testing::check" },
 //! ]
 //! ```
+//!
+//! `std::assert!` stays allowed, since code checks invariants with it and the lint
+//! can't tell a test from the code.
 
 mod case;
 
