@@ -21,10 +21,10 @@ impl Invitation {
 
 By default, a doc comment opens with one sentence of what the item is or does, alone in its
 paragraph, in the third person present ("Returns", not "Return"), without repeating the item's name.
-Many items need nothing more. A note on a test, a test module, a test crate in `tests/`, or a
-function that only has to compile goes in a `//` comment instead, since rustdoc shows none of them,
-and says only what the name doesn't, such as why. A `compile_fail` doctest stays in a `///` doc,
-since rustdoc runs one only from a doc comment.
+Many items need nothing more. A note on a test, a test module, a test crate in a crate root's
+`tests/`, or a function that only has to compile goes in a `//` comment instead, since rustdoc shows
+none of them, and says only what the name doesn't, such as why. A `compile_fail` doctest stays in a
+`///` doc, since rustdoc runs one only from a doc comment.
 
 - **Level**: should.
 - **Why**:
