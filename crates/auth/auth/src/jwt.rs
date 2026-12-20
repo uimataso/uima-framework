@@ -815,6 +815,54 @@ mod tests {
         check!(ran.is_err_and(|error| error.is_panic()));
     }
 
+    /// Signs a payload with a registered claim by dropping the field, which the port
+    /// refuses instead.
+    #[cfg(feature = "testing")]
+    struct DropsRegisteredClaims(Hs256AccessTokenKey);
+
+    #[cfg(feature = "testing")]
+    impl AccessTokenKey for DropsRegisteredClaims {
+        fn sign<P: Serialize>(
+            &self,
+            subject: &str,
+            payload: &P,
+            now: Timestamp,
+        ) -> Result<IssuedAccessToken, SignError> {
+            let mut payload = serde_json::to_value(payload).map_err(SignError::Payload)?;
+            if let Value::Object(fields) = &mut payload {
+                for name in REGISTERED_CLAIMS {
+                    fields.remove(name);
+                }
+            }
+            self.0.sign(subject, &payload, now)
+        }
+
+        fn verify<P: DeserializeOwned>(
+            &self,
+            token: &str,
+            now: Timestamp,
+        ) -> Result<Claims<P>, VerifyError> {
+            self.0.verify(token, now)
+        }
+
+        fn verify_lapsed<P: DeserializeOwned>(
+            &self,
+            token: &str,
+            now: Timestamp,
+            grace: Duration,
+        ) -> Result<Claims<P>, VerifyError> {
+            self.0.verify_lapsed(token, now, grace)
+        }
+    }
+
+    #[cfg(feature = "testing")]
+    #[tokio::test]
+    async fn the_contract_fails_a_key_that_signs_a_registered_claim() {
+        let ran = tokio::spawn(contract::run_all(async || DropsRegisteredClaims(key()))).await;
+
+        check!(ran.is_err_and(|error| error.is_panic()));
+    }
+
     #[test]
     fn the_test_key_s_tokens_last_its_ttl_and_need_it() {
         use testing::TestAccessTokenKey;

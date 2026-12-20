@@ -182,6 +182,15 @@ mod tests {
             check!(error.kind() == &kind, "{key:?}");
         }
 
+        check!(LockKey::new("").unwrap_err().to_string() == "LockKey must not be empty");
+        check!(
+            LockKey::new(&too_long).unwrap_err().to_string()
+                == "LockKey must be at most 63 characters, received: 64"
+        );
+        check!(
+            LockKey::new("a.b").unwrap_err().to_string()
+                == "LockKey must hold only a-z, 0-9 and -, received another character at byte 1"
+        );
         check!(
             LockKey::new("purge-").unwrap_err().to_string()
                 == "LockKey must not start or end with -"
