@@ -49,7 +49,7 @@ impl PostgresUrl {
             .map_err(|error| Invalid::new(PostgresUrlErrorKind::Malformed(error.to_string())))?;
 
         if !matches!(url.scheme(), "postgres" | "postgresql") {
-            return Err(Invalid::new(PostgresUrlErrorKind::Scheme(
+            return Err(Invalid::new(PostgresUrlErrorKind::UnsupportedScheme(
                 url.scheme().to_owned(),
             )));
         }
@@ -70,17 +70,17 @@ impl PostgresUrl {
 
         // A URL with a host has a path starting with `/`.
         if url.path()[1..].contains('/') {
-            return Err(Invalid::new(PostgresUrlErrorKind::PathSegments));
+            return Err(Invalid::new(PostgresUrlErrorKind::TooManyPathSegments));
         }
 
         if url.fragment().is_some() {
-            return Err(Invalid::new(PostgresUrlErrorKind::Fragment));
+            return Err(Invalid::new(PostgresUrlErrorKind::UnexpectedFragment));
         }
 
         let mut seen = Vec::new();
         for (key, _) in url.query_pairs() {
             if !Self::QUERY_KEYS.contains(&key.as_ref()) {
-                return Err(Invalid::new(PostgresUrlErrorKind::QueryKey));
+                return Err(Invalid::new(PostgresUrlErrorKind::DisallowedQueryKey));
             }
             if seen.contains(&key) {
                 return Err(Invalid::new(PostgresUrlErrorKind::RepeatedQueryKey));
@@ -98,7 +98,7 @@ impl PostgresUrl {
             .get_database()
             .is_none_or(|database| database.contains('/'))
         {
-            return Err(Invalid::new(PostgresUrlErrorKind::PathSegments));
+            return Err(Invalid::new(PostgresUrlErrorKind::TooManyPathSegments));
         }
 
         Ok(Self(url))
@@ -192,7 +192,7 @@ pub enum PostgresUrlErrorKind {
     /// Not a URL at all, with the parser's reason.
     Malformed(String),
     /// A scheme other than `postgres` or `postgresql`.
-    Scheme(String),
+    UnsupportedScheme(String),
     /// No host to connect to.
     NoHost,
     /// No database as its path, as in `postgres://host` or `postgres://host/`.
@@ -201,7 +201,7 @@ pub enum PostgresUrlErrorKind {
     /// database.
     ///
     /// Its message leaves the path out.
-    PathSegments,
+    TooManyPathSegments,
     /// An unencoded `@` after the host, which is where a password with an unencoded
     /// `/`, `?` or `#` ends up, out of the mask's reach.
     ///
@@ -212,9 +212,9 @@ pub enum PostgresUrlErrorKind {
     /// mask.
     ///
     /// Its message leaves the key out.
-    QueryKey,
+    DisallowedQueryKey,
     /// A fragment, which a Postgres URL has no use for.
-    Fragment,
+    UnexpectedFragment,
     /// A query key set twice, where sqlx would take the last value, though a reader of
     /// the URL may take the first.
     RepeatedQueryKey,
@@ -227,7 +227,7 @@ impl fmt::Display for PostgresUrlErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Malformed(reason) => write!(f, "isn't a URL: {reason}"),
-            Self::Scheme(scheme) => write!(
+            Self::UnsupportedScheme(scheme) => write!(
                 f,
                 "can't have the scheme '{scheme}', only postgres or postgresql"
             ),
@@ -236,14 +236,14 @@ impl fmt::Display for PostgresUrlErrorKind {
                 f,
                 "needs a database as its path, such as postgres://host/app"
             ),
-            Self::PathSegments => write!(f, "can't have more than one segment in its path"),
+            Self::TooManyPathSegments => write!(f, "can't have more than one segment in its path"),
             Self::UnencodedAt => write!(f, "can't have an unencoded @ after its host"),
-            Self::QueryKey => write!(
+            Self::DisallowedQueryKey => write!(
                 f,
                 "can't have a query key other than {}",
                 PostgresUrl::QUERY_KEYS.join(", "),
             ),
-            Self::Fragment => write!(f, "can't have a fragment"),
+            Self::UnexpectedFragment => write!(f, "can't have a fragment"),
             Self::RepeatedQueryKey => write!(f, "can't set a query key twice"),
             Self::Unreadable => write!(f, "isn't one sqlx can read"),
         }
@@ -322,7 +322,10 @@ mod tests {
             "postgres://db/a%2Fb",
             "postgres://db/a%2fb",
         ] {
-            check!(kind(url) == PostgresUrlErrorKind::PathSegments, "{url}");
+            check!(
+                kind(url) == PostgresUrlErrorKind::TooManyPathSegments,
+                "{url}"
+            );
         }
         check!(
             "postgres://db/a/b"
@@ -448,7 +451,10 @@ mod tests {
 
     #[test]
     fn rejects_another_scheme() {
-        check!(kind("mysql://app@db/app") == PostgresUrlErrorKind::Scheme("mysql".to_owned()));
+        check!(
+            kind("mysql://app@db/app")
+                == PostgresUrlErrorKind::UnsupportedScheme("mysql".to_owned())
+        );
         check!(
             "http://db/app"
                 .parse::<PostgresUrl>()
@@ -473,7 +479,7 @@ mod tests {
         ] {
             check!(
                 kind(&format!("postgres://app@db/app?{key}=s3cr3t"))
-                    == PostgresUrlErrorKind::QueryKey,
+                    == PostgresUrlErrorKind::DisallowedQueryKey,
                 "{key}"
             );
         }
@@ -494,7 +500,7 @@ mod tests {
 
     #[test]
     fn rejects_a_fragment() {
-        check!(kind("postgres://db/app#frag") == PostgresUrlErrorKind::Fragment);
+        check!(kind("postgres://db/app#frag") == PostgresUrlErrorKind::UnexpectedFragment);
     }
 
     #[test]

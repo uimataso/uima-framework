@@ -365,7 +365,7 @@ pub enum TextErrorKind<R = !> {
     /// More than `max` characters.
     TooLong { max: usize },
     /// Has a character `chars` doesn't allow.
-    Char { received: char },
+    DisallowedChar { received: char },
     /// Fails the type's `rule`.
     Rule(R),
 }
@@ -378,7 +378,7 @@ pub enum SecretErrorKind<R = !> {
     /// More than `max` characters.
     TooLong { max: usize },
     /// Has a character `chars` doesn't allow.
-    Char,
+    DisallowedChar,
     /// Fails the type's `rule`.
     Rule(R),
 }
@@ -394,7 +394,7 @@ impl<R: fmt::Display> fmt::Display for TextErrorKind<R> {
                 )
             }
             Self::TooLong { max } => write!(f, "must have at most {}", characters(*max)),
-            Self::Char { received } => write!(f, "can't contain {received:?}"),
+            Self::DisallowedChar { received } => write!(f, "can't contain {received:?}"),
             Self::Rule(rule) => rule.fmt(f),
         }
     }
@@ -405,7 +405,7 @@ impl<R: fmt::Display> fmt::Display for SecretErrorKind<R> {
         match self {
             Self::TooShort { min } => write!(f, "must have at least {}", characters(*min)),
             Self::TooLong { max } => write!(f, "must have at most {}", characters(*max)),
-            Self::Char => f.write_str("has a character that isn't allowed"),
+            Self::DisallowedChar => f.write_str("has a character that isn't allowed"),
             Self::Rule(rule) => rule.fmt(f),
         }
     }
@@ -416,7 +416,7 @@ impl<R> From<TextErrorKind<R>> for SecretErrorKind<R> {
         match error {
             TextErrorKind::TooShort { min, .. } => Self::TooShort { min },
             TextErrorKind::TooLong { max } => Self::TooLong { max },
-            TextErrorKind::Char { .. } => Self::Char,
+            TextErrorKind::DisallowedChar { .. } => Self::DisallowedChar,
             TextErrorKind::Rule(rule) => Self::Rule(rule),
         }
     }
@@ -450,7 +450,7 @@ pub fn check<R>(
         return Err(TextErrorKind::TooLong { max });
     }
     if let Some(received) = text.chars().find(|&c| !chars(c)) {
-        return Err(TextErrorKind::Char { received });
+        return Err(TextErrorKind::DisallowedChar { received });
     }
     rule(text).map_err(TextErrorKind::Rule)
 }
@@ -558,10 +558,10 @@ mod tests {
 
     #[test]
     fn rejects_characters_it_doesnt_allow() {
-        check!(rejected(Name::new("a\nb")) == TextErrorKind::Char { received: '\n' });
+        check!(rejected(Name::new("a\nb")) == TextErrorKind::DisallowedChar { received: '\n' });
         check!(Name::new("a b").is_ok());
         check!(Note::new("a\nb").unwrap().as_str() == "a\nb");
-        check!(rejected(Note::new("a\tb")) == TextErrorKind::Char { received: '\t' });
+        check!(rejected(Note::new("a\tb")) == TextErrorKind::DisallowedChar { received: '\t' });
     }
 
     #[test]
@@ -576,14 +576,14 @@ mod tests {
     fn takes_its_options_in_any_order() {
         check!((Reordered::MIN_LENGTH, Reordered::MAX_LENGTH) == (1, 3));
         check!(Reordered::new("12").is_ok());
-        check!(rejected(Reordered::new(" 12")) == TextErrorKind::Char { received: ' ' });
+        check!(rejected(Reordered::new(" 12")) == TextErrorKind::DisallowedChar { received: ' ' });
         check!(rejected(Reordered::new("012")) == TextErrorKind::Rule(Digits::LeadingZero));
     }
 
     #[test]
     fn checks_length_then_characters_then_rule() {
         check!(rejected(Code::new("0a0a0a")) == TextErrorKind::TooLong { max: 5 });
-        check!(rejected(Code::new("0a")) == TextErrorKind::Char { received: 'a' });
+        check!(rejected(Code::new("0a")) == TextErrorKind::DisallowedChar { received: 'a' });
     }
 
     #[test]
@@ -652,7 +652,7 @@ mod tests {
     fn secret_errors_leave_out_the_value() {
         check!(rejected(Token::new("a")) == SecretErrorKind::TooShort { min: 2 });
         check!(rejected(Token::new("abcdef")) == SecretErrorKind::TooLong { max: 5 });
-        check!(rejected(Token::new("a\u{1}b")) == SecretErrorKind::Char);
+        check!(rejected(Token::new("a\u{1}b")) == SecretErrorKind::DisallowedChar);
         check!(rejected(Pin::new("012")) == SecretErrorKind::Rule(Digits::LeadingZero));
         check!(Token::new("a").unwrap_err().to_string() == "Token must have at least 2 characters");
         check!(
@@ -716,7 +716,7 @@ mod props {
             return Err(TextErrorKind::TooLong { max: 5 });
         }
         match text.chars().find(|c| c.is_control()) {
-            Some(received) => Err(TextErrorKind::Char { received }),
+            Some(received) => Err(TextErrorKind::DisallowedChar { received }),
             None => Ok(text.to_owned()),
         }
     }

@@ -43,7 +43,7 @@ pub trait Newtype {
 ///     match error.into_kind() {
 ///         TextErrorKind::TooShort { .. } => "empty",
 ///         TextErrorKind::TooLong { .. } => "too long",
-///         TextErrorKind::Char { .. } => "has a control character",
+///         TextErrorKind::DisallowedChar { .. } => "has a control character",
 ///     }
 /// }
 ///

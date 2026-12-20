@@ -18,9 +18,9 @@ uima_core::text!(
     trim = false,
     rule: SqlitePathErrorKind = |s| {
         if s == ":memory:" {
-            Err(SqlitePathErrorKind::Memory)
+            Err(SqlitePathErrorKind::InMemory)
         } else if s.get(..5).is_some_and(|start| start.eq_ignore_ascii_case("file:")) {
-            Err(SqlitePathErrorKind::Uri)
+            Err(SqlitePathErrorKind::FileUri)
         } else {
             Ok(())
         }
@@ -58,17 +58,17 @@ impl SqlitePath {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SqlitePathErrorKind {
     /// Is `:memory:`, which SQLite opens as a database in memory.
-    Memory,
+    InMemory,
     /// Starts with `file:`, which SQLite opens as a URI whose query can change how it
     /// opens.
-    Uri,
+    FileUri,
 }
 
 impl fmt::Display for SqlitePathErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Memory => f.write_str("can't be ':memory:', a database in memory"),
-            Self::Uri => f.write_str("can't start with 'file:', which SQLite reads as a URI"),
+            Self::InMemory => f.write_str("can't be ':memory:', a database in memory"),
+            Self::FileUri => f.write_str("can't start with 'file:', which SQLite reads as a URI"),
         }
     }
 }

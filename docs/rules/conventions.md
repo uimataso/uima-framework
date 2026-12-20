@@ -150,6 +150,47 @@ or config, and turn it back into a primitive only where it leaves.
   pub async fn redeem(&self, code: &InviteCode, now: Timestamp) -> Result<(), RedeemError> { ... }
   ```
 
+## Errors
+
+### U-ERROR-VARIANT: Name an error variant for what is wrong
+
+By default, an error variant's name says what is wrong, such as `TooLong` or `NoHost`, not only
+which part is wrong, such as `Length` or `Host`.
+
+- **Level**: should.
+- **Why**:
+  - A caller matching on the variant reads what went wrong without opening its doc, as with std's
+    `IntErrorKind::InvalidDigit` or `io::ErrorKind::UnexpectedEof`.
+  - Cost: a longer name, and renaming a variant whose name leaves the process changes that name
+    unless an attribute keeps it:
+    - a `#[derive(ApiError)]` variant's error code, which clients match on, kept with
+      `#[api(code = "...")]`;
+    - a `#[derive(LabelValue)]` variant's metric label, kept with `#[label(rename = "...")]`.
+- **How to check**: manual.
+  - Review: look for a variant named by a bare noun for a part of the input, such as `Char`,
+    `Format` or `Scheme`.
+- **Exceptions**:
+  - A variant that wraps another error, such as `Rule(R)` or `Payload(serde_json::Error)`, as the
+    wrapped error says what is wrong.
+  - A catch-all for what no other variant covers, such as `FailureKind::Other`.
+  - An enum in a test of a derive or macro, whose variants name the shape under test, such as
+    `Field(Unserializable)`.
+- **Example**:
+
+  ```rust
+  // Bad: names the part
+  pub enum UrlError {
+      Scheme,
+      Host,
+  }
+
+  // Good: says what is wrong
+  pub enum UrlError {
+      UnsupportedScheme,
+      NoHost,
+  }
+  ```
+
 ## Time
 
 The example below follows U-TIME-TYPES.

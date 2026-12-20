@@ -80,7 +80,7 @@ impl LockKey {
         while at < len {
             let byte = bytes[at];
             if !(byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-') {
-                return Err(Invalid::new(LockKeyErrorKind::Char { at }));
+                return Err(Invalid::new(LockKeyErrorKind::DisallowedChar { at }));
             }
             at += 1;
         }
@@ -119,7 +119,7 @@ pub enum LockKeyErrorKind {
     },
     /// A character other than a lowercase ASCII letter, a digit or `-`, starting at
     /// byte `at`.
-    Char {
+    DisallowedChar {
         at: usize,
     },
     /// Starts or ends with `-`.
@@ -135,7 +135,7 @@ impl fmt::Display for LockKeyErrorKind {
                 "must be at most {} characters, received: {received}",
                 LockKey::MAX_LEN
             ),
-            Self::Char { at } => write!(
+            Self::DisallowedChar { at } => write!(
                 f,
                 "must hold only a-z, 0-9 and -, received another character at byte {at}"
             ),
@@ -163,14 +163,17 @@ mod tests {
         for (key, kind) in [
             ("", LockKeyErrorKind::Empty),
             (&*too_long, LockKeyErrorKind::TooLong { received: 64 }),
-            ("Purge", LockKeyErrorKind::Char { at: 0 }),
-            ("device:7", LockKeyErrorKind::Char { at: 6 }),
-            ("device_7", LockKeyErrorKind::Char { at: 6 }),
-            ("a.b", LockKeyErrorKind::Char { at: 1 }),
-            ("a b", LockKeyErrorKind::Char { at: 1 }),
-            ("鎖", LockKeyErrorKind::Char { at: 0 }),
-            (&*too_long_unicode, LockKeyErrorKind::Char { at: 0 }),
-            ("a\0", LockKeyErrorKind::Char { at: 1 }),
+            ("Purge", LockKeyErrorKind::DisallowedChar { at: 0 }),
+            ("device:7", LockKeyErrorKind::DisallowedChar { at: 6 }),
+            ("device_7", LockKeyErrorKind::DisallowedChar { at: 6 }),
+            ("a.b", LockKeyErrorKind::DisallowedChar { at: 1 }),
+            ("a b", LockKeyErrorKind::DisallowedChar { at: 1 }),
+            ("鎖", LockKeyErrorKind::DisallowedChar { at: 0 }),
+            (
+                &*too_long_unicode,
+                LockKeyErrorKind::DisallowedChar { at: 0 },
+            ),
+            ("a\0", LockKeyErrorKind::DisallowedChar { at: 1 }),
             ("-purge", LockKeyErrorKind::HyphenAtEnd),
             ("purge-", LockKeyErrorKind::HyphenAtEnd),
             ("-", LockKeyErrorKind::HyphenAtEnd),

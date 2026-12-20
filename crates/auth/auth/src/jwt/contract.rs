@@ -144,7 +144,7 @@ async fn sign_refuses_what_a_token_can_t_hold<C: HasAccessTokenKey>(ctx: &C) {
     check!(let Err(SignError::Payload(_)) = key.sign("user-7", &unserializable, now()));
     for name in REGISTERED_CLAIMS {
         let result = key.sign("user-7", &json!({ name: 1 }), now());
-        assert!(let Err(SignError::RegisteredClaim(claim)) = result, "{name}");
+        assert!(let Err(SignError::HasRegisteredClaim(claim)) = result, "{name}");
         check!(claim == name);
     }
     check!(key.sign("user-7", &json!({}), now()).is_ok());

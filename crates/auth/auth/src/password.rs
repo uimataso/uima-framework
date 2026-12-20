@@ -678,7 +678,7 @@ mod tests {
                 "{malformed:?}"
             );
         }
-        check!(kind(&format!(" {NOVA_EL}")) == SecretErrorKind::Char);
+        check!(kind(&format!(" {NOVA_EL}")) == SecretErrorKind::DisallowedChar);
         let malformed = HashedPassword::new("$").unwrap_err();
         check!(malformed.to_string() == "HashedPassword isn't a well-formed Argon2 PHC string");
 

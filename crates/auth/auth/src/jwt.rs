@@ -40,7 +40,7 @@ pub trait AccessTokenKey: Send + Sync {
     ///
     /// Fails with [`SignError::EmptySubject`] when `subject` is empty,
     /// [`SignError::Payload`] or [`SignError::NotAnObject`] when `payload` doesn't
-    /// serialize to a JSON object, and [`SignError::RegisteredClaim`] when it has a
+    /// serialize to a JSON object, and [`SignError::HasRegisteredClaim`] when it has a
     /// field named as a registered claim of a JWT, such as `aud`.
     ///
     /// # Panics
@@ -145,7 +145,7 @@ impl AccessTokenKey for Hs256AccessTokenKey {
             .iter()
             .find(|name| fields.contains_key(**name))
         {
-            return Err(SignError::RegisteredClaim(name));
+            return Err(SignError::HasRegisteredClaim(name));
         }
 
         let claims = RawClaims {
@@ -290,7 +290,7 @@ pub enum SignError {
     NotAnObject,
     /// The payload has a field named as this registered claim.
     #[error("the payload has the registered claim `{0}`")]
-    RegisteredClaim(&'static str),
+    HasRegisteredClaim(&'static str),
 }
 
 /// Why [`AccessTokenKey::verify`] refused a token.
@@ -744,7 +744,7 @@ mod tests {
             check!(error.to_string() == format!("the payload has the registered claim `{name}`"));
         }
         let error = key.sign("user-7", &Sneaky { exp: 1 }, now()).unwrap_err();
-        check!(let SignError::RegisteredClaim("exp") = error);
+        check!(let SignError::HasRegisteredClaim("exp") = error);
         let error = key.sign("user-7", &7, now()).unwrap_err();
         check!(error.to_string() == "the payload isn't a JSON object");
         let unserializable = HashMap::from([((1, 2), 3)]);

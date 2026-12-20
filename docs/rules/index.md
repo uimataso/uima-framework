@@ -12,6 +12,7 @@ Every rule in `docs/rules/` and `docs/architecture.md`, with its level and how i
 | U-NEWTYPE             | Wrap a primitive with a meaning in a newtype                            | should   | manual           | [conventions.md](conventions.md)      |
 | U-NEWTYPE-MACRO       | Define a newtype with a `uima-core` macro                               | should   | manual           | [conventions.md](conventions.md)      |
 | U-PARSE-AT-EDGE       | Convert at the edges                                                    | should   | manual           | [conventions.md](conventions.md)      |
+| U-ERROR-VARIANT       | Name an error variant for what is wrong                                 | should   | manual           | [conventions.md](conventions.md)      |
 | U-TIME-TYPES          | `Timestamp` for a point, `Duration` for a length                        | must     | partly automated | [conventions.md](conventions.md)      |
 | U-JIFF-VIA-TIME       | jiff comes from `uima-time`                                             | should   | manual           | [conventions.md](conventions.md)      |
 | U-CLOCK               | The current time comes from a `Clock`                                   | must     | partly automated | [conventions.md](conventions.md)      |
