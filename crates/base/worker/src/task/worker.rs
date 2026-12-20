@@ -83,7 +83,8 @@ pub struct WorkerMetrics {
     pending: Gauge,
 
     /// How long the task due longest ago has waited since it came due, in seconds, 0
-    /// when no task is due.
+    /// when no task is due. A claimed task counts only once its lease ends, and a
+    /// retried task once its delay ends.
     #[metric(name = "task_queue_lag_seconds")]
     lag: Gauge,
 

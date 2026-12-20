@@ -351,7 +351,8 @@ mod query {
             .sqlite_context(format!("failed to count tasks of kind {kind}"))?;
         Ok(TaskStats {
             pending: pending.unsigned_abs(),
-            // Never negative, as SQLite's clock holds still for the whole query.
+            // Never negative, as SQLite's clock holds still for the whole query. The 0 is
+            // only there for the type.
             lag: lag.map(|micros| Duration::from_micros(u64::try_from(micros).unwrap_or_default())),
             given_up: given_up.unsigned_abs(),
         })

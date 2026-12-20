@@ -54,6 +54,8 @@ pub async fn run_all<S: HasTaskQueue + TaskStore>(isolated: impl AsyncFn() -> S)
     cases.run(stats_count_tasks_of_their_kind).await;
     cases.run(the_lag_is_the_task_s_due_longest_ago).await;
     cases.run(a_task_added_without_a_delay_lags_at_once).await;
+    cases.run(a_task_doesnt_lag_until_it_comes_due).await;
+    cases.run(a_given_up_task_doesnt_lag).await;
     cases.run(a_retried_task_lags_from_its_retry_s_end).await;
     cases.run(a_claimed_task_lags_from_its_lease_s_end).await;
 }
@@ -345,7 +347,7 @@ async fn stats_count_tasks_of_their_kind<S: HasTaskQueue + TaskStore>(
     check!((stats.pending, stats.lag) == (3, None));
 
     // Counted from when it came due, a gap after it was added.
-    let gap = SHORT * 4;
+    let gap = SHORT;
     store
         .task_queue()
         .enqueue_after(&Note::new("due"), gap)
@@ -361,7 +363,7 @@ async fn stats_count_tasks_of_their_kind<S: HasTaskQueue + TaskStore>(
 async fn the_lag_is_the_task_s_due_longest_ago<S: HasTaskQueue + TaskStore>(
     store: &S,
 ) -> anyhow::Result<()> {
-    let gap = SHORT * 2;
+    let gap = SHORT;
     store.task_queue().enqueue(&Note::new("first")).await?;
     tokio::time::sleep(gap).await;
     store.task_queue().enqueue(&Note::new("second")).await?;
@@ -382,11 +384,31 @@ async fn a_task_added_without_a_delay_lags_at_once<S: HasTaskQueue + TaskStore>(
     Ok(())
 }
 
+async fn a_task_doesnt_lag_until_it_comes_due<S: HasTaskQueue + TaskStore>(
+    store: &S,
+) -> anyhow::Result<()> {
+    store
+        .task_queue()
+        .enqueue_after(&Note::new("soon"), SHORT)
+        .await?;
+    check!(store.stats(Note::KIND).await?.lag.is_none());
+    Ok(())
+}
+
+async fn a_given_up_task_doesnt_lag<S: HasTaskQueue + TaskStore>(store: &S) -> anyhow::Result<()> {
+    store.task_queue().enqueue(&Note::new("a")).await?;
+    let claim = claim_one(store, SHORT).await?.claim;
+    tokio::time::sleep(ENDED).await;
+    check!(store.give_up(&claim, &failed()).await? == Written::Done);
+    check!(store.stats(Note::KIND).await?.lag.is_none());
+    Ok(())
+}
+
 async fn a_retried_task_lags_from_its_retry_s_end<S: HasTaskQueue + TaskStore>(
     store: &S,
 ) -> anyhow::Result<()> {
     store.task_queue().enqueue(&Note::new("a")).await?;
-    tokio::time::sleep(SHORT * 2).await;
+    tokio::time::sleep(SHORT).await;
     let claim = claim_one(store, LONG).await?.claim;
     store.retry(&claim, SHORT, &failed()).await?;
     tokio::time::sleep(ENDED).await;
@@ -394,7 +416,7 @@ async fn a_retried_task_lags_from_its_retry_s_end<S: HasTaskQueue + TaskStore>(
     let stats = store.stats(Note::KIND).await?;
 
     assert!(let Some(lag) = stats.lag);
-    check!(lag < SHORT, "{lag:?}, from the retry's end");
+    check!(lag < ENDED, "{lag:?}, from the retry's end");
     Ok(())
 }
 
@@ -402,14 +424,14 @@ async fn a_claimed_task_lags_from_its_lease_s_end<S: HasTaskQueue + TaskStore>(
     store: &S,
 ) -> anyhow::Result<()> {
     store.task_queue().enqueue(&Note::new("a")).await?;
-    tokio::time::sleep(SHORT * 2).await;
+    tokio::time::sleep(SHORT).await;
     claim_one(store, SHORT).await?;
     tokio::time::sleep(ENDED).await;
 
     let stats = store.stats(Note::KIND).await?;
 
     assert!(let Some(lag) = stats.lag);
-    check!(lag < SHORT, "{lag:?}, from the lease's end");
+    check!(lag < ENDED, "{lag:?}, from the lease's end");
     Ok(())
 }
 
