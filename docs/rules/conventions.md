@@ -165,22 +165,21 @@ which part is wrong, such as `Length` or `Host`.
 - **How to check**: manual.
   - Review: look for a variant named by a bare noun for a part of the input, such as `Char`,
     `Format` or `Scheme`.
-- **Exceptions**: a variant that wraps another error is named for where that error comes from, such
-  as `Rule(R)` or `Payload(serde_json::Error)`, as the wrapped error says what is wrong.
+- **Exceptions**: a variant that wraps another error, such as `Rule(R)` or
+  `Payload(serde_json::Error)`, as the wrapped error says what is wrong.
 - **Example**:
 
   ```rust
   // Bad: names the part
-  pub enum InviteCodeError {
-      Length { received: usize },
-      Char { at: usize },
+  pub enum UrlError {
+      Scheme,
+      Host,
   }
 
   // Good: says what is wrong
-  pub enum InviteCodeError {
-      TooShort { received: usize },
-      TooLong { received: usize },
-      DisallowedChar { at: usize },
+  pub enum UrlError {
+      UnsupportedScheme,
+      NoHost,
   }
   ```
 

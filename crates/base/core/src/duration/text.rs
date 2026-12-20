@@ -165,7 +165,7 @@ mod tests {
     }
 
     #[test]
-    fn not_a_duration_is_a_format_error() {
+    fn not_a_duration_is_refused() {
         for s in ["", " ", "00", "30", "abc", "30 parsecs", "1h-", "1.5.5s"] {
             check!(
                 parse_duration(s) == Err(InvalidDuration::NotADuration),
