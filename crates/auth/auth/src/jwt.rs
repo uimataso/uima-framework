@@ -775,12 +775,11 @@ mod tests {
     }
 
     /// How [`Broken`] breaks the port. The contract passes `Nothing` and fails each
-    /// other break.
+    /// other break by what it breaks alone.
     #[cfg(feature = "testing")]
     #[derive(Debug, Clone, Copy)]
     enum Break {
-        /// Breaks nothing, so the contract passes it, and each other break fails the
-        /// contract by what it breaks alone.
+        /// Breaks nothing.
         Nothing,
         /// Takes a token a second past its expiry.
         Leeway,
@@ -790,11 +789,9 @@ mod tests {
         /// Calls a payload that doesn't serialize not an object.
         MisreportsUnserializable,
         RefusesEmptyObject,
-        /// Signs a payload with a registered claim by dropping the field.
-        AcceptsRegisteredClaims,
-        /// As `AcceptsRegisteredClaims`, for `jti` alone, the last registered claim, so the
-        /// contract has to try every one.
-        AcceptsJti,
+        /// Signs a payload with this registered claim by dropping the field, one break per
+        /// claim, so the contract has to try every one.
+        AcceptsClaim(&'static str),
         /// Names `iss` as the registered claim, whichever it was.
         MisnamesClaim,
     }
@@ -833,13 +830,8 @@ mod tests {
                 (Break::RefusesEmptyObject, Value::Object(fields)) if fields.is_empty() => {
                     return Err(SignError::NotAnObject);
                 }
-                (Break::AcceptsRegisteredClaims, Value::Object(fields)) => {
-                    for name in REGISTERED_CLAIMS {
-                        fields.remove(name);
-                    }
-                }
-                (Break::AcceptsJti, Value::Object(fields)) => {
-                    fields.remove("jti");
+                (Break::AcceptsClaim(name), Value::Object(fields)) => {
+                    fields.remove(name);
                 }
                 _ => {}
             }
@@ -884,17 +876,19 @@ mod tests {
         .await;
         check!(unbroken.is_ok(), "{unbroken:?}");
 
-        for breaks in [
+        let breaks = [
             Break::Leeway,
             Break::AcceptsEmptySubject,
             Break::RefusesBlankSubject,
             Break::AcceptsNonObject,
             Break::MisreportsUnserializable,
             Break::RefusesEmptyObject,
-            Break::AcceptsRegisteredClaims,
-            Break::AcceptsJti,
             Break::MisnamesClaim,
-        ] {
+        ];
+        for breaks in breaks
+            .into_iter()
+            .chain(REGISTERED_CLAIMS.map(Break::AcceptsClaim))
+        {
             let ran = tokio::spawn(contract::run_all(async move || Broken {
                 key: key(),
                 breaks,

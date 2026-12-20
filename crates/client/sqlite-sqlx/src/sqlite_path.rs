@@ -110,7 +110,7 @@ mod tests {
             let error = SqlitePath::new(path).unwrap_err().to_string();
             check!(error == message, "{path:?}");
         }
-        // The text type's own errors, whose messages its crate checks.
+        // The text type's own errors, whose messages uima-core's `text!` tests check.
         for (path, start) in [
             ("", "SqlitePath"),
             ("a\0b", "SqlitePath can't contain"),
