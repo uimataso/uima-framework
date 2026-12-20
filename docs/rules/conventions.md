@@ -169,6 +169,8 @@ which part is wrong, such as `Length` or `Host`.
   - A variant that wraps another error, such as `Rule(R)` or `Payload(serde_json::Error)`, as the
     wrapped error says what is wrong.
   - A catch-all for what no other variant covers, such as `FailureKind::Other`.
+  - An enum in a test of a derive or macro, whose variants name the shape under test, such as
+    `Field(Unserializable)`.
 - **Example**:
 
   ```rust
