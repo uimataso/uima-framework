@@ -774,7 +774,8 @@ mod tests {
         contract::run_all(async || testing::TestAccessTokenKey::default()).await;
     }
 
-    /// How [`Broken`] breaks the port, each in a way the contract fails.
+    /// How [`Broken`] breaks the port. The contract passes `Nothing` and fails each
+    /// other break.
     #[cfg(feature = "testing")]
     #[derive(Debug, Clone, Copy)]
     enum Break {
