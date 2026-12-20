@@ -774,67 +774,78 @@ mod tests {
         contract::run_all(async || testing::TestAccessTokenKey::default()).await;
     }
 
-    /// Takes a token a second past its expiry, which the port allows no leeway for.
+    /// How [`Broken`] breaks the port, each in a way the contract fails.
     #[cfg(feature = "testing")]
-    struct Lenient(Hs256AccessTokenKey);
+    #[derive(Debug, Clone, Copy)]
+    enum Break {
+        /// Takes a token a second past its expiry.
+        Leeway,
+        AcceptsEmptySubject,
+        RefusesBlankSubject,
+        AcceptsNonObject,
+        /// Calls a payload that doesn't serialize not an object.
+        MisreportsUnserializable,
+        RefusesEmptyObject,
+        /// Signs a payload with a registered claim by dropping the field.
+        AcceptsRegisteredClaims,
+        /// As `AcceptsRegisteredClaims`, for `jti` alone.
+        AcceptsJti,
+        /// Names `iss` as the registered claim, whichever it was.
+        MisnamesClaim,
+    }
+
+    /// The HS256 key broken as `breaks` says.
+    #[cfg(feature = "testing")]
+    struct Broken {
+        key: Hs256AccessTokenKey,
+        breaks: Break,
+    }
 
     #[cfg(feature = "testing")]
-    impl AccessTokenKey for Lenient {
+    impl AccessTokenKey for Broken {
         fn sign<P: Serialize>(
             &self,
             subject: &str,
             payload: &P,
             now: Timestamp,
         ) -> Result<IssuedAccessToken, SignError> {
-            self.0.sign(subject, payload, now)
-        }
-
-        fn verify<P: DeserializeOwned>(
-            &self,
-            token: &str,
-            now: Timestamp,
-        ) -> Result<Claims<P>, VerifyError> {
-            self.0.verify_lapsed(token, now, Duration::from_secs(1))
-        }
-
-        fn verify_lapsed<P: DeserializeOwned>(
-            &self,
-            token: &str,
-            now: Timestamp,
-            grace: Duration,
-        ) -> Result<Claims<P>, VerifyError> {
-            self.0.verify_lapsed(token, now, grace)
-        }
-    }
-
-    #[cfg(feature = "testing")]
-    #[tokio::test]
-    async fn the_contract_fails_a_key_with_leeway() {
-        let ran = tokio::spawn(contract::run_all(async || Lenient(key()))).await;
-
-        check!(ran.is_err_and(|error| error.is_panic()));
-    }
-
-    /// Signs a payload with a registered claim by dropping the field, which the port
-    /// refuses instead.
-    #[cfg(feature = "testing")]
-    struct DropsRegisteredClaims(Hs256AccessTokenKey);
-
-    #[cfg(feature = "testing")]
-    impl AccessTokenKey for DropsRegisteredClaims {
-        fn sign<P: Serialize>(
-            &self,
-            subject: &str,
-            payload: &P,
-            now: Timestamp,
-        ) -> Result<IssuedAccessToken, SignError> {
-            let mut payload = serde_json::to_value(payload).map_err(SignError::Payload)?;
-            if let Value::Object(fields) = &mut payload {
-                for name in REGISTERED_CLAIMS {
-                    fields.remove(name);
+            let subject = match self.breaks {
+                Break::AcceptsEmptySubject if subject.is_empty() => "user-7",
+                Break::RefusesBlankSubject if subject.trim().is_empty() => {
+                    return Err(SignError::EmptySubject);
                 }
+                _ => subject,
+            };
+            let mut payload = match serde_json::to_value(payload) {
+                Ok(payload) => payload,
+                Err(_) if matches!(self.breaks, Break::MisreportsUnserializable) => {
+                    return Err(SignError::NotAnObject);
+                }
+                Err(error) => return Err(SignError::Payload(error)),
+            };
+            match (self.breaks, &mut payload) {
+                (Break::AcceptsNonObject, payload) if !payload.is_object() => *payload = json!({}),
+                (Break::RefusesEmptyObject, Value::Object(fields)) if fields.is_empty() => {
+                    return Err(SignError::NotAnObject);
+                }
+                (Break::AcceptsRegisteredClaims, Value::Object(fields)) => {
+                    for name in REGISTERED_CLAIMS {
+                        fields.remove(name);
+                    }
+                }
+                (Break::AcceptsJti, Value::Object(fields)) => {
+                    fields.remove("jti");
+                }
+                _ => {}
             }
-            self.0.sign(subject, &payload, now)
+            self.key
+                .sign(subject, &payload, now)
+                .map_err(|error| match (self.breaks, error) {
+                    (Break::MisnamesClaim, SignError::HasRegisteredClaim(_)) => {
+                        SignError::HasRegisteredClaim("iss")
+                    }
+                    (_, error) => error,
+                })
         }
 
         fn verify<P: DeserializeOwned>(
@@ -842,7 +853,10 @@ mod tests {
             token: &str,
             now: Timestamp,
         ) -> Result<Claims<P>, VerifyError> {
-            self.0.verify(token, now)
+            match self.breaks {
+                Break::Leeway => self.key.verify_lapsed(token, now, Duration::from_secs(1)),
+                _ => self.key.verify(token, now),
+            }
         }
 
         fn verify_lapsed<P: DeserializeOwned>(
@@ -851,16 +865,32 @@ mod tests {
             now: Timestamp,
             grace: Duration,
         ) -> Result<Claims<P>, VerifyError> {
-            self.0.verify_lapsed(token, now, grace)
+            self.key.verify_lapsed(token, now, grace)
         }
     }
 
     #[cfg(feature = "testing")]
     #[tokio::test]
-    async fn the_contract_fails_a_key_that_signs_a_registered_claim() {
-        let ran = tokio::spawn(contract::run_all(async || DropsRegisteredClaims(key()))).await;
+    async fn the_contract_fails_a_broken_key() {
+        for breaks in [
+            Break::Leeway,
+            Break::AcceptsEmptySubject,
+            Break::RefusesBlankSubject,
+            Break::AcceptsNonObject,
+            Break::MisreportsUnserializable,
+            Break::RefusesEmptyObject,
+            Break::AcceptsRegisteredClaims,
+            Break::AcceptsJti,
+            Break::MisnamesClaim,
+        ] {
+            let ran = tokio::spawn(contract::run_all(async move || Broken {
+                key: key(),
+                breaks,
+            }))
+            .await;
 
-        check!(ran.is_err_and(|error| error.is_panic()));
+            check!(ran.is_err_and(|error| error.is_panic()), "{breaks:?}");
+        }
     }
 
     #[test]

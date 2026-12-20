@@ -93,8 +93,7 @@ mod tests {
 
     #[test]
     fn rejects_what_sqlite_wouldnt_open_as_the_file() {
-        for (path, reason) in [
-            ("", "SqlitePath"),
+        for (path, message) in [
             (
                 ":memory:",
                 "SqlitePath can't be ':memory:', a database in memory",
@@ -107,11 +106,18 @@ mod tests {
                 "FILE:app.db?mode=ro",
                 "SqlitePath can't start with 'file:', which SQLite reads as a URI",
             ),
+        ] {
+            let error = SqlitePath::new(path).unwrap_err().to_string();
+            check!(error == message, "{path:?}");
+        }
+        // The text type's own errors, whose messages its crate checks.
+        for (path, start) in [
+            ("", "SqlitePath"),
             ("a\0b", "SqlitePath can't contain"),
             ("a\nb", "SqlitePath can't contain"),
         ] {
             let error = SqlitePath::new(path).unwrap_err().to_string();
-            check!(error.contains(reason), "{path:?}: {error}");
+            check!(error.starts_with(start), "{path:?}: {error}");
         }
         check!(SqlitePath::new("a".repeat(4097)).is_err());
         check!(SqlitePath::new("./file:app.db").is_ok());
