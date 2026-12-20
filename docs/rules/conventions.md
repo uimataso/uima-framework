@@ -165,8 +165,10 @@ which part is wrong, such as `Length` or `Host`.
 - **How to check**: manual.
   - Review: look for a variant named by a bare noun for a part of the input, such as `Char`,
     `Format` or `Scheme`.
-- **Exceptions**: a variant that wraps another error, such as `Rule(R)` or
-  `Payload(serde_json::Error)`, as the wrapped error says what is wrong.
+- **Exceptions**:
+  - A variant that wraps another error, such as `Rule(R)` or `Payload(serde_json::Error)`, as the
+    wrapped error says what is wrong.
+  - A catch-all for what no other variant covers, such as `FailureKind::Other`.
 - **Example**:
 
   ```rust
