@@ -1035,7 +1035,7 @@ where
     });
 }
 
-/// One way a [`Broken`] store gets sign-ins wrong.
+/// One way a `Broken` store gets sign-ins wrong.
 #[cfg(feature = "testing")]
 #[derive(Debug, Clone, Copy)]
 enum Break {

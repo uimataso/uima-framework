@@ -774,8 +774,7 @@ mod tests {
         contract::run_all(async || testing::TestAccessTokenKey::default()).await;
     }
 
-    /// How [`Broken`] breaks the port. The contract passes `Nothing` and fails each
-    /// other break by what it breaks alone.
+    /// One way a `Broken` key gets the port wrong.
     #[cfg(feature = "testing")]
     #[derive(Debug, Clone, Copy)]
     enum Break {
@@ -786,14 +785,31 @@ mod tests {
         AcceptsEmptySubject,
         RefusesBlankSubject,
         AcceptsNonObject,
-        /// Calls a payload that doesn't serialize not an object.
+        /// Reports a payload that doesn't serialize as `NotAnObject`, not `Payload`.
         MisreportsUnserializable,
         RefusesEmptyObject,
-        /// Signs a payload with this registered claim by dropping the field, one break per
-        /// claim, so the contract has to try every one.
+        /// Signs a payload with this registered claim by dropping the field.
         AcceptsClaim(&'static str),
         /// Names `iss` as the registered claim, whichever it was.
         MisnamesClaim,
+    }
+
+    #[cfg(feature = "testing")]
+    impl Break {
+        /// The one contract case this break fails.
+        fn fails(self) -> &'static str {
+            match self {
+                Self::Nothing => unreachable!("the contract passes `Nothing`"),
+                Self::Leeway => "a_token_expires_with_no_leeway",
+                Self::AcceptsEmptySubject
+                | Self::RefusesBlankSubject
+                | Self::AcceptsNonObject
+                | Self::MisreportsUnserializable
+                | Self::RefusesEmptyObject
+                | Self::AcceptsClaim(_)
+                | Self::MisnamesClaim => "sign_refuses_what_a_token_can_t_hold",
+            }
+        }
     }
 
     /// The HS256 key broken as `breaks` says.
@@ -868,7 +884,7 @@ mod tests {
 
     #[cfg(feature = "testing")]
     #[tokio::test]
-    async fn the_contract_fails_a_broken_key() {
+    async fn the_contract_passes_an_unbroken_key_and_fails_each_break_in_its_case() {
         let unbroken = tokio::spawn(contract::run_all(async || Broken {
             key: key(),
             breaks: Break::Nothing,
@@ -895,7 +911,13 @@ mod tests {
             }))
             .await;
 
-            check!(ran.is_err_and(|error| error.is_panic()), "{breaks:?}");
+            assert!(let Err(error) = ran, "{breaks:?}");
+            assert!(let Ok(message) = error.into_panic().downcast::<String>(), "{breaks:?}");
+            check!(message.starts_with("1 of "), "{breaks:?}: {message}");
+            check!(
+                message.contains(&format!("- case `{}`", breaks.fails())),
+                "{breaks:?}: {message}"
+            );
         }
     }
 
