@@ -22,7 +22,8 @@ use proc_macro::TokenStream;
 /// - `status = 404` on a variant sets its status, 400 to 599; a variant without one
 ///   is a `400`.
 /// - `code = "oauth-failed"` on a variant sets its error code, in kebab case, for a
-///   name the default splits wrongly (`OAuthFailed` is `o-auth-failed`).
+///   name the default splits wrongly (`OAuthFailed` is `o-auth-failed`), or to keep
+///   a renamed variant's old code.
 /// - `no_data` on a variant makes `data` `null`, so fields such as an
 ///   `anyhow::Error` stay out of it. `message` is still the `Display`, so keep what
 ///   a client mustn't see out of it too.
