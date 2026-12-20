@@ -239,6 +239,7 @@ mod tests {
 
     #[test]
     fn a_fixed_message_says_what_went_wrong() {
+        check!(FrameworkError::Unauthorized.to_string() == "the request has no access token");
         check!(FrameworkError::NotFound.to_string() == "not found");
         check!(FrameworkError::InvalidRefreshToken.to_string() == "the refresh token isn't valid");
         check!(FrameworkError::MethodNotAllowed.to_string() == "the path doesn't take this method");

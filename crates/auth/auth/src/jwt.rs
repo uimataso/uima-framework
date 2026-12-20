@@ -778,6 +778,9 @@ mod tests {
     #[cfg(feature = "testing")]
     #[derive(Debug, Clone, Copy)]
     enum Break {
+        /// Breaks nothing, so the contract passes it, and each other break fails the
+        /// contract by what it breaks alone.
+        Nothing,
         /// Takes a token a second past its expiry.
         Leeway,
         AcceptsEmptySubject,
@@ -788,7 +791,8 @@ mod tests {
         RefusesEmptyObject,
         /// Signs a payload with a registered claim by dropping the field.
         AcceptsRegisteredClaims,
-        /// As `AcceptsRegisteredClaims`, for `jti` alone.
+        /// As `AcceptsRegisteredClaims`, for `jti` alone, the last registered claim, so the
+        /// contract has to try every one.
         AcceptsJti,
         /// Names `iss` as the registered claim, whichever it was.
         MisnamesClaim,
@@ -872,6 +876,13 @@ mod tests {
     #[cfg(feature = "testing")]
     #[tokio::test]
     async fn the_contract_fails_a_broken_key() {
+        let unbroken = tokio::spawn(contract::run_all(async || Broken {
+            key: key(),
+            breaks: Break::Nothing,
+        }))
+        .await;
+        check!(unbroken.is_ok(), "{unbroken:?}");
+
         for breaks in [
             Break::Leeway,
             Break::AcceptsEmptySubject,
