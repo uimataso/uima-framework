@@ -87,7 +87,9 @@ mod tests {
         for name in ["pg_auth", "pg_", "public", "information_schema"] {
             let error = Schema::new(name).unwrap_err().to_string();
             check!(
-                error.contains("can't be 'public' or 'information_schema' or start with 'pg_'"),
+                error
+                    == "Schema can't be 'public' or 'information_schema' or start with 'pg_', \
+                        schemas Postgres makes for itself",
                 "{name}: {error}"
             );
         }
