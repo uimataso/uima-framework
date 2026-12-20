@@ -161,7 +161,8 @@ which part is wrong, such as `Length` or `Host`.
 - **Why**:
   - A caller matching on the variant reads what went wrong without opening its doc, as with std's
     `IntErrorKind::InvalidDigit` or `io::ErrorKind::UnexpectedEof`.
-  - Cost: a longer name.
+  - Cost: a longer name, and renaming a `#[derive(ApiError)]` variant changes its error code, which
+    clients match on, unless `#[api(code = "...")]` keeps the old one.
 - **How to check**: manual.
   - Review: look for a variant named by a bare noun for a part of the input, such as `Char`,
     `Format` or `Scheme`.

@@ -35,6 +35,8 @@ pub fn parse_duration(s: &str) -> Result<Duration, InvalidDuration> {
     if span.get_years() != 0 || span.get_months() != 0 {
         return Err(InvalidDuration::InMonthsOrYears);
     }
+    // Without months or years, the largest span jiff parses fits a `SignedDuration`, so this
+    // can't fail today; it keeps the error should jiff's limits change.
     let duration = span
         .to_duration(SpanRelativeTo::days_are_24_hours())
         .map_err(|_| InvalidDuration::NotADuration)?;
