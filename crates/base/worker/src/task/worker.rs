@@ -83,8 +83,10 @@ pub struct WorkerMetrics {
     pending: Gauge,
 
     /// How long the task due longest ago has waited since it came due, in seconds, 0
-    /// when no task is due. A claimed task counts only once its lease ends, and a
-    /// retried task once its delay ends.
+    /// when no task is due.
+    ///
+    /// Read from [`TaskStats::lag`](uima_queue::TaskStats::lag), which says which tasks
+    /// are due.
     #[metric(name = "task_queue_lag_seconds")]
     lag: Gauge,
 
