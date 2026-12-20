@@ -774,7 +774,7 @@ mod tests {
         contract::run_all(async || testing::TestAccessTokenKey::default()).await;
     }
 
-    /// One way a `Broken` key gets the port wrong.
+    /// How a `Broken` key gets the port wrong, if at all.
     #[cfg(feature = "testing")]
     #[derive(Debug, Clone, Copy)]
     enum Break {
