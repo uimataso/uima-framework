@@ -24,8 +24,8 @@ each crate's rustdoc says how.
   asks.
 - [NIST SP 800-63B][nist-800-63b], passwords. `PasswordHasher` normalizes a password to NFKC, one of
   the two forms revision 3 allowed; revision 4, linked here, asks for NFC.
-- [OWASP Password Storage Cheat Sheet][owasp-password]. `PasswordHasher::new` uses its Argon2id
-  option of 19 MiB of memory, 2 passes and 1 lane.
+- [OWASP Password Storage Cheat Sheet][owasp-password]. `PasswordHasher::new` uses one of its
+  minimum Argon2id configurations, 19 MiB of memory, 2 passes and 1 lane.
 
 ## HTTP API
 
