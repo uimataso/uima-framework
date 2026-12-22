@@ -241,6 +241,23 @@ async fn fails_when_the_keys_cant_be_fetched_and_tries_again_after_5_seconds() {
     check!(failure(&verifier, &token).await == FailureKind::Unavailable);
 }
 
+/// Whatever Google answers, a failed fetch is one to retry, so a service answers
+/// 503.
+#[tokio::test]
+async fn fails_as_unavailable_whatever_the_keys_answer() {
+    for status in [
+        StatusCode::INTERNAL_SERVER_ERROR,
+        StatusCode::NOT_FOUND,
+        StatusCode::FORBIDDEN,
+        StatusCode::CONFLICT,
+    ] {
+        let issuer = TestIssuer::start().await;
+        issuer.answer_with(status);
+        let kind = failure(&issuer.verifier(), &token(&claims())).await;
+        check!(kind == FailureKind::Unavailable, "{status}");
+    }
+}
+
 #[tokio::test]
 async fn takes_only_the_keys_it_can_use() {
     let issuer = TestIssuer::start().await;
@@ -252,7 +269,7 @@ async fn takes_only_the_keys_it_can_use() {
 
     let unusable = vec![key("kty", "EC"), key("alg", "RS512"), json!({ "kid": "a" })];
     issuer.publish(unusable.clone());
-    check!(failure(&issuer.verifier(), &token(&claims())).await == FailureKind::Other);
+    check!(failure(&issuer.verifier(), &token(&claims())).await == FailureKind::Unavailable);
 
     let mut some = unusable;
     some.push(public_key("a"));

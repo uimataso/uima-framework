@@ -91,7 +91,7 @@ impl Keys {
             }
             Err(failure) => {
                 *failed_at = Some(Instant::now());
-                Err(failure.context("failed to fetch the issuer's keys"))
+                Err(retryable(failure).context("failed to fetch the issuer's keys"))
             }
         }
     }
@@ -116,6 +116,15 @@ impl Keys {
 
     fn fetched(&self) -> MutexGuard<'_, Option<Fetched>> {
         self.fetched.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// `failure`, as one to retry: until the keys are fetched, whether a token is valid
+/// is unknown, whatever the issuer answered.
+fn retryable(failure: Failure) -> Failure {
+    match failure.kind() {
+        FailureKind::Timeout | FailureKind::Unavailable | FailureKind::RateLimited => failure,
+        _ => Failure::new(FailureKind::Unavailable, failure),
     }
 }
 

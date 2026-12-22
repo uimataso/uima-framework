@@ -11,7 +11,8 @@ use crate::id_token::IdTokenVerifier;
 /// users.
 ///
 /// Fails with a [`Failure`](uima_core::Failure) while Google's keys can't be
-/// fetched.
+/// fetched, of kind `Timeout`, `RateLimited` or `Unavailable` (whatever Google
+/// answered), so one to retry.
 #[derive(Clone, Debug)]
 pub struct FirebaseOidcVerifier {
     id_tokens: IdTokenVerifier,
