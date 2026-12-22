@@ -784,7 +784,7 @@ mod tests {
         TrimsSubject,
         /// Rounds a token's times up to the whole second, not down.
         RoundsTimesUp,
-        /// In `verify`, takes a token a second past its expiry.
+        /// In `verify`, takes a token less than a second past its expiry.
         Leeway,
         /// In `verify`, reports an expired token as `Invalid`, not `Expired`.
         ReportsExpiredAsInvalid,
