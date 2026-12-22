@@ -141,7 +141,10 @@ mod tests {
 
     #[test]
     fn the_error_says_what_a_name_looks_like() {
-        check!(InvalidTimeZone.to_string().contains("Asia/Taipei"));
+        check!(
+            InvalidTimeZone.to_string()
+                == "isn't a time zone in the tz database, such as `Asia/Taipei`"
+        );
     }
 
     #[test]

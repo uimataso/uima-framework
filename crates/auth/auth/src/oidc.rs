@@ -154,4 +154,9 @@ mod tests {
         }
         check!(OidcSubject::new("é".repeat(256)).is_err());
     }
+
+    #[test]
+    fn the_error_says_the_token_is_invalid() {
+        check!(InvalidIdToken.to_string() == "the ID token is invalid");
+    }
 }

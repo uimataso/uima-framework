@@ -447,6 +447,13 @@ mod tests {
         ] {
             check!(kind(url) == PostgresUrlErrorKind::Unreadable, "{url}");
         }
+        check!(
+            "postgres://db/%FF"
+                .parse::<PostgresUrl>()
+                .unwrap_err()
+                .to_string()
+                == "PostgresUrl isn't one sqlx can read"
+        );
     }
 
     #[test]
@@ -501,6 +508,13 @@ mod tests {
     #[test]
     fn rejects_a_fragment() {
         check!(kind("postgres://db/app#frag") == PostgresUrlErrorKind::UnexpectedFragment);
+        check!(
+            "postgres://db/app#frag"
+                .parse::<PostgresUrl>()
+                .unwrap_err()
+                .to_string()
+                == "PostgresUrl can't have a fragment"
+        );
     }
 
     #[test]

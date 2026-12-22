@@ -194,18 +194,16 @@ mod tests {
     }
 
     #[test]
-    fn each_error_has_its_own_message() {
-        let messages = [
-            InvalidDuration::NotADuration,
-            InvalidDuration::Negative,
-            InvalidDuration::InMonthsOrYears,
-        ]
-        .map(|e| e.to_string());
-
-        check!(messages.iter().all(|m| !m.is_empty()));
-        check!(messages[0] != messages[1]);
-        check!(messages[1] != messages[2]);
-        check!(messages[0] != messages[2]);
+    fn each_error_says_what_is_wrong() {
+        check!(
+            parse_duration("abc").unwrap_err().to_string()
+                == "isn't a length of time such as `30s`, `1h 30m` or `PT30S`"
+        );
+        check!(parse_duration("-1s").unwrap_err().to_string() == "can't be negative");
+        check!(
+            parse_duration("1mo").unwrap_err().to_string()
+                == "can't be in months or years, which have no fixed length"
+        );
     }
 
     #[test]

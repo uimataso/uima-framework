@@ -774,19 +774,91 @@ mod tests {
         contract::run_all(async || testing::TestAccessTokenKey::default()).await;
     }
 
-    /// Takes a token a second past its expiry, which the port allows no leeway for.
+    /// How a `Broken` key gets the port wrong, if at all.
     #[cfg(feature = "testing")]
-    struct Lenient(Hs256AccessTokenKey);
+    #[derive(Debug, Clone, Copy)]
+    enum Break {
+        /// Breaks nothing.
+        Nothing,
+        /// Takes a token a second past its expiry.
+        Leeway,
+        AcceptsEmptySubject,
+        RefusesBlankSubject,
+        AcceptsNonObject,
+        /// Reports a payload that doesn't serialize as `NotAnObject`, not `Payload`.
+        MisreportsUnserializable,
+        RefusesEmptyObject,
+        /// Signs a payload with this registered claim by dropping the field.
+        AcceptsClaim(&'static str),
+        /// Names `iss` as the registered claim, whichever it was.
+        MisnamesClaim,
+    }
 
     #[cfg(feature = "testing")]
-    impl AccessTokenKey for Lenient {
+    impl Break {
+        /// The one contract case this break fails.
+        fn fails(self) -> &'static str {
+            match self {
+                Self::Nothing => unreachable!("the contract passes `Nothing`"),
+                Self::Leeway => "a_token_expires_with_no_leeway",
+                Self::AcceptsEmptySubject
+                | Self::RefusesBlankSubject
+                | Self::AcceptsNonObject
+                | Self::MisreportsUnserializable
+                | Self::RefusesEmptyObject
+                | Self::AcceptsClaim(_)
+                | Self::MisnamesClaim => "sign_refuses_what_a_token_can_t_hold",
+            }
+        }
+    }
+
+    /// The HS256 key broken as `breaks` says.
+    #[cfg(feature = "testing")]
+    struct Broken {
+        key: Hs256AccessTokenKey,
+        breaks: Break,
+    }
+
+    #[cfg(feature = "testing")]
+    impl AccessTokenKey for Broken {
         fn sign<P: Serialize>(
             &self,
             subject: &str,
             payload: &P,
             now: Timestamp,
         ) -> Result<IssuedAccessToken, SignError> {
-            self.0.sign(subject, payload, now)
+            let subject = match self.breaks {
+                Break::AcceptsEmptySubject if subject.is_empty() => "user-7",
+                Break::RefusesBlankSubject if subject.trim().is_empty() => {
+                    return Err(SignError::EmptySubject);
+                }
+                _ => subject,
+            };
+            let mut payload = match serde_json::to_value(payload) {
+                Ok(payload) => payload,
+                Err(_) if matches!(self.breaks, Break::MisreportsUnserializable) => {
+                    return Err(SignError::NotAnObject);
+                }
+                Err(error) => return Err(SignError::Payload(error)),
+            };
+            match (self.breaks, &mut payload) {
+                (Break::AcceptsNonObject, payload) if !payload.is_object() => *payload = json!({}),
+                (Break::RefusesEmptyObject, Value::Object(fields)) if fields.is_empty() => {
+                    return Err(SignError::NotAnObject);
+                }
+                (Break::AcceptsClaim(name), Value::Object(fields)) => {
+                    fields.remove(name);
+                }
+                _ => {}
+            }
+            self.key
+                .sign(subject, &payload, now)
+                .map_err(|error| match (self.breaks, error) {
+                    (Break::MisnamesClaim, SignError::HasRegisteredClaim(_)) => {
+                        SignError::HasRegisteredClaim("iss")
+                    }
+                    (_, error) => error,
+                })
         }
 
         fn verify<P: DeserializeOwned>(
@@ -794,7 +866,10 @@ mod tests {
             token: &str,
             now: Timestamp,
         ) -> Result<Claims<P>, VerifyError> {
-            self.0.verify_lapsed(token, now, Duration::from_secs(1))
+            match self.breaks {
+                Break::Leeway => self.key.verify_lapsed(token, now, Duration::from_secs(1)),
+                _ => self.key.verify(token, now),
+            }
         }
 
         fn verify_lapsed<P: DeserializeOwned>(
@@ -803,16 +878,47 @@ mod tests {
             now: Timestamp,
             grace: Duration,
         ) -> Result<Claims<P>, VerifyError> {
-            self.0.verify_lapsed(token, now, grace)
+            self.key.verify_lapsed(token, now, grace)
         }
     }
 
     #[cfg(feature = "testing")]
     #[tokio::test]
-    async fn the_contract_fails_a_key_with_leeway() {
-        let ran = tokio::spawn(contract::run_all(async || Lenient(key()))).await;
+    async fn the_contract_passes_an_unbroken_key_and_fails_each_break_in_its_case() {
+        let unbroken = tokio::spawn(contract::run_all(async || Broken {
+            key: key(),
+            breaks: Break::Nothing,
+        }))
+        .await;
+        check!(unbroken.is_ok(), "{unbroken:?}");
 
-        check!(ran.is_err_and(|error| error.is_panic()));
+        let breaks = [
+            Break::Leeway,
+            Break::AcceptsEmptySubject,
+            Break::RefusesBlankSubject,
+            Break::AcceptsNonObject,
+            Break::MisreportsUnserializable,
+            Break::RefusesEmptyObject,
+            Break::MisnamesClaim,
+        ];
+        for breaks in breaks
+            .into_iter()
+            .chain(REGISTERED_CLAIMS.map(Break::AcceptsClaim))
+        {
+            let ran = tokio::spawn(contract::run_all(async move || Broken {
+                key: key(),
+                breaks,
+            }))
+            .await;
+
+            assert!(let Err(error) = ran, "{breaks:?}");
+            assert!(let Ok(message) = error.into_panic().downcast::<String>(), "{breaks:?}");
+            check!(message.starts_with("1 of "), "{breaks:?}: {message}");
+            check!(
+                message.contains(&format!("- case `{}`", breaks.fails())),
+                "{breaks:?}: {message}"
+            );
+        }
     }
 
     #[test]

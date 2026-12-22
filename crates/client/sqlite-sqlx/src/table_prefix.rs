@@ -99,8 +99,10 @@ mod tests {
         for name in ["sqlite", "sqlite_auth"] {
             let error = TablePrefix::new(name).unwrap_err().to_string();
             check!(
-                error.contains("can't be 'sqlite' or start with 'sqlite_'"),
-                "{name}: {error}"
+                error
+                    == "TablePrefix can't be 'sqlite' or start with 'sqlite_', names SQLite keeps \
+                        for itself",
+                "{name}"
             );
         }
     }

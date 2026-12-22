@@ -1035,7 +1035,7 @@ where
     });
 }
 
-/// One way a [`Broken`] store gets sign-ins wrong.
+/// One way a `Broken` store gets sign-ins wrong.
 #[cfg(feature = "testing")]
 #[derive(Debug, Clone, Copy)]
 enum Break {
@@ -1303,5 +1303,14 @@ async fn without_a_grace_a_refresh_that_loses_its_rotation_fails_as_a_conflict()
     check!(
         issuer.refresh::<UserUid>(&first.token, at(2)).await.is_ok(),
         "the sign-in goes on"
+    );
+}
+
+#[test]
+fn each_error_says_what_is_wrong() {
+    check!(RefreshError::Invalid.to_string() == "the refresh token is unknown, revoked or expired");
+    check!(
+        RefreshError::Reused.to_string()
+            == "the refresh token was spent before, so its sign-in is revoked"
     );
 }

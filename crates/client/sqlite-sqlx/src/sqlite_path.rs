@@ -93,16 +93,31 @@ mod tests {
 
     #[test]
     fn rejects_what_sqlite_wouldnt_open_as_the_file() {
-        for (path, reason) in [
+        for (path, message) in [
+            (
+                ":memory:",
+                "SqlitePath can't be ':memory:', a database in memory",
+            ),
+            (
+                "file:app.db",
+                "SqlitePath can't start with 'file:', which SQLite reads as a URI",
+            ),
+            (
+                "FILE:app.db?mode=ro",
+                "SqlitePath can't start with 'file:', which SQLite reads as a URI",
+            ),
+        ] {
+            let error = SqlitePath::new(path).unwrap_err().to_string();
+            check!(error == message, "{path:?}");
+        }
+        // The text type's own errors, whose messages uima-core's `text!` tests check.
+        for (path, start) in [
             ("", "SqlitePath"),
-            (":memory:", "can't be ':memory:'"),
-            ("file:app.db", "can't start with 'file:'"),
-            ("FILE:app.db?mode=ro", "can't start with 'file:'"),
             ("a\0b", "SqlitePath can't contain"),
             ("a\nb", "SqlitePath can't contain"),
         ] {
             let error = SqlitePath::new(path).unwrap_err().to_string();
-            check!(error.contains(reason), "{path:?}: {error}");
+            check!(error.starts_with(start), "{path:?}: {error}");
         }
         check!(SqlitePath::new("a".repeat(4097)).is_err());
         check!(SqlitePath::new("./file:app.db").is_ok());
