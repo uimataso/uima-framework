@@ -241,8 +241,6 @@ async fn fails_when_the_keys_cant_be_fetched_and_tries_again_after_5_seconds() {
     check!(failure(&verifier, &token).await == FailureKind::Unavailable);
 }
 
-/// Whatever Google answers, a failed fetch is one to retry, so a service answers
-/// 503.
 #[tokio::test]
 async fn fails_as_unavailable_whatever_the_keys_answer() {
     for status in [
@@ -255,6 +253,25 @@ async fn fails_as_unavailable_whatever_the_keys_answer() {
         issuer.answer_with(status);
         let kind = failure(&issuer.verifier(), &token(&claims())).await;
         check!(kind == FailureKind::Unavailable, "{status}");
+    }
+}
+
+#[tokio::test]
+async fn keeps_how_long_the_keys_answer_asks_to_wait() {
+    for (status, kind) in [
+        (StatusCode::TOO_MANY_REQUESTS, FailureKind::RateLimited),
+        (StatusCode::INTERNAL_SERVER_ERROR, FailureKind::Unavailable),
+    ] {
+        let issuer = TestIssuer::start().await;
+        issuer.answer_with(status);
+        issuer.set_headers(&[("retry-after", "9")]);
+        let verified = issuer.verifier().verify(&token(&claims()), at(0)).await;
+        assert!(let Err(PortError::Failed(failure)) = verified, "{status}");
+        check!(failure.kind() == kind, "{status}");
+        check!(
+            failure.retry_after() == Some(Duration::from_secs(9)),
+            "{status}"
+        );
     }
 }
 

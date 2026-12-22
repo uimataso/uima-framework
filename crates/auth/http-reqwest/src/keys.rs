@@ -91,7 +91,7 @@ impl Keys {
             }
             Err(failure) => {
                 *failed_at = Some(Instant::now());
-                Err(retryable(failure).context("failed to fetch the issuer's keys"))
+                Err(unavailable(failure).context("failed to fetch the issuer's keys"))
             }
         }
     }
@@ -105,7 +105,7 @@ impl Keys {
         let keys: HashMap<_, _> = body.keys.into_iter().filter_map(parse_key).collect();
         if keys.is_empty() {
             let error = anyhow::anyhow!("the answer has no RS256 key");
-            return Err(Failure::new(FailureKind::Other, error));
+            return Err(Failure::new(FailureKind::Unavailable, error));
         }
         Ok(Fetched {
             keys,
@@ -119,12 +119,18 @@ impl Keys {
     }
 }
 
-/// `failure`, as one to retry: until the keys are fetched, whether a token is valid
-/// is unknown, whatever the issuer answered.
-fn retryable(failure: Failure) -> Failure {
+/// `failure` of a fetch, as [`FailureKind::Unavailable`] unless it timed out or was
+/// rate limited.
+///
+/// Until the keys are fetched, the issuer can't serve the check, whatever it
+/// answered.
+fn unavailable(failure: Failure) -> Failure {
     match failure.kind() {
         FailureKind::Timeout | FailureKind::Unavailable | FailureKind::RateLimited => failure,
-        _ => Failure::new(FailureKind::Unavailable, failure),
+        _ => {
+            let retry_after = failure.retry_after();
+            Failure::new(FailureKind::Unavailable, failure).with_retry_after(retry_after)
+        }
     }
 }
 
