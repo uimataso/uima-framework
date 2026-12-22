@@ -429,7 +429,7 @@ fn characters(n: usize) -> String {
     }
 }
 
-/// The checks of [`text!`](crate::text!) and [`secret!`](crate::secret!), in order.
+/// The checks of `text!` and `secret!`, in order.
 #[doc(hidden)]
 pub fn check<R>(
     text: &str,

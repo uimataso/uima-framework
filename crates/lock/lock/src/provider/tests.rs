@@ -13,7 +13,7 @@ use crate::contract;
 use crate::testing::MemoryLockProvider;
 use Break::*;
 
-/// One way a [`Broken`] store gets locks wrong.
+/// One way a `Broken` store gets locks wrong.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Break {
     WrongTtl,
@@ -52,7 +52,7 @@ enum Fate {
     Taken,
 }
 
-/// A [`MemoryLockProvider`] broken as `breaks` says.
+/// A `MemoryLockProvider` broken as `breaks` says.
 #[derive(Default)]
 struct Broken {
     store: MemoryLockProvider,

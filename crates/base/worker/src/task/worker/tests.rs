@@ -15,7 +15,7 @@ use super::*;
 
 /// How long a `wait` task takes.
 const WAIT: Duration = Duration::from_secs(5);
-/// What a [`Secret`] holds, which no log may.
+/// What a `Secret` holds, which no log may.
 const SECRET: &str = "s3cr3t";
 
 #[tokio::test(start_paused = true)]
@@ -725,7 +725,7 @@ fn claim(id: i64, attempt: u32) -> Claim {
     }
 }
 
-/// A store, a worker running its notes through a [`NoteHandler`] on `config`, and
+/// A store, a worker running its notes through a `NoteHandler` on `config`, and
 /// what it handled.
 fn setup(config: Config) -> (Store, Worker<Store, NoteHandler>, Handled) {
     let store = Store::default();
@@ -801,7 +801,7 @@ impl Task for Bomb {
     const KIND: TaskKind = TaskKind::from_static("bomb");
 }
 
-/// Never runs a [`Bomb`], which can't be read.
+/// Never runs a `Bomb`, which can't be read.
 struct Bombs;
 
 impl Handler for Bombs {
@@ -859,8 +859,7 @@ async fn handle(handled: &Handled, task: Note) -> anyhow::Result<()> {
     }
 }
 
-/// The notes a [`NoteHandler`] handled, when each started, and how many ran at
-/// once.
+/// The notes a `NoteHandler` handled, when each started, and how many ran at once.
 #[derive(Clone)]
 struct Handled {
     since: Instant,
@@ -919,8 +918,8 @@ impl Drop for Ended {
     }
 }
 
-/// A [`MemoryTaskStore`] whose calls can be made to fail, slow or panic, shared
-/// with the worker.
+/// A `MemoryTaskStore` whose calls can be made to fail, slow or panic, shared with
+/// the worker.
 #[derive(Clone, Default)]
 struct Store(Arc<Inner>);
 

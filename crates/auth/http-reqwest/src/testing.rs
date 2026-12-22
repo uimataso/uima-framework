@@ -17,20 +17,19 @@ use uima_time::jiff::Timestamp;
 use crate::{FirebaseOidcVerifier, FirebaseProjectId};
 
 pub(crate) const PROJECT: &str = "demo-project";
-/// The time tokens from [`claims`] are valid at.
+/// The time tokens from `claims` are valid at.
 pub(crate) const NOW: i64 = 1_700_000_000;
-/// When a token from [`claims`] was issued, in seconds after [`NOW`].
+/// When a token from `claims` was issued, in seconds after `NOW`.
 pub(crate) const ISSUED: i64 = -60;
-/// When a token from [`claims`] expires, in seconds after [`NOW`].
+/// When a token from `claims` expires, in seconds after `NOW`.
 pub(crate) const EXPIRES: i64 = 3600;
 
-/// The time `seconds` after [`NOW`].
+/// The time `seconds` after `NOW`.
 pub(crate) fn at(seconds: i64) -> Timestamp {
     Timestamp::from_second(NOW + seconds).unwrap()
 }
 
-/// The claims of a token issued to amy a minute before [`NOW`], expiring in an
-/// hour.
+/// The claims of a token issued to amy a minute before `NOW`, expiring in an hour.
 pub(crate) fn claims() -> Value {
     json!({
         "iss": format!("https://securetoken.google.com/{PROJECT}"),
@@ -141,7 +140,7 @@ impl TestIssuer {
         self.state.answer.lock().unwrap().headers = headers.to_vec();
     }
 
-    /// Holds its answers back until [`release`](Self::release).
+    /// Holds its answers back until `release`.
     pub(crate) fn hold(&self) {
         self.state.permits.forget_permits(1000);
     }

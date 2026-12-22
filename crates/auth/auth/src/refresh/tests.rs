@@ -687,8 +687,8 @@ impl Racing {
         self.writes.fetch_add(1, Ordering::SeqCst) < self.stale
     }
 
-    /// Rotates `family` from `generation` as another refresh at [`at`]`(1)` does, so
-    /// the write that lost is stale.
+    /// Rotates `family` from `generation` as another refresh at `at(1)` does, so the
+    /// write that lost is stale.
     async fn rotated_first(&self, family: FamilyUid, generation: u32) -> PortResult<Written> {
         let rival = Rotation {
             family,

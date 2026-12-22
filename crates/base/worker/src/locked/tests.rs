@@ -136,7 +136,7 @@ fn counters(counts: &[(&str, u64)]) -> BTreeMap<String, u64> {
         .collect()
 }
 
-/// What a run of [`run_once`] ended with, whether the key was free as it ended, and
+/// What a run of `run_once` ended with, whether the key was free as it ended, and
 /// the metrics.
 struct Ran {
     ended: anyhow::Result<()>,
@@ -144,7 +144,7 @@ struct Ran {
     seen: Seen,
 }
 
-/// Runs `job` once, [`Measured`] inside [`Locked`] on locks from `store`, beside
+/// Runs `job` once, `Measured` inside `Locked` on locks from `store`, beside
 /// `meanwhile`, which takes locks from the same client and has its own `cancel` and
 /// the driver's, cancelled once it ends.
 async fn run_once(

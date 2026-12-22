@@ -28,7 +28,7 @@ const TTL: Ttl = Ttl::from_secs(3);
 /// that never sees its event fails instead of hanging.
 const GIVE_UP: Duration = Duration::from_secs(3600);
 
-/// How a [`Faulty`] store extends leases.
+/// How a `Faulty` store extends leases.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Extending {
     #[default]
@@ -42,7 +42,7 @@ enum Extending {
     Panics,
 }
 
-/// A [`MemoryLockProvider`] that is as slow or failing as set.
+/// A `MemoryLockProvider` that is as slow or failing as set.
 #[derive(Clone, Default)]
 struct Faulty {
     store: Arc<MemoryLockProvider>,
@@ -173,7 +173,7 @@ async fn lock(client: &impl Lock, key: &'static str) -> LockGuard {
     lock_for(client, key, TTL).await
 }
 
-/// As [`lock`], for a `ttl` of the test's own.
+/// As `lock`, for a `ttl` of the test's own.
 async fn lock_for(client: &impl Lock, key: &'static str, ttl: Ttl) -> LockGuard {
     assert!(
         let Ok(TryLock::Locked(guard)) = client.try_lock(&self::key(key), ttl).await,

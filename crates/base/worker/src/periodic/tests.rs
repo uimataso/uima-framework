@@ -29,7 +29,7 @@ fn spawn<S: Subsystem + 'static>(
     tokio::spawn(async move { subsystem.run(cancel).await })
 }
 
-/// What one run of a [`Script`] does after taking its time.
+/// What one run of a `Script` does after taking its time.
 #[derive(Clone, Copy, Debug)]
 enum Outcome {
     Succeed,
@@ -71,7 +71,7 @@ impl Job for Script {
     }
 }
 
-/// A [`Script`] of `runs`, each taking its seconds, and when each starts.
+/// A `Script` of `runs`, each taking its seconds, and when each starts.
 fn script(runs: &[(u64, Outcome)]) -> (Script, Arc<Mutex<Vec<Duration>>>) {
     let started = Arc::new(Mutex::new(Vec::new()));
     let job = Script {
@@ -486,7 +486,7 @@ impl Job for Wall {
     }
 }
 
-/// A [`Wall`] of `outcomes` on `clock`, and when each of its runs ends.
+/// A `Wall` of `outcomes` on `clock`, and when each of its runs ends.
 fn wall(outcomes: &[Outcome], clock: &SimulatedClock) -> (Wall, Arc<Mutex<Vec<f64>>>) {
     let ended_at = Arc::new(Mutex::new(Vec::new()));
     let wall = Wall {
@@ -497,7 +497,7 @@ fn wall(outcomes: &[Outcome], clock: &SimulatedClock) -> (Wall, Arc<Mutex<Vec<f6
     (wall, ended_at)
 }
 
-/// The metrics recorded for a [`Wall`].
+/// The metrics recorded for a `Wall`.
 #[derive(Debug, Default, PartialEq)]
 struct Seen {
     started: Option<f64>,
@@ -508,7 +508,7 @@ struct Seen {
 }
 
 /// What `metrics` recorded, checking each metric is labelled with the name of a
-/// [`Wall`].
+/// `Wall`.
 fn seen_in(metrics: &MetricsCapture) -> Seen {
     let mut seen = Seen::default();
     for Series {
@@ -540,7 +540,7 @@ fn seen_in(metrics: &MetricsCapture) -> Seen {
     seen
 }
 
-/// Runs counted by outcome, as [`Seen`] holds them.
+/// Runs counted by outcome, as `Seen` holds them.
 fn runs(counts: &[(&str, u64)]) -> BTreeMap<String, u64> {
     counts
         .iter()
@@ -621,7 +621,7 @@ async fn the_metrics_mark_the_start_each_run_and_each_success() {
 }
 
 /// A clock that keeps pace with tokio's, so a paused runtime moves both, from
-/// [`SimulatedClock::START`] (08:00 in Taipei), and can be set back or forward.
+/// `SimulatedClock::START` (08:00 in Taipei), and can be set back or forward.
 ///
 /// Like every clock, it gives the time to the microsecond.
 #[derive(Clone)]
@@ -683,7 +683,7 @@ fn taipei(pattern: &str) -> Behavior {
     }
 }
 
-/// [`play`] on `clock`.
+/// `play` on `clock`.
 async fn play_on(
     behavior: Behavior,
     first_run: FirstRun,
