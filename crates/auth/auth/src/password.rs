@@ -85,14 +85,14 @@ pub struct PasswordHasher {
 }
 
 impl PasswordHasher {
-    /// A hasher at OWASP's first recommended Argon2id parameters, 19 MiB of memory, 2
+    /// A hasher at one of OWASP's minimum Argon2id configurations, 19 MiB of memory, 2
     /// passes and 1 lane.
     #[expect(
         clippy::missing_panics_doc,
         reason = "U-DOC-SECTIONS: the parameters are constants Argon2 takes, so only a bug can panic"
     )]
     pub fn new() -> Self {
-        let params = Params::new(19 * 1024, 2, 1, None).expect("OWASP's parameters are valid");
+        let params = Params::new(19 * 1024, 2, 1, None).expect("the parameters are valid");
         let cpus = std::thread::available_parallelism().map_or(1, NonZero::get);
         Self::with(params, cpus)
     }
@@ -453,7 +453,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn new_hashes_with_argon2id_at_owasp_s_parameters() {
+    async fn new_hashes_with_argon2id_at_19_mib_2_passes_and_1_lane() {
         let hasher = PasswordHasher::new();
         let hash = hasher.hash(&password("correct horse")).await;
 
