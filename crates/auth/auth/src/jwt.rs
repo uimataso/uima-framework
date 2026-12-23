@@ -423,7 +423,7 @@ mod tests {
 
     const SECRET: &str = "test-only-secret-0123456789abcdef";
     const TTL: AccessTtl = AccessTtl::from_secs(60 * 60);
-    /// [`now`] in whole seconds.
+    /// `now` in whole seconds.
     const NOW: i64 = 1_796_464_800;
 
     #[derive(Debug, PartialEq, Serialize, Deserialize)]

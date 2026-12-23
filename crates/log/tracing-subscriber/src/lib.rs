@@ -308,13 +308,13 @@ mod tests {
         check!(logged.contains("panicked: broken"), "{logged}");
     }
 
-    /// What `panicking` logs through a subscriber writing to a [`Captured`], as the
-    /// panic hook installed now logs it.
+    /// What `panicking` logs through a subscriber writing to a `Captured`, as the panic
+    /// hook installed now logs it.
     fn panic_logged_through(panicking: impl FnOnce() + std::panic::UnwindSafe) -> String {
         panic_logged_with("info", panicking)
     }
 
-    /// [`panic_logged_through`] with `filter`.
+    /// `panic_logged_through` with `filter`.
     fn panic_logged_with(
         filter: &str,
         panicking: impl FnOnce() + std::panic::UnwindSafe,

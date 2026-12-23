@@ -206,7 +206,7 @@ enum AppError {
     Framework(#[from] FrameworkError),
 }
 
-/// An app's extractor built on [`AccessToken`], refusing with the app's error.
+/// An app's extractor built on `AccessToken`, refusing with the app's error.
 struct Caller(String);
 
 impl<S> FromRequestParts<S> for Caller
