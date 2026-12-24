@@ -858,16 +858,6 @@ mod tests {
     }
 
     #[cfg(feature = "testing")]
-    impl Broken {
-        /// Whether the key signed `token` at all, whatever its payload and times.
-        fn signed(&self, token: &str) -> bool {
-            self.key
-                .verify_lapsed::<Map<String, Value>>(token, Timestamp::MIN, Duration::ZERO)
-                .is_ok()
-        }
-    }
-
-    #[cfg(feature = "testing")]
     impl AccessTokenKey for Broken {
         fn sign<P: Serialize>(
             &self,
@@ -975,6 +965,17 @@ mod tests {
                 }
                 (_, verified) => verified,
             }
+        }
+    }
+
+    #[cfg(feature = "testing")]
+    impl Broken {
+        /// Whether the key signed `token` as an access token of its issuer, whatever its
+        /// payload and times.
+        fn signed(&self, token: &str) -> bool {
+            self.key
+                .verify_lapsed::<Map<String, Value>>(token, Timestamp::MIN, Duration::ZERO)
+                .is_ok()
         }
     }
 
