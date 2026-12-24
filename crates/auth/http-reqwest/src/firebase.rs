@@ -10,12 +10,9 @@ use crate::id_token::IdTokenVerifier;
 /// Verifies the ID tokens Firebase issues to a project's users, refusing anonymous
 /// users.
 ///
-/// Fails with a [`Failure`](uima_core::Failure) while Google's keys can't be
-/// fetched, of kind [`Timeout`](uima_core::FailureKind::Timeout),
-/// [`RateLimited`](uima_core::FailureKind::RateLimited) or
-/// [`Unavailable`](uima_core::FailureKind::Unavailable), whatever Google answered.
-/// A failure of the verifier itself, a bug, is
-/// [`Other`](uima_core::FailureKind::Other).
+/// Fails with an [`Unavailable`](uima_core::FailureKind::Unavailable)
+/// [`Failure`](uima_core::Failure) while Google's keys can't be fetched, whatever
+/// Google answered, unless the fetch timed out or was rate limited.
 #[derive(Clone, Debug)]
 pub struct FirebaseOidcVerifier {
     id_tokens: IdTokenVerifier,
