@@ -257,6 +257,52 @@ async fn fails_as_unavailable_whatever_the_keys_answer() {
 }
 
 #[tokio::test]
+async fn fails_as_unavailable_when_the_keys_answer_cant_be_read() {
+    for body in ["not json", r#"{"no_keys": []}"#] {
+        let issuer = TestIssuer::start().await;
+        issuer.answer_body(body);
+        check!(
+            failure(&issuer.verifier(), &token(&claims())).await == FailureKind::Unavailable,
+            "{body}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn waits_as_long_as_the_keys_answer_asks_before_fetching_again() {
+    let issuer = TestIssuer::start().await;
+    let verifier = issuer.verifier();
+    let token = token(&claims());
+    issuer.answer_with(StatusCode::TOO_MANY_REQUESTS);
+    issuer.set_headers(&[("retry-after", "60")]);
+    check!(failure(&verifier, &token).await == FailureKind::RateLimited);
+
+    issuer.answer_with(StatusCode::OK);
+    advance(30).await;
+    check!(failure(&verifier, &token).await == FailureKind::RateLimited);
+    check!(issuer.fetches() == 1);
+
+    advance(30).await;
+    user_of(&verifier, &token).await;
+    check!(issuer.fetches() == 2);
+}
+
+#[tokio::test]
+async fn fetches_again_after_5_minutes_whatever_the_keys_answer_asks() {
+    let issuer = TestIssuer::start().await;
+    let verifier = issuer.verifier();
+    let token = token(&claims());
+    issuer.answer_with(StatusCode::TOO_MANY_REQUESTS);
+    issuer.set_headers(&[("retry-after", "3600")]);
+    check!(failure(&verifier, &token).await == FailureKind::RateLimited);
+
+    issuer.answer_with(StatusCode::OK);
+    advance(300).await;
+    user_of(&verifier, &token).await;
+    check!(issuer.fetches() == 2);
+}
+
+#[tokio::test]
 async fn keeps_how_long_the_keys_answer_asks_to_wait() {
     for (status, kind) in [
         (StatusCode::TOO_MANY_REQUESTS, FailureKind::RateLimited),

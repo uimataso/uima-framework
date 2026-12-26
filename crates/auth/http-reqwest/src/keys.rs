@@ -19,8 +19,11 @@ const DEFAULT_MAX_AGE: Duration = Duration::from_secs(5 * 60);
 const LONGEST_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 /// How long a fetch may take.
 const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
-/// How long after a failed fetch the next may start.
+/// How long after a failed fetch the next may start, unless its answer asks to wait
+/// longer.
 const FAILURE_BACKOFF: Duration = Duration::from_secs(5);
+/// The longest a failed fetch's answer may hold the next back, whatever it asks.
+const LONGEST_FAILURE_BACKOFF: Duration = Duration::from_secs(5 * 60);
 /// How long after a fetch a key it didn't have may start another.
 const UNKNOWN_KEY_BACKOFF: Duration = Duration::from_secs(60);
 
@@ -79,7 +82,7 @@ impl Keys {
             return Ok(key);
         }
         if let Some(last) = last_failure.as_ref()
-            && last.at.elapsed() < FAILURE_BACKOFF
+            && last.at.elapsed() < last.backoff()
         {
             return Err(last.again());
         }
@@ -148,6 +151,15 @@ struct LastFailure {
 }
 
 impl LastFailure {
+    /// How long after it the next fetch may start.
+    fn backoff(&self) -> Duration {
+        let asked = self
+            .retry_after
+            .unwrap_or_default()
+            .min(LONGEST_FAILURE_BACKOFF);
+        asked.max(FAILURE_BACKOFF)
+    }
+
     /// The failure again, waiting what is left of its wait.
     fn again(&self) -> Failure {
         let error = anyhow::anyhow!("fetching the issuer's keys just failed");

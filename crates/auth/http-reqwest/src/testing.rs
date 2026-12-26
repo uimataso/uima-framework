@@ -90,6 +90,8 @@ struct Answer {
     status: StatusCode,
     headers: Vec<(&'static str, &'static str)>,
     keys: Vec<Value>,
+    /// A body that replaces the keys, such as one that isn't JSON.
+    body: Option<&'static str>,
 }
 
 impl TestIssuer {
@@ -100,6 +102,7 @@ impl TestIssuer {
                 status: StatusCode::OK,
                 headers: vec![("cache-control", "public, max-age=3600, must-revalidate")],
                 keys: vec![public_key("a")],
+                body: None,
             }),
             fetches: Mutex::new(0),
             permits: Semaphore::new(1000),
@@ -132,6 +135,10 @@ impl TestIssuer {
         self.state.answer.lock().unwrap().keys = keys;
     }
 
+    pub(crate) fn answer_body(&self, body: &'static str) {
+        self.state.answer.lock().unwrap().body = Some(body);
+    }
+
     pub(crate) fn answer_with(&self, status: StatusCode) {
         self.state.answer.lock().unwrap().status = status;
     }
@@ -155,7 +162,9 @@ async fn answer(State(state): State<Arc<IssuerState>>) -> Response {
     *state.fetches.lock().unwrap() += 1;
     state.permits.acquire().await.unwrap().forget();
     let answer = state.answer.lock().unwrap().clone();
-    let body = json!({ "keys": answer.keys }).to_string();
+    let body = answer
+        .body
+        .map_or_else(|| json!({ "keys": answer.keys }).to_string(), str::to_owned);
     let mut response = (answer.status, body).into_response();
     for (name, value) in answer.headers {
         response.headers_mut().insert(name, value.parse().unwrap());
