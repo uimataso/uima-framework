@@ -242,6 +242,64 @@ async fn fails_when_the_keys_cant_be_fetched_and_tries_again_after_5_seconds() {
 }
 
 #[tokio::test]
+async fn fails_as_unavailable_whatever_the_keys_answer() {
+    for status in [
+        StatusCode::INTERNAL_SERVER_ERROR,
+        StatusCode::NOT_FOUND,
+        StatusCode::FORBIDDEN,
+        StatusCode::CONFLICT,
+    ] {
+        let issuer = TestIssuer::start().await;
+        issuer.answer_with(status);
+        let kind = failure(&issuer.verifier(), &token(&claims())).await;
+        check!(kind == FailureKind::Unavailable, "{status}");
+    }
+}
+
+#[tokio::test]
+async fn keeps_how_long_the_keys_answer_asks_to_wait() {
+    for (status, kind) in [
+        (StatusCode::TOO_MANY_REQUESTS, FailureKind::RateLimited),
+        (StatusCode::INTERNAL_SERVER_ERROR, FailureKind::Unavailable),
+    ] {
+        let issuer = TestIssuer::start().await;
+        issuer.answer_with(status);
+        issuer.set_headers(&[("retry-after", "9")]);
+        let verified = issuer.verifier().verify(&token(&claims()), at(0)).await;
+        assert!(let Err(PortError::Failed(failure)) = verified, "{status}");
+        check!(failure.kind() == kind, "{status}");
+        check!(
+            failure.retry_after() == Some(Duration::from_secs(9)),
+            "{status}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn fails_as_the_last_fetch_did_until_it_tries_again() {
+    let issuer = TestIssuer::start().await;
+    let verifier = issuer.verifier();
+    let token = token(&claims());
+    issuer.answer_with(StatusCode::TOO_MANY_REQUESTS);
+    issuer.set_headers(&[("retry-after", "9")]);
+    let verify = async || {
+        assert!(let Err(PortError::Failed(failure)) = verifier.verify(&token, at(0)).await);
+        (failure.kind(), failure.retry_after())
+    };
+
+    check!(verify().await == (FailureKind::RateLimited, Some(Duration::from_secs(9))));
+    advance(3).await;
+    let (kind, left) = verify().await;
+    check!(kind == FailureKind::RateLimited);
+    // The real clock runs on too.
+    check!(
+        left.is_some_and(|left| left > Duration::from_secs(5) && left <= Duration::from_secs(6)),
+        "{left:?}"
+    );
+    check!(issuer.fetches() == 1);
+}
+
+#[tokio::test]
 async fn takes_only_the_keys_it_can_use() {
     let issuer = TestIssuer::start().await;
     let key = |field: &str, value: &str| {
@@ -252,7 +310,7 @@ async fn takes_only_the_keys_it_can_use() {
 
     let unusable = vec![key("kty", "EC"), key("alg", "RS512"), json!({ "kid": "a" })];
     issuer.publish(unusable.clone());
-    check!(failure(&issuer.verifier(), &token(&claims())).await == FailureKind::Other);
+    check!(failure(&issuer.verifier(), &token(&claims())).await == FailureKind::Unavailable);
 
     let mut some = unusable;
     some.push(public_key("a"));

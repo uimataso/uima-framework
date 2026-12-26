@@ -31,8 +31,8 @@ pub(crate) struct Keys {
     fetched: Mutex<Option<Fetched>>,
     /// Held while fetching, so one fetch runs at a time.
     ///
-    /// It also keeps when a fetch last failed.
-    fetching: tokio::sync::Mutex<Option<Instant>>,
+    /// It also keeps how the last fetch failed, if it did.
+    fetching: tokio::sync::Mutex<Option<LastFailure>>,
 }
 
 impl Keys {
@@ -74,13 +74,14 @@ impl Keys {
     /// Fetches the keys and gives the one named `kid`, unless another fetch found it
     /// meanwhile.
     async fn fetch_for(&self, kid: &str) -> Result<Option<DecodingKey>, Failure> {
-        let mut failed_at = self.fetching.lock().await;
+        let mut last_failure = self.fetching.lock().await;
         if let Found::Kept(key) = self.find(kid) {
             return Ok(key);
         }
-        if failed_at.is_some_and(|at| at.elapsed() < FAILURE_BACKOFF) {
-            let error = anyhow::anyhow!("fetching the issuer's keys just failed");
-            return Err(Failure::new(FailureKind::Unavailable, error));
+        if let Some(last) = last_failure.as_ref()
+            && last.at.elapsed() < FAILURE_BACKOFF
+        {
+            return Err(last.again());
         }
 
         match self.fetch().await {
@@ -90,7 +91,12 @@ impl Keys {
                 Ok(key)
             }
             Err(failure) => {
-                *failed_at = Some(Instant::now());
+                let failure = unavailable(failure);
+                *last_failure = Some(LastFailure {
+                    at: Instant::now(),
+                    kind: failure.kind(),
+                    retry_after: failure.retry_after(),
+                });
                 Err(failure.context("failed to fetch the issuer's keys"))
             }
         }
@@ -105,7 +111,7 @@ impl Keys {
         let keys: HashMap<_, _> = body.keys.into_iter().filter_map(parse_key).collect();
         if keys.is_empty() {
             let error = anyhow::anyhow!("the answer has no RS256 key");
-            return Err(Failure::new(FailureKind::Other, error));
+            return Err(Failure::new(FailureKind::Unavailable, error));
         }
         Ok(Fetched {
             keys,
@@ -116,6 +122,39 @@ impl Keys {
 
     fn fetched(&self) -> MutexGuard<'_, Option<Fetched>> {
         self.fetched.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// `failure` of a fetch, as [`FailureKind::Unavailable`] unless it timed out or was
+/// rate limited.
+///
+/// Until the keys are fetched, the issuer can't serve the check, whatever it
+/// answered.
+fn unavailable(failure: Failure) -> Failure {
+    match failure.kind() {
+        FailureKind::Timeout | FailureKind::Unavailable | FailureKind::RateLimited => failure,
+        _ => {
+            let retry_after = failure.retry_after();
+            Failure::new(FailureKind::Unavailable, failure).with_retry_after(retry_after)
+        }
+    }
+}
+
+/// How a fetch failed.
+struct LastFailure {
+    at: Instant,
+    kind: FailureKind,
+    retry_after: Option<Duration>,
+}
+
+impl LastFailure {
+    /// The failure again, waiting what is left of its wait.
+    fn again(&self) -> Failure {
+        let error = anyhow::anyhow!("fetching the issuer's keys just failed");
+        let left = self
+            .retry_after
+            .map(|wait| wait.saturating_sub(self.at.elapsed()));
+        Failure::new(self.kind, error).with_retry_after(left.filter(|left| !left.is_zero()))
     }
 }
 
