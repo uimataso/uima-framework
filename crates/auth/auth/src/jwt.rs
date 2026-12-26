@@ -780,18 +780,45 @@ mod tests {
     enum Break {
         /// Breaks nothing.
         Nothing,
-        /// Takes a token a second past its expiry.
+        /// Trims the spaces around a subject that isn't blank.
+        TrimsSubject,
+        /// Rounds a token's times up to the whole second, not down.
+        RoundsTimesUp,
+        /// In `verify`, takes a token less than a second past its expiry.
         Leeway,
-        AcceptsEmptySubject,
+        /// In `verify`, reports an expired token as `Invalid`, not `Expired`.
+        ReportsExpiredAsInvalid,
+        /// In `verify_lapsed` with a grace, reports a token past it as `Invalid`, not
+        /// `Expired`.
+        ReportsPastGraceAsInvalid,
+        /// In `verify_lapsed` with no grace, reports an expired token as `Invalid`, not
+        /// `Expired`.
+        ReportsNoGraceExpiryAsInvalid,
+        /// Puts a field of its own in every object it signs.
+        AddsAField,
+        /// Reports an empty subject as `NotAnObject`, not `EmptySubject`.
+        ReportsEmptySubjectAsNotAnObject,
+        /// Refuses a blank subject as `EmptySubject`.
         RefusesBlankSubject,
-        AcceptsNonObject,
+        /// Reports a payload that isn't an object as `EmptySubject`, not `NotAnObject`.
+        ReportsNonObjectAsEmptySubject,
         /// Reports a payload that doesn't serialize as `NotAnObject`, not `Payload`.
-        MisreportsUnserializable,
+        ReportsUnserializableAsNotAnObject,
+        /// Refuses an empty object as `NotAnObject`.
         RefusesEmptyObject,
         /// Signs a payload with this registered claim by dropping the field.
         AcceptsClaim(&'static str),
         /// Names `iss` as the registered claim, whichever it was.
         MisnamesClaim,
+        /// Signs at `Timestamp::MAX` as at `NOW`, not panicking.
+        SignsPastYear9999,
+        /// In `verify`, reports a token it didn't sign as `Expired`, not `Invalid`.
+        ReportsForgedAsExpired,
+        /// In `verify_lapsed`, reports a token it didn't sign as `Expired`, not `Invalid`.
+        ReportsForgedLapsedAsExpired,
+        /// In `verify`, reports a signed token whose payload isn't `P` as `Expired`, not
+        /// `Invalid`.
+        ReportsWrongPayloadAsExpired,
     }
 
     #[cfg(feature = "testing")]
@@ -800,14 +827,25 @@ mod tests {
         fn fails(self) -> &'static str {
             match self {
                 Self::Nothing => unreachable!("the contract passes `Nothing`"),
-                Self::Leeway => "a_token_expires_with_no_leeway",
-                Self::AcceptsEmptySubject
+                Self::TrimsSubject => "a_signed_token_verifies_with_its_claims",
+                Self::RoundsTimesUp => "a_token_s_times_are_whole_seconds_down",
+                Self::Leeway | Self::ReportsExpiredAsInvalid => "a_token_expires_with_no_leeway",
+                Self::ReportsPastGraceAsInvalid | Self::ReportsNoGraceExpiryAsInvalid => {
+                    "a_lapsed_token_verifies_within_its_grace"
+                }
+                Self::AddsAField => "a_map_payload_holds_only_the_payload_s_fields",
+                Self::ReportsEmptySubjectAsNotAnObject
                 | Self::RefusesBlankSubject
-                | Self::AcceptsNonObject
-                | Self::MisreportsUnserializable
+                | Self::ReportsNonObjectAsEmptySubject
+                | Self::ReportsUnserializableAsNotAnObject
                 | Self::RefusesEmptyObject
                 | Self::AcceptsClaim(_)
                 | Self::MisnamesClaim => "sign_refuses_what_a_token_can_t_hold",
+                Self::SignsPastYear9999 => "sign_panics_past_the_year_9999",
+                Self::ReportsForgedAsExpired | Self::ReportsForgedLapsedAsExpired => {
+                    "a_token_not_signed_by_the_key_is_invalid"
+                }
+                Self::ReportsWrongPayloadAsExpired => "a_token_whose_payload_is_not_p_is_invalid",
             }
         }
     }
@@ -828,26 +866,44 @@ mod tests {
             now: Timestamp,
         ) -> Result<IssuedAccessToken, SignError> {
             let subject = match self.breaks {
-                Break::AcceptsEmptySubject if subject.is_empty() => "user-7",
+                Break::TrimsSubject if !subject.trim().is_empty() => subject.trim(),
+                Break::ReportsEmptySubjectAsNotAnObject if subject.is_empty() => {
+                    return Err(SignError::NotAnObject);
+                }
                 Break::RefusesBlankSubject if subject.trim().is_empty() => {
                     return Err(SignError::EmptySubject);
                 }
                 _ => subject,
             };
+            let now = match self.breaks {
+                // Near `Timestamp::MAX`, `now` is left for the key, which panics there as it should.
+                Break::RoundsTimesUp => now
+                    .checked_add(Duration::from_nanos(999_999_999))
+                    .unwrap_or(now),
+                Break::SignsPastYear9999 if now == Timestamp::MAX => {
+                    Timestamp::from_second(NOW).unwrap()
+                }
+                _ => now,
+            };
             let mut payload = match serde_json::to_value(payload) {
                 Ok(payload) => payload,
-                Err(_) if matches!(self.breaks, Break::MisreportsUnserializable) => {
+                Err(_) if matches!(self.breaks, Break::ReportsUnserializableAsNotAnObject) => {
                     return Err(SignError::NotAnObject);
                 }
                 Err(error) => return Err(SignError::Payload(error)),
             };
             match (self.breaks, &mut payload) {
-                (Break::AcceptsNonObject, payload) if !payload.is_object() => *payload = json!({}),
+                (Break::ReportsNonObjectAsEmptySubject, payload) if !payload.is_object() => {
+                    return Err(SignError::EmptySubject);
+                }
                 (Break::RefusesEmptyObject, Value::Object(fields)) if fields.is_empty() => {
                     return Err(SignError::NotAnObject);
                 }
                 (Break::AcceptsClaim(name), Value::Object(fields)) => {
                     fields.remove(name);
+                }
+                (Break::AddsAField, Value::Object(fields)) => {
+                    fields.insert("extra".to_owned(), json!(true));
                 }
                 _ => {}
             }
@@ -866,9 +922,25 @@ mod tests {
             token: &str,
             now: Timestamp,
         ) -> Result<Claims<P>, VerifyError> {
-            match self.breaks {
+            let verified = match self.breaks {
                 Break::Leeway => self.key.verify_lapsed(token, now, Duration::from_secs(1)),
                 _ => self.key.verify(token, now),
+            };
+            match (self.breaks, verified) {
+                (Break::ReportsExpiredAsInvalid, Err(VerifyError::Expired)) => {
+                    Err(VerifyError::Invalid)
+                }
+                (Break::ReportsWrongPayloadAsExpired, Err(VerifyError::Invalid))
+                    if self.signed(token) =>
+                {
+                    Err(VerifyError::Expired)
+                }
+                (Break::ReportsForgedAsExpired, Err(VerifyError::Invalid))
+                    if !self.signed(token) =>
+                {
+                    Err(VerifyError::Expired)
+                }
+                (_, verified) => verified,
             }
         }
 
@@ -878,7 +950,35 @@ mod tests {
             now: Timestamp,
             grace: Duration,
         ) -> Result<Claims<P>, VerifyError> {
-            self.key.verify_lapsed(token, now, grace)
+            match (self.breaks, self.key.verify_lapsed(token, now, grace)) {
+                (Break::ReportsPastGraceAsInvalid, Err(VerifyError::Expired))
+                    if !grace.is_zero() =>
+                {
+                    Err(VerifyError::Invalid)
+                }
+                (Break::ReportsNoGraceExpiryAsInvalid, Err(VerifyError::Expired))
+                    if grace.is_zero() =>
+                {
+                    Err(VerifyError::Invalid)
+                }
+                (Break::ReportsForgedLapsedAsExpired, Err(VerifyError::Invalid))
+                    if !self.signed(token) =>
+                {
+                    Err(VerifyError::Expired)
+                }
+                (_, verified) => verified,
+            }
+        }
+    }
+
+    #[cfg(feature = "testing")]
+    impl Broken {
+        /// Whether the key signed `token` as an access token of its issuer, whatever its
+        /// payload and times.
+        fn signed(&self, token: &str) -> bool {
+            self.key
+                .verify_lapsed::<Map<String, Value>>(token, Timestamp::MIN, Duration::ZERO)
+                .is_ok()
         }
     }
 
@@ -893,13 +993,23 @@ mod tests {
         check!(unbroken.is_ok(), "{unbroken:?}");
 
         let breaks = [
+            Break::TrimsSubject,
+            Break::RoundsTimesUp,
             Break::Leeway,
-            Break::AcceptsEmptySubject,
+            Break::ReportsExpiredAsInvalid,
+            Break::ReportsPastGraceAsInvalid,
+            Break::ReportsNoGraceExpiryAsInvalid,
+            Break::AddsAField,
+            Break::ReportsEmptySubjectAsNotAnObject,
             Break::RefusesBlankSubject,
-            Break::AcceptsNonObject,
-            Break::MisreportsUnserializable,
+            Break::ReportsNonObjectAsEmptySubject,
+            Break::ReportsUnserializableAsNotAnObject,
             Break::RefusesEmptyObject,
             Break::MisnamesClaim,
+            Break::SignsPastYear9999,
+            Break::ReportsForgedAsExpired,
+            Break::ReportsForgedLapsedAsExpired,
+            Break::ReportsWrongPayloadAsExpired,
         ];
         for breaks in breaks
             .into_iter()
