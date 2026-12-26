@@ -276,6 +276,30 @@ async fn keeps_how_long_the_keys_answer_asks_to_wait() {
 }
 
 #[tokio::test]
+async fn fails_as_the_last_fetch_did_until_it_tries_again() {
+    let issuer = TestIssuer::start().await;
+    let verifier = issuer.verifier();
+    let token = token(&claims());
+    issuer.answer_with(StatusCode::TOO_MANY_REQUESTS);
+    issuer.set_headers(&[("retry-after", "9")]);
+    let verify = async || {
+        assert!(let Err(PortError::Failed(failure)) = verifier.verify(&token, at(0)).await);
+        (failure.kind(), failure.retry_after())
+    };
+
+    check!(verify().await == (FailureKind::RateLimited, Some(Duration::from_secs(9))));
+    advance(3).await;
+    let (kind, left) = verify().await;
+    check!(kind == FailureKind::RateLimited);
+    // The real clock runs on too.
+    check!(
+        left.is_some_and(|left| left > Duration::from_secs(5) && left <= Duration::from_secs(6)),
+        "{left:?}"
+    );
+    check!(issuer.fetches() == 1);
+}
+
+#[tokio::test]
 async fn takes_only_the_keys_it_can_use() {
     let issuer = TestIssuer::start().await;
     let key = |field: &str, value: &str| {
