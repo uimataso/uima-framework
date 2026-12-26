@@ -876,7 +876,10 @@ mod tests {
                 _ => subject,
             };
             let now = match self.breaks {
-                Break::RoundsTimesUp => now + Duration::from_nanos(999_999_999),
+                // Near `Timestamp::MAX`, `now` is left for the key, which panics there as it should.
+                Break::RoundsTimesUp => now
+                    .checked_add(Duration::from_nanos(999_999_999))
+                    .unwrap_or(now),
                 Break::SignsPastYear9999 if now == Timestamp::MAX => {
                     Timestamp::from_second(NOW).unwrap()
                 }
