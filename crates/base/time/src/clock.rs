@@ -144,10 +144,7 @@ mod tests {
 
         let report = contract::report_all(async || Nanos).await;
 
-        check!(
-            report.failed() == ["now_is_to_the_microsecond"],
-            "{report:?}"
-        );
+        check!(report.failed() == ["now_is_to_the_microsecond"], "{report}");
     }
 
     #[test]

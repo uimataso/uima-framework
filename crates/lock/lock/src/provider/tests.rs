@@ -452,7 +452,7 @@ async fn the_contract_fails_each_broken_store_in_the_cases_it_breaks() {
     for &breaks in Break::ALL {
         let report = contract::report_all(async move || Broken::new(breaks)).await;
 
-        check!(report.failed() == breaks.fails(), "{breaks:?}: {report:?}");
+        check!(report.failed() == breaks.fails(), "{breaks:?}: {report}");
     }
 }
 
@@ -466,6 +466,7 @@ async fn the_contract_runs_every_case_and_passes_a_store_not_broken() {
     })
     .await;
 
+    // Every case is one some break fails, so a new case with no break fails here.
     let broken: HashSet<&str> = Break::ALL
         .iter()
         .flat_map(|breaks| breaks.fails())

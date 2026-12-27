@@ -1,5 +1,5 @@
 use std::any::Any;
-use std::fmt::Debug;
+use std::fmt::{self, Debug};
 use std::future::{Future, poll_fn};
 use std::panic::{AssertUnwindSafe, Location, catch_unwind};
 use std::pin::pin;
@@ -117,6 +117,7 @@ pub struct Report {
 
 impl Report {
     /// The names of the cases that failed, in the order they ran.
+    #[must_use]
     pub fn failed(&self) -> Vec<&str> {
         self.outcomes
             .iter()
@@ -155,6 +156,17 @@ impl Report {
             self.outcomes.len(),
             list.concat()
         ))
+    }
+}
+
+/// Shows the failed cases as a dropped [`Cases`] lists them, or that every case
+/// passed.
+impl fmt::Display for Report {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.failures() {
+            Some(failures) => f.write_str(&failures),
+            None => write!(f, "all {} cases passed", self.outcomes.len()),
+        }
     }
 }
 
@@ -485,10 +497,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cases_turned_into_a_report_leave_the_drop_nothing() {
-        let report = tokio::spawn(report_of_three()).await;
+    async fn a_report_shows_only_its_failed_cases() {
+        let report = report_of_three().await;
+        let isolated = async || Ctx { id: 7 };
+        let mut cases = Cases::new(&isolated);
+        cases.run(passes).await;
 
-        check!(report.is_ok());
+        let shown = report.to_string();
+        check!(shown.starts_with("2 of 3 cases failed:\n- case `fails_a_check`, run at "));
+        check!(shown.lines().count() == 3);
+        check!(cases.into_report().to_string() == "all 1 cases passed");
+    }
+
+    #[tokio::test]
+    async fn cases_turned_into_a_report_leave_the_drop_nothing() {
+        let ran = tokio::spawn(report_of_three()).await;
+
+        check!(ran.is_ok());
     }
 
     #[test]

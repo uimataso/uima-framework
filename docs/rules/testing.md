@@ -372,25 +372,27 @@ Every adapter of a port, fakes included, calls `run_all`, and every case is in `
   - Review: look for an adapter, fakes included, with no test calling `run_all`, and for a `pub`
     case or one under `#[expect(dead_code)]`, which the lint can't see.
 
-### U-CONTRACT-BREAKS: A contract's own tests check each break fails exactly its cases
+### U-CONTRACT-BREAKS: A contract's own tests check each break fails exactly the cases listed for it
 
 A contract its crate tests with broken implementations runs its cases in a `pub(crate) report_all`,
 which `run_all` wraps with `assert_all_passed`. The test of each broken implementation checks that
-`report_all`'s `failed()` is exactly the cases it fails, in the order they run. Several ways of
-breaking one are the variants of a `Break` enum, listed in `Break::ALL`, whose `fails` gives each
-one's cases.
+`report_all`'s `failed()` is exactly the cases listed for it, in the order they run. Several ways of
+breaking one are the variants of a `Break` enum, whose `fails` lists each one's cases. `Break::ALL`
+lists every variant that breaks it; a variant that carries data, such as one for each registered
+claim, the test can make from that data's own list.
 
 - **Level**: must.
 - **Why**:
   - A break that fails several cases hides any one of them being emptied when the test checks only
     that the run panicked. With refresh's `rotate_keeps_each_token_at_its_generation` emptied,
-    `RotateForgets` still failed seven other cases.
+    `RotateForgets` still failed the other cases it breaks.
   - A break that fails a case it isn't listed for shows too, so each list says what its break
     catches.
 - **How to check**: partly automated.
   - Lint: a variant left out of `Break::ALL` is never constructed, which `just check-lint` rejects,
-    as long as checks only match a break (`matches!`) and never build one. `Report` is
-    `#[must_use]`, so a `run_all` that drops it fails the lint too.
+    as long as checks only match a break (`matches!`) and never build one. `Report` and its
+    `failed()` are `#[must_use]`, so a `run_all` that drops the report, or only reads `failed()`,
+    fails the lint too.
   - Review: look for a test of a broken implementation that checks only that `run_all` panicked, or
     a `Break` deriving `PartialEq`.
 - **Example**:
@@ -402,7 +404,7 @@ one's cases.
 
   // Good
   let report = contract::report_all(async move || Broken::new(breaks)).await;
-  check!(report.failed() == breaks.fails(), "{breaks:?}: {report:?}");
+  check!(report.failed() == breaks.fails(), "{breaks:?}: {report}");
   ```
 
 ### U-CONTRACT-CAPABILITY: Cases for some adapters go in a capability module

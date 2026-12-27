@@ -147,7 +147,7 @@ mod tests {
 
             check!(
                 report.failed() == ["a_token_the_provider_didn_t_issue_is_invalid"],
-                "{report:?}"
+                "{report}"
             );
         }
     }

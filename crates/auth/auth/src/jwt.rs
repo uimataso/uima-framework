@@ -1020,10 +1020,7 @@ mod tests {
         {
             let report = contract::report_all(async move || Broken { key: key(), breaks }).await;
 
-            check!(
-                report.failed() == [breaks.fails()],
-                "{breaks:?}: {report:?}"
-            );
+            check!(report.failed() == [breaks.fails()], "{breaks:?}: {report}");
         }
     }
 
