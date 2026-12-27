@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use uima_testing::{Cases, check};
+use uima_testing::{Cases, Report, check};
 
 use super::*;
 use crate::refresh::RefreshToken;
@@ -13,6 +13,12 @@ use crate::refresh::RefreshToken;
 ///
 /// When any case fails, once every case has run, listing each failed one.
 pub async fn run_all<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) {
+    report_all(isolated).await.assert_all_passed();
+}
+
+/// Runs every case as [`run_all`] does, and reports each one's outcome rather than
+/// failing.
+pub(crate) async fn report_all<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) -> Report {
     let mut cases = Cases::new(&isolated);
     cases.run(create_keeps_a_family_at_generation_0).await;
     cases.run(create_keeps_a_family_without_a_max).await;
@@ -34,6 +40,7 @@ pub async fn run_all<S: RefreshTokenStore>(isolated: impl AsyncFn() -> S) {
         .await;
     cases.run(families_are_kept_apart).await;
     cases.run(subjects_are_kept_as_given).await;
+    cases.into_report()
 }
 
 async fn create_keeps_a_family_at_generation_0(

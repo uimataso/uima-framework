@@ -985,12 +985,11 @@ mod tests {
     #[cfg(feature = "testing")]
     #[tokio::test]
     async fn the_contract_passes_an_unbroken_key_and_fails_each_break_in_its_case() {
-        let unbroken = tokio::spawn(contract::run_all(async || Broken {
+        contract::run_all(async || Broken {
             key: key(),
             breaks: Break::Nothing,
-        }))
+        })
         .await;
-        check!(unbroken.is_ok(), "{unbroken:?}");
 
         let breaks = [
             Break::TrimsSubject,
@@ -1015,19 +1014,9 @@ mod tests {
             .into_iter()
             .chain(REGISTERED_CLAIMS.map(Break::AcceptsClaim))
         {
-            let ran = tokio::spawn(contract::run_all(async move || Broken {
-                key: key(),
-                breaks,
-            }))
-            .await;
+            let report = contract::report_all(async move || Broken { key: key(), breaks }).await;
 
-            assert!(let Err(error) = ran, "{breaks:?}");
-            assert!(let Ok(message) = error.into_panic().downcast::<String>(), "{breaks:?}");
-            check!(message.starts_with("1 of "), "{breaks:?}: {message}");
-            check!(
-                message.contains(&format!("- case `{}`", breaks.fails())),
-                "{breaks:?}: {message}"
-            );
+            check!(report.failed() == [breaks.fails()], "{breaks:?}");
         }
     }
 

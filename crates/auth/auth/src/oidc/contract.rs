@@ -12,7 +12,7 @@
 use std::time::Duration;
 
 use uima_core::PortError;
-use uima_testing::{Cases, assert, check};
+use uima_testing::{Cases, Report, assert, check};
 
 use super::*;
 
@@ -61,6 +61,14 @@ pub struct IssuedIdToken {
 ///
 /// When any case fails, once every case has run, listing each failed one.
 pub async fn run_all<C: HasOidcVerifier + Provider>(isolated: impl AsyncFn() -> C) {
+    report_all(isolated).await.assert_all_passed();
+}
+
+/// Runs every case as [`run_all`] does, and reports each one's outcome rather than
+/// failing.
+pub(crate) async fn report_all<C: HasOidcVerifier + Provider>(
+    isolated: impl AsyncFn() -> C,
+) -> Report {
     let mut cases = Cases::new(&isolated);
     cases
         .run(a_token_issued_for_the_service_gives_its_user)
@@ -73,6 +81,7 @@ pub async fn run_all<C: HasOidcVerifier + Provider>(isolated: impl AsyncFn() -> 
     cases
         .run(a_token_the_provider_didn_t_issue_is_invalid)
         .await;
+    cases.into_report()
 }
 
 /// The cases for a verifier that tells when a token expires, as a real one does.

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
 
 use serde_json::{Map, json};
-use uima_testing::{Cases, assert, check};
+use uima_testing::{Cases, Report, assert, check};
 
 use super::*;
 
@@ -22,6 +22,12 @@ const MONTH: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 ///
 /// When any case fails, once every case has run, listing each failed one.
 pub async fn run_all<C: HasAccessTokenKey>(isolated: impl AsyncFn() -> C) {
+    report_all(isolated).await.assert_all_passed();
+}
+
+/// Runs every case as [`run_all`] does, and reports each one's outcome rather than
+/// failing.
+pub(crate) async fn report_all<C: HasAccessTokenKey>(isolated: impl AsyncFn() -> C) -> Report {
     let mut cases = Cases::new(&isolated);
     cases.run(a_signed_token_verifies_with_its_claims).await;
     cases.run(a_token_s_times_are_whole_seconds_down).await;
@@ -34,6 +40,7 @@ pub async fn run_all<C: HasAccessTokenKey>(isolated: impl AsyncFn() -> C) {
     cases.run(sign_panics_past_the_year_9999).await;
     cases.run(a_token_not_signed_by_the_key_is_invalid).await;
     cases.run(a_token_whose_payload_is_not_p_is_invalid).await;
+    cases.into_report()
 }
 
 async fn a_signed_token_verifies_with_its_claims<C: HasAccessTokenKey>(

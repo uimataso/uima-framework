@@ -1043,6 +1043,33 @@ enum Break {
     WholeSeconds,
 }
 
+#[cfg(feature = "testing")]
+impl Break {
+    /// The contract cases this break fails, in the order they run.
+    fn fails(self) -> &'static [&'static str] {
+        match self {
+            Self::RotateForgets => &[
+                "times_far_ahead_are_kept_to_the_microsecond",
+                "rotate_moves_the_family_to_the_next_generation",
+                "rotate_keeps_each_token_at_its_generation",
+                "rotate_from_another_generation_is_stale",
+                "rotate_of_a_revoked_or_gone_family_is_stale",
+                "add_puts_a_token_beside_the_newest",
+                "add_at_another_generation_is_stale",
+                "purge_deletes_each_family_that_ended_with_its_tokens",
+            ],
+            Self::WholeSeconds => &[
+                "create_keeps_a_family_at_generation_0",
+                "create_keeps_a_family_without_a_max",
+                "times_far_ahead_are_kept_to_the_microsecond",
+                "rotate_moves_the_family_to_the_next_generation",
+                "purge_deletes_each_family_that_ended_with_its_tokens",
+                "families_are_kept_apart",
+            ],
+        }
+    }
+}
+
 /// A memory store broken as `breaks` says, which the contract fails.
 #[cfg(feature = "testing")]
 struct Broken {
@@ -1103,15 +1130,15 @@ fn whole_seconds(at: Timestamp) -> Timestamp {
 
 #[cfg(feature = "testing")]
 #[tokio::test]
-async fn the_contract_fails_a_broken_store() {
+async fn the_contract_fails_each_broken_store_in_the_cases_it_breaks() {
     for breaks in [Break::RotateForgets, Break::WholeSeconds] {
-        let ran = tokio::spawn(contract::run_all(async move || Broken {
+        let report = contract::report_all(async move || Broken {
             store: MemoryRefreshTokenStore::default(),
             breaks,
-        }))
+        })
         .await;
 
-        check!(ran.is_err_and(|error| error.is_panic()), "{breaks:?}");
+        check!(report.failed() == breaks.fails(), "{breaks:?}");
     }
 }
 

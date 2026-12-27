@@ -34,4 +34,4 @@ mod case;
 
 pub use assert2::{assert, check};
 
-pub use crate::case::{CaseOutcome, Cases};
+pub use crate::case::{CaseOutcome, Cases, Report};
