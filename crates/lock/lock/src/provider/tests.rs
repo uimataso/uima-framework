@@ -354,13 +354,13 @@ impl Break {
     /// The contract cases this break fails, in the order they run.
     fn fails(self) -> &'static [&'static str] {
         match self {
-            WrongTtl => &[
+            Self::WrongTtl => &[
                 "acquire_takes_a_free_key",
                 "an_extended_lease_expires_a_ttl_after_the_extend",
                 "extends_at_once_keep_a_lease_for_one_ttl",
                 "extend_keeps_each_lease_for_its_own_ttl",
             ],
-            NeverBusy => &[
+            Self::NeverBusy => &[
                 "acquire_takes_the_longest_key",
                 "acquire_on_a_held_key_is_busy",
                 "acquire_at_once_takes_a_key_once",
@@ -369,7 +369,7 @@ impl Break {
                 "extend_keeps_each_lease_for_its_own_ttl",
                 "unlock_of_a_lost_lease_leaves_the_new_holder",
             ],
-            OneKey => &[
+            Self::OneKey => &[
                 "keys_are_locked_apart",
                 "unlock_frees_the_key",
                 "a_ttl_is_not_rounded_to_whole_seconds",
@@ -379,12 +379,12 @@ impl Break {
                 "extend_tells_each_lease_in_order",
                 "extend_of_a_lost_lease_leaves_the_new_holders_ttl",
             ],
-            UnlockKeeps => &[
+            Self::UnlockKeeps => &[
                 "unlock_frees_the_key",
                 "extend_after_unlock_is_lost",
                 "extend_of_a_lost_lease_leaves_the_new_holders_ttl",
             ],
-            NeverExpires => &[
+            Self::NeverExpires => &[
                 "a_busy_acquire_leaves_the_lease_to_expire",
                 "acquire_at_once_takes_a_key_once",
                 "an_expired_lease_can_be_taken",
@@ -393,7 +393,7 @@ impl Break {
                 "extend_of_a_lost_lease_leaves_the_new_holders_ttl",
                 "unlock_of_a_lost_lease_leaves_the_new_holder",
             ],
-            ExtendForgets => &[
+            Self::ExtendForgets => &[
                 "a_ttl_is_not_rounded_to_whole_seconds",
                 "extend_keeps_a_lease_past_its_ttl",
                 "extend_tells_each_lease_in_order",
@@ -401,48 +401,48 @@ impl Break {
                 "extend_of_an_expired_lease_is_lost",
                 "extend_of_a_lost_lease_leaves_the_new_holders_ttl",
             ],
-            ExtendByMin => &[
+            Self::ExtendByMin => &[
                 "a_ttl_is_not_rounded_to_whole_seconds",
                 "extend_keeps_each_lease_for_its_own_ttl",
             ],
-            ExtendRotated => &["extend_tells_each_lease_in_order"],
-            UnlockByKey => &["unlock_of_a_lost_lease_leaves_the_new_holder"],
-            WholeSeconds => &["a_ttl_is_not_rounded_to_whole_seconds"],
-            ExtendRevives => &["extend_of_an_expired_lease_is_lost"],
-            RacyAcquire => &["acquire_at_once_takes_a_key_once"],
-            UnlockExpiredFails => &["unlock_of_an_expired_lease_is_not_an_error"],
-            ExtendForever => &[
+            Self::ExtendRotated => &["extend_tells_each_lease_in_order"],
+            Self::UnlockByKey => &["unlock_of_a_lost_lease_leaves_the_new_holder"],
+            Self::WholeSeconds => &["a_ttl_is_not_rounded_to_whole_seconds"],
+            Self::ExtendRevives => &["extend_of_an_expired_lease_is_lost"],
+            Self::RacyAcquire => &["acquire_at_once_takes_a_key_once"],
+            Self::UnlockExpiredFails => &["unlock_of_an_expired_lease_is_not_an_error"],
+            Self::ExtendForever => &[
                 "an_extended_lease_expires_a_ttl_after_the_extend",
                 "extends_at_once_keep_a_lease_for_one_ttl",
                 "extend_keeps_each_lease_for_its_own_ttl",
             ],
-            ExtendAdds => &[
+            Self::ExtendAdds => &[
                 "extends_at_once_keep_a_lease_for_one_ttl",
                 "extend_keeps_each_lease_for_its_own_ttl",
             ],
-            BusyExtends => &["a_busy_acquire_leaves_the_lease_to_expire"],
-            WrongKey => &[
+            Self::BusyExtends => &["a_busy_acquire_leaves_the_lease_to_expire"],
+            Self::WrongKey => &[
                 "acquire_takes_a_free_key",
                 "acquire_takes_the_longest_key",
                 "extend_keeps_each_lease_for_its_own_ttl",
             ],
-            ExtendSaysLost => &[
+            Self::ExtendSaysLost => &[
                 "a_ttl_is_not_rounded_to_whole_seconds",
                 "extend_keeps_a_lease_past_its_ttl",
                 "extends_at_once_keep_a_lease_for_one_ttl",
                 "extend_keeps_each_lease_for_its_own_ttl",
                 "extend_tells_each_lease_in_order",
             ],
-            UnlockLostFails => &["unlock_of_a_lost_lease_leaves_the_new_holder"],
-            ExtendAtOnceLoses => &["extends_at_once_keep_a_lease_for_one_ttl"],
-            AcquireWholeSeconds => &["a_ttl_is_not_rounded_to_whole_seconds"],
-            ExtendLateSaysLost => &[
+            Self::UnlockLostFails => &["unlock_of_a_lost_lease_leaves_the_new_holder"],
+            Self::ExtendAtOnceLoses => &["extends_at_once_keep_a_lease_for_one_ttl"],
+            Self::AcquireWholeSeconds => &["a_ttl_is_not_rounded_to_whole_seconds"],
+            Self::ExtendLateSaysLost => &[
                 "a_ttl_is_not_rounded_to_whole_seconds",
                 "extend_keeps_each_lease_for_its_own_ttl",
             ],
-            ExtendByMax => &["extend_keeps_each_lease_for_its_own_ttl"],
-            ExtendByKey => &["extend_of_a_lost_lease_leaves_the_new_holders_ttl"],
-            LongKeyFails => &["acquire_takes_the_longest_key"],
+            Self::ExtendByMax => &["extend_keeps_each_lease_for_its_own_ttl"],
+            Self::ExtendByKey => &["extend_of_a_lost_lease_leaves_the_new_holders_ttl"],
+            Self::LongKeyFails => &["acquire_takes_the_longest_key"],
         }
     }
 }

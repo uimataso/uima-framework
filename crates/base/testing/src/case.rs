@@ -78,6 +78,11 @@ impl<'a, I> Cases<'a, I> {
 
     /// Each case's outcome, in the order they ran, leaving the drop nothing to report.
     pub fn into_report(mut self) -> Report {
+        self.take_report()
+    }
+
+    /// The outcomes so far, leaving none behind.
+    fn take_report(&mut self) -> Report {
         Report {
             outcomes: std::mem::take(&mut self.outcomes),
         }
@@ -86,10 +91,7 @@ impl<'a, I> Cases<'a, I> {
 
 impl<I> Drop for Cases<'_, I> {
     fn drop(&mut self) {
-        let report = Report {
-            outcomes: std::mem::take(&mut self.outcomes),
-        };
-        let Some(message) = report.failures() else {
+        let Some(message) = self.take_report().failures() else {
             return;
         };
         // A second panic while one unwinds would abort with neither message shown.
@@ -165,7 +167,10 @@ impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.failures() {
             Some(failures) => f.write_str(&failures),
-            None => write!(f, "all {} cases passed", self.outcomes.len()),
+            None => {
+                let ran = self.outcomes.len();
+                write!(f, "{ran} of {ran} cases passed")
+            }
         }
     }
 }
@@ -498,15 +503,19 @@ mod tests {
 
     #[tokio::test]
     async fn a_report_shows_only_its_failed_cases() {
-        let report = report_of_three().await;
+        let shown = report_of_three().await.to_string();
+
+        check!(shown.starts_with("2 of 3 cases failed:\n- case `fails_a_check`, run at "));
+        check!(shown.lines().count() == 3);
+    }
+
+    #[tokio::test]
+    async fn a_report_of_passing_cases_shows_they_passed() {
         let isolated = async || Ctx { id: 7 };
         let mut cases = Cases::new(&isolated);
         cases.run(passes).await;
 
-        let shown = report.to_string();
-        check!(shown.starts_with("2 of 3 cases failed:\n- case `fails_a_check`, run at "));
-        check!(shown.lines().count() == 3);
-        check!(cases.into_report().to_string() == "all 1 cases passed");
+        check!(cases.into_report().to_string() == "1 of 1 cases passed");
     }
 
     #[tokio::test]
