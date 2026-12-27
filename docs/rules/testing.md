@@ -378,8 +378,8 @@ A contract its crate tests with broken implementations runs its cases in a `pub(
 which `run_all` wraps with `assert_all_passed`. The test of each broken implementation checks that
 `report_all`'s `failed()` is exactly the cases listed for it, in the order they run. Several ways of
 breaking one are the variants of a `Break` enum, whose `fails` lists each one's cases. `Break::ALL`
-lists every variant that breaks it; a variant that carries data, such as one for each registered
-claim, the test can make from that data's own list.
+lists every variant that breaks it but one that carries data, such as one for each registered claim,
+which the test makes from that data's own list instead.
 
 - **Level**: must.
 - **Why**:
@@ -391,7 +391,7 @@ claim, the test can make from that data's own list.
 - **How to check**: partly automated.
   - Lint: a variant left out of `Break::ALL` is never constructed, which `just check-lint` rejects,
     as long as checks only match a break (`matches!`) and never build one. `Report` and its
-    `failed()` are `#[must_use]`, so a `run_all` that drops the report, or only reads `failed()`,
+    `failed()` are `#[must_use]`, so a `run_all` that drops the report, or discards `failed()`,
     fails the lint too.
   - Review: look for a test of a broken implementation that checks only that `run_all` panicked, or
     a `Break` deriving `PartialEq`.
