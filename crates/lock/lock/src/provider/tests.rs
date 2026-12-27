@@ -43,6 +43,35 @@ enum Break {
     LongKeyFails,
 }
 
+/// Every way a `Broken` store breaks.
+const BREAKS: &[Break] = &[
+    WrongTtl,
+    NeverBusy,
+    OneKey,
+    UnlockKeeps,
+    NeverExpires,
+    ExtendForgets,
+    ExtendByMin,
+    ExtendRotated,
+    UnlockByKey,
+    WholeSeconds,
+    ExtendRevives,
+    RacyAcquire,
+    UnlockExpiredFails,
+    ExtendForever,
+    ExtendAdds,
+    BusyExtends,
+    WrongKey,
+    ExtendSaysLost,
+    UnlockLostFails,
+    ExtendAtOnceLoses,
+    AcquireWholeSeconds,
+    ExtendLateSaysLost,
+    ExtendByMax,
+    ExtendByKey,
+    LongKeyFails,
+];
+
 /// What became of a lease.
 #[derive(PartialEq, Eq)]
 enum Fate {
@@ -418,42 +447,20 @@ impl Break {
     }
 }
 
-/// Every way a `Broken` store breaks.
-const BREAKS: [Break; 25] = [
-    WrongTtl,
-    NeverBusy,
-    OneKey,
-    UnlockKeeps,
-    NeverExpires,
-    ExtendForgets,
-    ExtendByMin,
-    ExtendRotated,
-    UnlockByKey,
-    WholeSeconds,
-    ExtendRevives,
-    RacyAcquire,
-    UnlockExpiredFails,
-    ExtendForever,
-    ExtendAdds,
-    BusyExtends,
-    WrongKey,
-    ExtendSaysLost,
-    UnlockLostFails,
-    ExtendAtOnceLoses,
-    AcquireWholeSeconds,
-    ExtendLateSaysLost,
-    ExtendByMax,
-    ExtendByKey,
-    LongKeyFails,
-];
-
 #[tokio::test(start_paused = true)]
 async fn the_contract_fails_each_broken_store_in_the_cases_it_breaks() {
-    for breaks in BREAKS {
+    for &breaks in BREAKS {
         let report = contract::report_all(async move || Broken::new(breaks)).await;
 
         check!(report.failed() == breaks.fails(), "{breaks:?}");
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn run_all_panics_on_a_broken_store() {
+    let ran = tokio::spawn(contract::run_all(async || Broken::new(OneKey))).await;
+
+    check!(ran.is_err_and(|error| error.is_panic()));
 }
 
 #[tokio::test(start_paused = true)]

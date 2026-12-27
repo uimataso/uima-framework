@@ -350,7 +350,7 @@ port has no `#[has_port]`.
 - **Why**:
   - Every implementation, fakes included, behaves the same as far as the port promises.
   - Through `Cases`, a failed case doesn't stop the rest; once all have run, it panics listing each
-    failed case with the line in `run_all` that ran it.
+    failed case with the line that ran it.
   - With `Has<Port>` bounds, adding a port to one case changes only that case.
 - **How to check**: manual.
   - Review: look for a new port without a `contract`, or a contract whose cases run some other way.
@@ -360,8 +360,11 @@ port has no `#[has_port]`.
 
 ### U-CONTRACT-RUN-ALL: Every adapter runs every case
 
-Every adapter of a port, fakes included, calls `run_all`, and every case is in `run_all`. A case the
-crate's own tests call directly is `pub(crate)`.
+Every adapter of a port, fakes included, calls `run_all`, and every case is in `run_all`. A contract
+whose crate tests it with broken implementations runs its cases in a `pub(crate) report_all`, which
+`run_all` wraps, so the tests check that each broken implementation fails exactly the cases listed
+for it, and that `run_all` panics on one. A case the crate's own tests call directly is
+`pub(crate)`.
 
 - **Level**: must.
 - **Why**:

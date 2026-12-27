@@ -233,12 +233,13 @@ fn case_name<F>(_: &F) -> String {
             keep
         })
         .collect();
-    // Checked past the generics, as a case's type can be made in a closure, such as
-    // the body of a `#[tokio::test]`.
-    if path.contains("{{closure}}") {
+    // Only the last segment says it's a closure: a case's generics, or the case
+    // itself, can be made in one, such as the body of a `#[tokio::test]`.
+    let last = path.rsplit("::").next().unwrap_or_default();
+    if last == "{{closure}}" {
         return "a closure".to_owned();
     }
-    path.rsplit("::").next().unwrap_or_default().to_owned()
+    last.to_owned()
 }
 
 fn panic_message(payload: &(dyn Any + Send)) -> &str {
@@ -507,6 +508,17 @@ mod tests {
         };
 
         check!(in_closure() == "passes");
+    }
+
+    #[test]
+    fn a_case_declared_in_a_closure_is_named_by_its_function() {
+        // As an `async fn` case written in the body of a `#[tokio::test]`.
+        let in_closure = || {
+            async fn inner(_: &Ctx) {}
+            case_name(&inner)
+        };
+
+        check!(in_closure() == "inner");
     }
 
     #[test]

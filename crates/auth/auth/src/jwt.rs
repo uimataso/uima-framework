@@ -1020,6 +1020,18 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "testing")]
+    #[tokio::test]
+    async fn run_all_panics_on_a_broken_key() {
+        let ran = tokio::spawn(contract::run_all(async || Broken {
+            key: key(),
+            breaks: Break::TrimsSubject,
+        }))
+        .await;
+
+        check!(ran.is_err_and(|error| error.is_panic()));
+    }
+
     #[test]
     fn the_test_key_s_tokens_last_its_ttl_and_need_it() {
         use testing::TestAccessTokenKey;

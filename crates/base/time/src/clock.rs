@@ -147,6 +147,22 @@ mod tests {
         check!(report.failed() == ["now_is_to_the_microsecond"]);
     }
 
+    #[cfg(feature = "testing")]
+    #[tokio::test]
+    async fn run_all_panics_on_a_clock_finer_than_a_microsecond() {
+        struct Nanos;
+
+        impl Clock for Nanos {
+            fn now(&self) -> Timestamp {
+                SystemClock.now() + std::time::Duration::from_nanos(1)
+            }
+        }
+
+        let ran = tokio::spawn(contract::run_all(async || Nanos)).await;
+
+        check!(ran.is_err_and(|error| error.is_panic()));
+    }
+
     #[test]
     fn to_micros_drops_only_the_nanoseconds() {
         let ts = Timestamp::new(1_767_225_600, 123_456_789).unwrap();

@@ -147,6 +147,17 @@ mod tests {
 
             check!(report.failed() == ["a_token_the_provider_didn_t_issue_is_invalid"]);
         }
+
+        #[tokio::test]
+        async fn run_all_panics_on_a_fake_taking_a_forged_token() {
+            let taking_forged = async || FakeProvider {
+                verifier: FakeProvider::new().verifier.with_user("forged", amy()),
+            };
+
+            let ran = tokio::spawn(contract::run_all(taking_forged)).await;
+
+            check!(ran.is_err_and(|error| error.is_panic()));
+        }
     }
 
     fn amy() -> VerifiedUser {
