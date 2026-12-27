@@ -146,7 +146,7 @@ impl<T> Deref for ScopedTransaction<T> {
 /// asks.
 #[cfg(feature = "testing")]
 pub mod contract {
-    use uima_testing::{Cases, check};
+    use uima_testing::{Cases, Report, check};
 
     use super::*;
     use crate::Uuid;
@@ -181,6 +181,15 @@ pub mod contract {
     where
         C: HasTransaction<Tx: Probe> + Probe,
     {
+        report_all(isolated).await.assert_all_passed();
+    }
+
+    /// Runs every case as [`run_all`] does, and reports each one's outcome rather than
+    /// failing.
+    pub(crate) async fn report_all<C>(isolated: impl AsyncFn() -> C) -> Report
+    where
+        C: HasTransaction<Tx: Probe> + Probe,
+    {
         let mut cases = Cases::new(&isolated);
         cases.run(commit_keeps_writes).await;
         cases.run(drop_without_commit_discards_writes).await;
@@ -191,9 +200,10 @@ pub mod contract {
         cases
             .run(commit_after_a_failed_write_fails_or_keeps_the_writes)
             .await;
+        cases.into_report()
     }
 
-    pub(crate) async fn commit_keeps_writes<C>(ctx: &C) -> anyhow::Result<()>
+    async fn commit_keeps_writes<C>(ctx: &C) -> anyhow::Result<()>
     where
         C: HasTransaction<Tx: Probe> + Probe,
     {
@@ -206,7 +216,7 @@ pub mod contract {
         Ok(())
     }
 
-    pub(crate) async fn drop_without_commit_discards_writes<C>(ctx: &C) -> anyhow::Result<()>
+    async fn drop_without_commit_discards_writes<C>(ctx: &C) -> anyhow::Result<()>
     where
         C: HasTransaction<Tx: Probe> + Probe,
     {
@@ -219,7 +229,7 @@ pub mod contract {
         Ok(())
     }
 
-    pub(crate) async fn rollback_discards_writes<C>(ctx: &C) -> anyhow::Result<()>
+    async fn rollback_discards_writes<C>(ctx: &C) -> anyhow::Result<()>
     where
         C: HasTransaction<Tx: Probe> + Probe,
     {
@@ -233,9 +243,7 @@ pub mod contract {
         Ok(())
     }
 
-    pub(crate) async fn a_dropped_transactions_keys_are_writable_again<C>(
-        ctx: &C,
-    ) -> anyhow::Result<()>
+    async fn a_dropped_transactions_keys_are_writable_again<C>(ctx: &C) -> anyhow::Result<()>
     where
         C: HasTransaction<Tx: Probe> + Probe,
     {
@@ -249,9 +257,7 @@ pub mod contract {
         Ok(())
     }
 
-    pub(crate) async fn commit_after_a_failed_write_fails_or_keeps_the_writes<C>(
-        ctx: &C,
-    ) -> anyhow::Result<()>
+    async fn commit_after_a_failed_write_fails_or_keeps_the_writes<C>(ctx: &C) -> anyhow::Result<()>
     where
         C: HasTransaction<Tx: Probe> + Probe,
     {
@@ -269,7 +275,7 @@ pub mod contract {
     /// Cases that look from outside at a transaction's writes before it commits, which
     /// only an adapter isolating them, such as a database, passes.
     pub mod concurrency {
-        use uima_testing::{Cases, check};
+        use uima_testing::{Cases, Report, check};
 
         use super::Probe;
         use crate::Uuid;
@@ -284,11 +290,21 @@ pub mod contract {
         where
             C: HasTransaction<Tx: Probe> + Probe,
         {
-            let mut cases = Cases::new(&isolated);
-            cases.run(uncommitted_writes_are_unseen_outside).await;
+            report_all(isolated).await.assert_all_passed();
         }
 
-        pub(crate) async fn uncommitted_writes_are_unseen_outside<C>(ctx: &C) -> anyhow::Result<()>
+        /// Runs every case as [`run_all`] does, and reports each one's outcome rather than
+        /// failing.
+        pub(crate) async fn report_all<C>(isolated: impl AsyncFn() -> C) -> Report
+        where
+            C: HasTransaction<Tx: Probe> + Probe,
+        {
+            let mut cases = Cases::new(&isolated);
+            cases.run(uncommitted_writes_are_unseen_outside).await;
+            cases.into_report()
+        }
+
+        async fn uncommitted_writes_are_unseen_outside<C>(ctx: &C) -> anyhow::Result<()>
         where
             C: HasTransaction<Tx: Probe> + Probe,
         {
@@ -310,7 +326,7 @@ pub mod contract {
     /// Only an adapter whose transactions lock no more than the data they write passes
     /// them, such as Postgres with its row locks.
     pub mod concurrent_writes {
-        use uima_testing::{Cases, check};
+        use uima_testing::{Cases, Report, check};
 
         use super::Probe;
         use crate::Uuid;
@@ -325,12 +341,22 @@ pub mod contract {
         where
             C: HasTransaction<Tx: Probe> + Probe,
         {
+            report_all(isolated).await.assert_all_passed();
+        }
+
+        /// Runs every case as [`run_all`] does, and reports each one's outcome rather than
+        /// failing.
+        pub(crate) async fn report_all<C>(isolated: impl AsyncFn() -> C) -> Report
+        where
+            C: HasTransaction<Tx: Probe> + Probe,
+        {
             let mut cases = Cases::new(&isolated);
             cases.run(rollback_keeps_writes_made_outside).await;
             cases.run(rollback_keeps_another_transactions_commit).await;
+            cases.into_report()
         }
 
-        pub(crate) async fn rollback_keeps_writes_made_outside<C>(ctx: &C) -> anyhow::Result<()>
+        async fn rollback_keeps_writes_made_outside<C>(ctx: &C) -> anyhow::Result<()>
         where
             C: HasTransaction<Tx: Probe> + Probe,
         {
@@ -345,9 +371,7 @@ pub mod contract {
             Ok(())
         }
 
-        pub(crate) async fn rollback_keeps_another_transactions_commit<C>(
-            ctx: &C,
-        ) -> anyhow::Result<()>
+        async fn rollback_keeps_another_transactions_commit<C>(ctx: &C) -> anyhow::Result<()>
         where
             C: HasTransaction<Tx: Probe> + Probe,
         {
@@ -461,7 +485,7 @@ mod tests {
         use crate::transaction::contract::{self, Probe, concurrency, concurrent_writes};
 
         /// One way a transaction breaks its contract.
-        #[derive(Clone, Copy, PartialEq)]
+        #[derive(Debug, Clone, Copy)]
         enum Break {
             CommitDiscards,
             RollbackKeeps,
@@ -538,10 +562,6 @@ mod tests {
         }
 
         impl MemoryTx {
-            fn breaks(&self, way: Break) -> bool {
-                self.memory.breaks == Some(way)
-            }
-
             fn put_back(&mut self) {
                 if let Some(start) = self.start.take() {
                     *self.memory.rows.lock().unwrap() = start;
@@ -558,8 +578,8 @@ mod tests {
         impl Transaction for MemoryTx {
             async fn commit(mut self) -> Result<(), Failure> {
                 let failed = self.failed.load(Ordering::Relaxed);
-                if self.breaks(Break::CommitDiscards)
-                    || self.breaks(Break::FailedWriteDiscards) && failed
+                if matches!(self.memory.breaks, Some(Break::CommitDiscards))
+                    || matches!(self.memory.breaks, Some(Break::FailedWriteDiscards)) && failed
                 {
                     self.put_back();
                 }
@@ -568,10 +588,10 @@ mod tests {
             }
 
             async fn rollback(mut self) -> Result<(), Failure> {
-                if !self.breaks(Break::RollbackKeeps) {
+                if !matches!(self.memory.breaks, Some(Break::RollbackKeeps)) {
                     self.put_back();
                 }
-                if self.breaks(Break::RollbackLocks) {
+                if matches!(self.memory.breaks, Some(Break::RollbackLocks)) {
                     self.lock_written();
                 }
                 self.start = None;
@@ -581,27 +601,45 @@ mod tests {
 
         impl Drop for MemoryTx {
             fn drop(&mut self) {
-                if self.start.is_none() || self.breaks(Break::DropKeeps) {
+                if self.start.is_none() || matches!(self.memory.breaks, Some(Break::DropKeeps)) {
                     return;
                 }
                 self.put_back();
-                if self.breaks(Break::DropLocks) {
+                if matches!(self.memory.breaks, Some(Break::DropLocks)) {
                     self.lock_written();
                 }
             }
         }
 
-        /// Whether `case` fails on a context whose transactions break as `breaks` says.
-        async fn fails<F>(breaks: Option<Break>, case: impl FnOnce(Memory) -> F) -> bool
-        where
-            F: Future<Output = anyhow::Result<()>> + Send + 'static,
-        {
-            tokio::spawn(case(Memory {
-                breaks,
-                ..Memory::default()
-            }))
-            .await
-            .map_or(true, |result| result.is_err())
+        impl Break {
+            /// Every way a transaction breaks.
+            const ALL: &[Self] = &[
+                Self::CommitDiscards,
+                Self::RollbackKeeps,
+                Self::RollbackLocks,
+                Self::DropKeeps,
+                Self::DropLocks,
+                Self::FailedWriteDiscards,
+            ];
+
+            /// The contract cases this break fails, in the order they run.
+            fn fails(self) -> &'static [&'static str] {
+                match self {
+                    Self::CommitDiscards => &[
+                        "commit_keeps_writes",
+                        "commit_after_a_failed_write_fails_or_keeps_the_writes",
+                    ],
+                    Self::RollbackKeeps | Self::RollbackLocks => &["rollback_discards_writes"],
+                    Self::DropKeeps => &[
+                        "drop_without_commit_discards_writes",
+                        "a_dropped_transactions_keys_are_writable_again",
+                    ],
+                    Self::DropLocks => &["a_dropped_transactions_keys_are_writable_again"],
+                    Self::FailedWriteDiscards => {
+                        &["commit_after_a_failed_write_fails_or_keeps_the_writes"]
+                    }
+                }
+            }
         }
 
         #[tokio::test]
@@ -610,83 +648,35 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_broken_transaction_fails() {
-            let ran = tokio::spawn(contract::run_all(async || Memory {
-                breaks: Some(Break::DropKeeps),
-                ..Memory::default()
-            }))
-            .await;
+        async fn the_contract_fails_each_broken_transaction_in_the_cases_it_breaks() {
+            for &breaks in Break::ALL {
+                let report = contract::report_all(async move || Memory {
+                    breaks: Some(breaks),
+                    ..Memory::default()
+                })
+                .await;
 
-            check!(ran.is_err_and(|error| error.is_panic()));
+                check!(report.failed() == breaks.fails(), "{breaks:?}: {report}");
+            }
         }
 
+        // A transaction in memory writes through, so it fails every isolation case.
         #[tokio::test]
-        async fn transactions_writing_through_fail_the_concurrency_cases() {
-            let ran = tokio::spawn(concurrency::run_all(async || Memory::default())).await;
-            check!(ran.is_err_and(|error| error.is_panic()));
+        async fn transactions_writing_through_fail_every_isolation_case() {
+            let report = concurrency::report_all(async || Memory::default()).await;
+            check!(
+                report.failed() == ["uncommitted_writes_are_unseen_outside"],
+                "{report}"
+            );
 
-            let ran = tokio::spawn(concurrent_writes::run_all(async || Memory::default())).await;
-            check!(ran.is_err_and(|error| error.is_panic()));
-        }
-
-        #[tokio::test]
-        async fn each_case_fails_the_transaction_breaking_it() {
-            use Break::*;
-
+            let report = concurrent_writes::report_all(async || Memory::default()).await;
             check!(
-                fails(Some(CommitDiscards), |ctx| async move {
-                    contract::commit_keeps_writes(&ctx).await
-                })
-                .await
-            );
-            check!(
-                fails(Some(DropKeeps), |ctx| async move {
-                    contract::drop_without_commit_discards_writes(&ctx).await
-                })
-                .await
-            );
-            check!(
-                fails(Some(RollbackKeeps), |ctx| async move {
-                    contract::rollback_discards_writes(&ctx).await
-                })
-                .await
-            );
-            check!(
-                fails(Some(RollbackLocks), |ctx| async move {
-                    contract::rollback_discards_writes(&ctx).await
-                })
-                .await
-            );
-            check!(
-                fails(Some(DropLocks), |ctx| async move {
-                    contract::a_dropped_transactions_keys_are_writable_again(&ctx).await
-                })
-                .await
-            );
-            check!(
-                fails(Some(FailedWriteDiscards), |ctx| async move {
-                    contract::commit_after_a_failed_write_fails_or_keeps_the_writes(&ctx).await
-                })
-                .await
-            );
-            // A transaction in memory writes through, so it fails every isolation case.
-            check!(
-                fails(None, |ctx| async move {
-                    concurrency::uncommitted_writes_are_unseen_outside(&ctx).await
-                })
-                .await
-            );
-            check!(
-                fails(None, |ctx| async move {
-                    concurrent_writes::rollback_keeps_writes_made_outside(&ctx).await
-                })
-                .await
-            );
-            check!(
-                fails(None, |ctx| async move {
-                    concurrent_writes::rollback_keeps_another_transactions_commit(&ctx).await
-                })
-                .await
+                report.failed()
+                    == [
+                        "rollback_keeps_writes_made_outside",
+                        "rollback_keeps_another_transactions_commit",
+                    ],
+                "{report}"
             );
         }
     }

@@ -823,6 +823,28 @@ mod tests {
 
     #[cfg(feature = "testing")]
     impl Break {
+        /// Every way the test key breaks but [`Break::AcceptsClaim`], which the test makes
+        /// for each registered claim.
+        const ALL: &[Self] = &[
+            Self::TrimsSubject,
+            Self::RoundsTimesUp,
+            Self::Leeway,
+            Self::ReportsExpiredAsInvalid,
+            Self::ReportsPastGraceAsInvalid,
+            Self::ReportsNoGraceExpiryAsInvalid,
+            Self::AddsAField,
+            Self::ReportsEmptySubjectAsNotAnObject,
+            Self::RefusesBlankSubject,
+            Self::ReportsNonObjectAsEmptySubject,
+            Self::ReportsUnserializableAsNotAnObject,
+            Self::RefusesEmptyObject,
+            Self::MisnamesClaim,
+            Self::SignsPastYear9999,
+            Self::ReportsForgedAsExpired,
+            Self::ReportsForgedLapsedAsExpired,
+            Self::ReportsWrongPayloadAsExpired,
+        ];
+
         /// The one contract case this break fails.
         fn fails(self) -> &'static str {
             match self {
@@ -985,49 +1007,20 @@ mod tests {
     #[cfg(feature = "testing")]
     #[tokio::test]
     async fn the_contract_passes_an_unbroken_key_and_fails_each_break_in_its_case() {
-        let unbroken = tokio::spawn(contract::run_all(async || Broken {
+        contract::run_all(async || Broken {
             key: key(),
             breaks: Break::Nothing,
-        }))
+        })
         .await;
-        check!(unbroken.is_ok(), "{unbroken:?}");
 
-        let breaks = [
-            Break::TrimsSubject,
-            Break::RoundsTimesUp,
-            Break::Leeway,
-            Break::ReportsExpiredAsInvalid,
-            Break::ReportsPastGraceAsInvalid,
-            Break::ReportsNoGraceExpiryAsInvalid,
-            Break::AddsAField,
-            Break::ReportsEmptySubjectAsNotAnObject,
-            Break::RefusesBlankSubject,
-            Break::ReportsNonObjectAsEmptySubject,
-            Break::ReportsUnserializableAsNotAnObject,
-            Break::RefusesEmptyObject,
-            Break::MisnamesClaim,
-            Break::SignsPastYear9999,
-            Break::ReportsForgedAsExpired,
-            Break::ReportsForgedLapsedAsExpired,
-            Break::ReportsWrongPayloadAsExpired,
-        ];
-        for breaks in breaks
-            .into_iter()
+        for breaks in Break::ALL
+            .iter()
+            .copied()
             .chain(REGISTERED_CLAIMS.map(Break::AcceptsClaim))
         {
-            let ran = tokio::spawn(contract::run_all(async move || Broken {
-                key: key(),
-                breaks,
-            }))
-            .await;
+            let report = contract::report_all(async move || Broken { key: key(), breaks }).await;
 
-            assert!(let Err(error) = ran, "{breaks:?}");
-            assert!(let Ok(message) = error.into_panic().downcast::<String>(), "{breaks:?}");
-            check!(message.starts_with("1 of "), "{breaks:?}: {message}");
-            check!(
-                message.contains(&format!("- case `{}`", breaks.fails())),
-                "{breaks:?}: {message}"
-            );
+            check!(report.failed() == [breaks.fails()], "{breaks:?}: {report}");
         }
     }
 

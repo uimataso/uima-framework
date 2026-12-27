@@ -66,7 +66,7 @@ pub(crate) fn to_micros(ts: Timestamp) -> Timestamp {
 /// The cases a [`Clock`] passes, run by each adapter.
 #[cfg(feature = "testing")]
 pub mod contract {
-    use uima_testing::{Cases, check};
+    use uima_testing::{Cases, Report, check};
 
     use super::*;
 
@@ -80,8 +80,15 @@ pub mod contract {
     ///
     /// When any case fails, once every case has run, listing each failed one.
     pub async fn run_all<C: HasClock>(isolated: impl AsyncFn() -> C) {
+        report_all(isolated).await.assert_all_passed();
+    }
+
+    /// Runs every case as [`run_all`] does, and reports each one's outcome rather than
+    /// failing.
+    pub(crate) async fn report_all<C: HasClock>(isolated: impl AsyncFn() -> C) -> Report {
         let mut cases = Cases::new(&isolated);
         cases.run(now_is_to_the_microsecond).await;
+        cases.into_report()
     }
 
     async fn now_is_to_the_microsecond<C: HasClock>(ctx: &C) {
@@ -135,9 +142,9 @@ mod tests {
             }
         }
 
-        let ran = tokio::spawn(contract::run_all(async || Nanos)).await;
+        let report = contract::report_all(async || Nanos).await;
 
-        check!(ran.is_err_and(|error| error.is_panic()));
+        check!(report.failed() == ["now_is_to_the_microsecond"], "{report}");
     }
 
     #[test]

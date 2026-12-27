@@ -1,5 +1,5 @@
 use std::any::Any;
-use std::fmt::Debug;
+use std::fmt::{self, Debug};
 use std::future::{Future, poll_fn};
 use std::panic::{AssertUnwindSafe, Location, catch_unwind};
 use std::pin::pin;
@@ -13,14 +13,21 @@ use std::task::Poll;
 /// runs all the same. When `Cases` is dropped after any failed, it panics listing
 /// each failed case with its name, the line that ran it, and the panic message or
 /// the error. Dropped while another panic unwinds, it prints that list to stderr
-/// instead, so the other panic is the one shown.
+/// instead, so the other panic is the one shown. [`into_report`](Self::into_report)
+/// gives each case's outcome instead, as a contract's own tests need to see which
+/// cases a broken implementation fails.
 ///
 /// ```
-/// use uima_testing::{Cases, check};
+/// use uima_testing::{Cases, Report, check};
 ///
 /// pub async fn run_all(isolated: impl AsyncFn() -> Vec<u32>) {
+///     report_all(isolated).await.assert_all_passed();
+/// }
+///
+/// async fn report_all(isolated: impl AsyncFn() -> Vec<u32>) -> Report {
 ///     let mut cases = Cases::new(&isolated);
 ///     cases.run(starts_empty).await;
+///     cases.into_report()
 /// }
 ///
 /// async fn starts_empty(list: &Vec<u32>) {
@@ -28,13 +35,15 @@ use std::task::Poll;
 /// }
 /// # #[tokio::main(flavor = "current_thread")]
 /// # async fn main() {
-/// #     run_all(async || Vec::new()).await;
+/// run_all(async || Vec::new()).await;
+///
+/// let report = report_all(async || vec![1]).await;
+/// check!(report.failed() == ["starts_empty"]);
 /// # }
 /// ```
 pub struct Cases<'a, I> {
     isolated: &'a I,
-    ran: usize,
-    failures: Vec<String>,
+    outcomes: Vec<Outcome>,
 }
 
 impl<'a, I> Cases<'a, I> {
@@ -42,12 +51,11 @@ impl<'a, I> Cases<'a, I> {
     pub fn new(isolated: &'a I) -> Self {
         Self {
             isolated,
-            ran: 0,
-            failures: Vec::new(),
+            outcomes: Vec::new(),
         }
     }
 
-    /// Runs `case` on a new context, keeping its failure for the drop to report.
+    /// Runs `case` on a new context, keeping its outcome for the drop or the report.
     #[track_caller]
     pub fn run<C, R>(&mut self, case: impl AsyncFn(&C) -> R) -> impl Future<Output = ()>
     where
@@ -57,37 +65,35 @@ impl<'a, I> Cases<'a, I> {
         let at = Location::caller();
         let name = case_name(&case);
         async move {
-            self.ran += 1;
-            let failure = match catch_panic((self.isolated)()).await {
-                Err(message) => Some(format!("isolated panicked: {message}")),
+            let result = match catch_panic((self.isolated)()).await {
+                Err(message) => Err(format!("isolated panicked: {message}")),
                 Ok(ctx) => match catch_panic(case(&ctx)).await {
-                    Err(message) => Some(format!("panicked: {message}")),
-                    Ok(outcome) => outcome.into_result().err(),
+                    Err(message) => Err(format!("panicked: {message}")),
+                    Ok(outcome) => outcome.into_result(),
                 },
             };
-            if let Some(failure) = failure {
-                self.failures
-                    .push(format!("case `{name}`, run at {at}, {failure}"));
-            }
+            self.outcomes.push(Outcome { name, at, result });
+        }
+    }
+
+    /// Each case's outcome, in the order they ran, leaving the drop nothing to report.
+    pub fn into_report(mut self) -> Report {
+        self.take_report()
+    }
+
+    /// The outcomes so far, leaving none behind.
+    fn take_report(&mut self) -> Report {
+        Report {
+            outcomes: std::mem::take(&mut self.outcomes),
         }
     }
 }
 
 impl<I> Drop for Cases<'_, I> {
     fn drop(&mut self) {
-        if self.failures.is_empty() {
+        let Some(message) = self.take_report().failures() else {
             return;
-        }
-        let list: String = self
-            .failures
-            .iter()
-            .map(|failure| format!("\n- {failure}"))
-            .collect();
-        let message = format!(
-            "{} of {} cases failed:{list}",
-            self.failures.len(),
-            self.ran
-        );
+        };
         // A second panic while one unwinds would abort with neither message shown.
         if std::thread::panicking() {
             #[expect(
@@ -101,6 +107,80 @@ impl<I> Drop for Cases<'_, I> {
         }
         panic!("{message}");
     }
+}
+
+/// What each case of a run did, from [`Cases::into_report`]. See [`Cases`] for an
+/// example.
+#[derive(Debug)]
+#[must_use = "a report fails no test until it is asserted"]
+pub struct Report {
+    outcomes: Vec<Outcome>,
+}
+
+impl Report {
+    /// The names of the cases that failed, in the order they ran.
+    #[must_use]
+    pub fn failed(&self) -> Vec<&str> {
+        self.outcomes
+            .iter()
+            .filter(|outcome| outcome.result.is_err())
+            .map(|outcome| outcome.name.as_str())
+            .collect()
+    }
+
+    /// Checks that every case passed.
+    ///
+    /// # Panics
+    ///
+    /// When any case failed, listing each failed one as a dropped [`Cases`] does.
+    pub fn assert_all_passed(self) {
+        if let Some(message) = self.failures() {
+            panic!("{message}");
+        }
+    }
+
+    /// The list of the failed cases, or `None` when every case passed.
+    fn failures(&self) -> Option<String> {
+        let list: Vec<String> = self
+            .outcomes
+            .iter()
+            .filter_map(|Outcome { name, at, result }| {
+                let failure = result.as_ref().err()?;
+                Some(format!("\n- case `{name}`, run at {at}, {failure}"))
+            })
+            .collect();
+        if list.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "{} of {} cases failed:{}",
+            list.len(),
+            self.outcomes.len(),
+            list.concat()
+        ))
+    }
+}
+
+/// Shows the failed cases as a dropped [`Cases`] lists them, or that every case
+/// passed.
+impl fmt::Display for Report {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.failures() {
+            Some(failures) => f.write_str(&failures),
+            None => {
+                let ran = self.outcomes.len();
+                write!(f, "{ran} of {ran} cases passed")
+            }
+        }
+    }
+}
+
+/// How one case ran.
+#[derive(Debug)]
+struct Outcome {
+    name: String,
+    at: &'static Location<'static>,
+    result: Result<(), String>,
 }
 
 /// Runs `future`, turning a panic in it into `Err` with the panic's message.
@@ -142,9 +222,6 @@ impl<E: Debug> CaseOutcome for Result<(), E> {
 /// `starts_empty`, `a closure` or `a function pointer`.
 fn case_name<F>(_: &F) -> String {
     let name = std::any::type_name::<F>();
-    if name.contains("{{closure}}") {
-        return "a closure".to_owned();
-    }
     // `type_name` drops a pointer's `for<...>` binder, so a pointer starts with `fn(`
     // or its ABI, after the `&` of a case taken by reference.
     let pointer = name.trim_start_matches('&');
@@ -174,7 +251,13 @@ fn case_name<F>(_: &F) -> String {
             keep
         })
         .collect();
-    path.rsplit("::").next().unwrap_or_default().to_owned()
+    // Only the last segment says it's a closure: a case's generics, or the case
+    // itself, can be made in one, such as the body of a `#[tokio::test]`.
+    let last = path.rsplit("::").next().unwrap_or_default();
+    if last == "{{closure}}" {
+        return "a closure".to_owned();
+    }
+    last.to_owned()
 }
 
 fn panic_message(payload: &(dyn Any + Send)) -> &str {
@@ -371,6 +454,77 @@ mod tests {
         check!(message.ends_with("isolated panicked: db down"));
     }
 
+    /// The report of a run of `passes`, `fails_a_check` and `panics`, in that order.
+    async fn report_of_three() -> Report {
+        let isolated = async || Ctx { id: 7 };
+        let mut cases = Cases::new(&isolated);
+        cases.run(passes).await;
+        cases.run(fails_a_check).await;
+        cases.run(panics).await;
+        cases.into_report()
+    }
+
+    #[tokio::test]
+    async fn a_report_names_the_failed_cases_in_the_order_they_ran() {
+        let report = report_of_three().await;
+
+        check!(report.failed() == ["fails_a_check", "panics"]);
+    }
+
+    #[tokio::test]
+    async fn a_report_of_passing_cases_names_none_and_asserts() {
+        let isolated = async || Ctx { id: 7 };
+        let mut cases = Cases::new(&isolated);
+        cases.run(passes).await;
+        cases.run(passes_with_ok).await;
+        let report = cases.into_report();
+
+        check!(report.failed().is_empty());
+        report.assert_all_passed();
+    }
+
+    #[tokio::test]
+    async fn asserting_a_report_panics_listing_each_failed_case() {
+        let at = line_below(5);
+        let message = panic_of(async {
+            let isolated = async || Ctx { id: 7 };
+            let mut cases = Cases::new(&isolated);
+            cases.run(passes).await;
+            cases.run(fails_a_check).await;
+            cases.into_report().assert_all_passed();
+        })
+        .await;
+
+        assert!(message.starts_with("1 of 2 cases failed:\n- case `fails_a_check`, run at "));
+        check!(message.contains(&at));
+        check!(message.ends_with("panicked: check failed"));
+        check!(message.lines().count() == 2);
+    }
+
+    #[tokio::test]
+    async fn a_report_shows_only_its_failed_cases() {
+        let shown = report_of_three().await.to_string();
+
+        check!(shown.starts_with("2 of 3 cases failed:\n- case `fails_a_check`, run at "));
+        check!(shown.lines().count() == 3);
+    }
+
+    #[tokio::test]
+    async fn a_report_of_passing_cases_shows_they_passed() {
+        let isolated = async || Ctx { id: 7 };
+        let mut cases = Cases::new(&isolated);
+        cases.run(passes).await;
+
+        check!(cases.into_report().to_string() == "1 of 1 cases passed");
+    }
+
+    #[tokio::test]
+    async fn cases_turned_into_a_report_leave_the_drop_nothing() {
+        let ran = tokio::spawn(report_of_three()).await;
+
+        check!(ran.is_ok());
+    }
+
     #[test]
     fn a_case_name_drops_the_path_and_generics() {
         check!(case_name(&passes::<Ctx>) == "passes");
@@ -378,6 +532,28 @@ mod tests {
         // A `>` in a char const generic must not panic, whatever the name.
         check!(case_name(&passes_with_char::<'>'>).starts_with("passes_with_char"));
         check!(case_name(&fails_a_check) == "fails_a_check");
+    }
+
+    #[test]
+    fn a_case_over_a_type_made_in_a_closure_is_named_by_its_function() {
+        // As a context type made in a `#[tokio::test]`, whose body is an async block.
+        let in_closure = || {
+            struct InClosure;
+            case_name(&passes::<InClosure>)
+        };
+
+        check!(in_closure() == "passes");
+    }
+
+    #[test]
+    fn a_case_declared_in_a_closure_is_named_by_its_function() {
+        // As an `async fn` case written in the body of a `#[tokio::test]`.
+        let in_closure = || {
+            async fn inner(_: &Ctx) {}
+            case_name(&inner)
+        };
+
+        check!(in_closure() == "inner");
     }
 
     #[test]

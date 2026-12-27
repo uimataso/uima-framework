@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use uima_core::Uuid;
-use uima_testing::{Cases, assert, check};
+use uima_testing::{Cases, Report, assert, check};
 
 use super::*;
 
@@ -22,6 +22,12 @@ const EXPIRED: Duration = Duration::from_millis(1500);
 ///
 /// When any case fails, once every case has run, listing each failed one.
 pub async fn run_all<P: LockProvider>(isolated: impl AsyncFn() -> P) {
+    report_all(isolated).await.assert_all_passed();
+}
+
+/// Runs every case as [`run_all`] does, and reports each one's outcome rather than
+/// failing.
+pub(crate) async fn report_all<P: LockProvider>(isolated: impl AsyncFn() -> P) -> Report {
     let mut cases = Cases::new(&isolated);
     cases.run(acquire_takes_a_free_key).await;
     cases.run(acquire_takes_the_longest_key).await;
@@ -48,9 +54,10 @@ pub async fn run_all<P: LockProvider>(isolated: impl AsyncFn() -> P) {
         .run(unlock_of_a_lost_lease_leaves_the_new_holder)
         .await;
     cases.run(unlock_of_an_expired_lease_is_not_an_error).await;
+    cases.into_report()
 }
 
-pub(crate) async fn acquire_takes_a_free_key(provider: &impl LockProvider) -> anyhow::Result<()> {
+async fn acquire_takes_a_free_key(provider: &impl LockProvider) -> anyhow::Result<()> {
     let key = key();
     let lease = acquire(provider, &key, TTL).await?;
 
@@ -59,9 +66,7 @@ pub(crate) async fn acquire_takes_a_free_key(provider: &impl LockProvider) -> an
     Ok(())
 }
 
-pub(crate) async fn acquire_takes_the_longest_key(
-    provider: &impl LockProvider,
-) -> anyhow::Result<()> {
+async fn acquire_takes_the_longest_key(provider: &impl LockProvider) -> anyhow::Result<()> {
     let mut key = key().as_str().to_owned();
     while key.len() < LockKey::MAX_LEN {
         key.push('k');
@@ -74,9 +79,7 @@ pub(crate) async fn acquire_takes_the_longest_key(
     Ok(())
 }
 
-pub(crate) async fn acquire_on_a_held_key_is_busy(
-    provider: &impl LockProvider,
-) -> anyhow::Result<()> {
+async fn acquire_on_a_held_key_is_busy(provider: &impl LockProvider) -> anyhow::Result<()> {
     let key = key();
     acquire(provider, &key, TTL).await?;
 
@@ -84,7 +87,7 @@ pub(crate) async fn acquire_on_a_held_key_is_busy(
     Ok(())
 }
 
-pub(crate) async fn a_busy_acquire_leaves_the_lease_to_expire(
+async fn a_busy_acquire_leaves_the_lease_to_expire(
     provider: &impl LockProvider,
 ) -> anyhow::Result<()> {
     let key = key();
@@ -99,9 +102,7 @@ pub(crate) async fn a_busy_acquire_leaves_the_lease_to_expire(
     Ok(())
 }
 
-pub(crate) async fn acquire_at_once_takes_a_key_once(
-    provider: &impl LockProvider,
-) -> anyhow::Result<()> {
+async fn acquire_at_once_takes_a_key_once(provider: &impl LockProvider) -> anyhow::Result<()> {
     let key = key();
     let acquire = || provider.try_acquire(&key, TTL);
     for state in ["free", "expired"] {
@@ -115,14 +116,14 @@ pub(crate) async fn acquire_at_once_takes_a_key_once(
     Ok(())
 }
 
-pub(crate) async fn keys_are_locked_apart(provider: &impl LockProvider) -> anyhow::Result<()> {
+async fn keys_are_locked_apart(provider: &impl LockProvider) -> anyhow::Result<()> {
     acquire(provider, &key(), TTL).await?;
 
     acquire(provider, &key(), TTL).await?;
     Ok(())
 }
 
-pub(crate) async fn unlock_frees_the_key(provider: &impl LockProvider) -> anyhow::Result<()> {
+async fn unlock_frees_the_key(provider: &impl LockProvider) -> anyhow::Result<()> {
     let key = key();
     let lease = acquire(provider, &key, TTL).await?;
     provider.unlock(&lease).await?;
@@ -131,9 +132,7 @@ pub(crate) async fn unlock_frees_the_key(provider: &impl LockProvider) -> anyhow
     Ok(())
 }
 
-pub(crate) async fn an_expired_lease_can_be_taken(
-    provider: &impl LockProvider,
-) -> anyhow::Result<()> {
+async fn an_expired_lease_can_be_taken(provider: &impl LockProvider) -> anyhow::Result<()> {
     let key = key();
     acquire(provider, &key, TTL).await?;
     tokio::time::sleep(EXPIRED).await;
@@ -142,9 +141,7 @@ pub(crate) async fn an_expired_lease_can_be_taken(
     Ok(())
 }
 
-pub(crate) async fn a_ttl_is_not_rounded_to_whole_seconds(
-    provider: &impl LockProvider,
-) -> anyhow::Result<()> {
+async fn a_ttl_is_not_rounded_to_whole_seconds(provider: &impl LockProvider) -> anyhow::Result<()> {
     let ttl = Ttl::new(Duration::from_millis(2500))?;
     // Past its whole seconds, but not its ttl.
     let past_whole_seconds = Duration::from_millis(2200);
@@ -161,9 +158,7 @@ pub(crate) async fn a_ttl_is_not_rounded_to_whole_seconds(
     Ok(())
 }
 
-pub(crate) async fn extend_keeps_a_lease_past_its_ttl(
-    provider: &impl LockProvider,
-) -> anyhow::Result<()> {
+async fn extend_keeps_a_lease_past_its_ttl(provider: &impl LockProvider) -> anyhow::Result<()> {
     let key = key();
     let lease = acquire(provider, &key, TTL).await?;
     for _ in 0..3 {
@@ -175,7 +170,7 @@ pub(crate) async fn extend_keeps_a_lease_past_its_ttl(
     Ok(())
 }
 
-pub(crate) async fn an_extended_lease_expires_a_ttl_after_the_extend(
+async fn an_extended_lease_expires_a_ttl_after_the_extend(
     provider: &impl LockProvider,
 ) -> anyhow::Result<()> {
     let key = key();
@@ -189,7 +184,7 @@ pub(crate) async fn an_extended_lease_expires_a_ttl_after_the_extend(
     Ok(())
 }
 
-pub(crate) async fn extends_at_once_keep_a_lease_for_one_ttl(
+async fn extends_at_once_keep_a_lease_for_one_ttl(
     provider: &impl LockProvider,
 ) -> anyhow::Result<()> {
     let key = key();
@@ -204,7 +199,7 @@ pub(crate) async fn extends_at_once_keep_a_lease_for_one_ttl(
     Ok(())
 }
 
-pub(crate) async fn extend_keeps_each_lease_for_its_own_ttl(
+async fn extend_keeps_each_lease_for_its_own_ttl(
     provider: &impl LockProvider,
 ) -> anyhow::Result<()> {
     let short = acquire(provider, &key(), Ttl::from_secs(2)).await?;
@@ -220,9 +215,7 @@ pub(crate) async fn extend_keeps_each_lease_for_its_own_ttl(
     Ok(())
 }
 
-pub(crate) async fn extend_tells_each_lease_in_order(
-    provider: &impl LockProvider,
-) -> anyhow::Result<()> {
+async fn extend_tells_each_lease_in_order(provider: &impl LockProvider) -> anyhow::Result<()> {
     let long = Ttl::from_secs(10);
     let first = acquire(provider, &key(), long).await?;
     let lost = acquire(provider, &key(), TTL).await?;
@@ -235,9 +228,7 @@ pub(crate) async fn extend_tells_each_lease_in_order(
     Ok(())
 }
 
-pub(crate) async fn extend_after_unlock_is_lost(
-    provider: &impl LockProvider,
-) -> anyhow::Result<()> {
+async fn extend_after_unlock_is_lost(provider: &impl LockProvider) -> anyhow::Result<()> {
     let lease = acquire(provider, &key(), TTL).await?;
     provider.unlock(&lease).await?;
 
@@ -245,9 +236,7 @@ pub(crate) async fn extend_after_unlock_is_lost(
     Ok(())
 }
 
-pub(crate) async fn extend_of_an_expired_lease_is_lost(
-    provider: &impl LockProvider,
-) -> anyhow::Result<()> {
+async fn extend_of_an_expired_lease_is_lost(provider: &impl LockProvider) -> anyhow::Result<()> {
     let lease = acquire(provider, &key(), TTL).await?;
     tokio::time::sleep(EXPIRED).await;
 
@@ -255,7 +244,7 @@ pub(crate) async fn extend_of_an_expired_lease_is_lost(
     Ok(())
 }
 
-pub(crate) async fn extend_of_a_lost_lease_leaves_the_new_holders_ttl(
+async fn extend_of_a_lost_lease_leaves_the_new_holders_ttl(
     provider: &impl LockProvider,
 ) -> anyhow::Result<()> {
     let key = key();
@@ -270,7 +259,7 @@ pub(crate) async fn extend_of_a_lost_lease_leaves_the_new_holders_ttl(
     Ok(())
 }
 
-pub(crate) async fn unlock_of_a_lost_lease_leaves_the_new_holder(
+async fn unlock_of_a_lost_lease_leaves_the_new_holder(
     provider: &impl LockProvider,
 ) -> anyhow::Result<()> {
     let key = key();
@@ -283,7 +272,7 @@ pub(crate) async fn unlock_of_a_lost_lease_leaves_the_new_holder(
     Ok(())
 }
 
-pub(crate) async fn unlock_of_an_expired_lease_is_not_an_error(
+async fn unlock_of_an_expired_lease_is_not_an_error(
     provider: &impl LockProvider,
 ) -> anyhow::Result<()> {
     let lease = acquire(provider, &key(), TTL).await?;
