@@ -390,9 +390,9 @@ which the test makes from that data's own list instead.
     catches.
 - **How to check**: partly automated.
   - Lint: a variant left out of `Break::ALL` is never constructed, which `just check-lint` rejects,
-    as long as checks only match a break (`matches!`) and never build one. `Report` and its
-    `failed()` are `#[must_use]`, so a `run_all` that drops the report, or discards `failed()`,
-    fails the lint too.
+    as long as checks only match a break against a pattern (`match`, `matches!` or `if let`) and
+    never build one. `Report` and its `failed()` are `#[must_use]`, so a `run_all` that drops the
+    report, or discards `failed()`, fails the lint too.
   - Review: look for a test of a broken implementation that checks only that `run_all` panicked, or
     a `Break` deriving `PartialEq`.
 - **Example**:
