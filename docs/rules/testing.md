@@ -360,18 +360,18 @@ port has no `#[has_port]`.
 
 ### U-CONTRACT-RUN-ALL: Every adapter runs every case
 
-Every adapter of a port, fakes included, calls `run_all`, and every case is in `run_all`. A contract
-whose crate tests it with broken implementations runs its cases in a `pub(crate) report_all`, which
-`run_all` wraps, so the tests check that each broken implementation fails exactly the cases listed
-for it, and that `run_all` panics on one. A case the crate's own tests call directly is
-`pub(crate)`.
+Every adapter of a port, fakes included, calls `run_all`, and every case is in `run_all`, or in the
+`report_all` it wraps. A contract whose crate tests it with broken implementations runs its cases in
+a `pub(crate) report_all`, which `run_all` wraps, so the tests check that each broken implementation
+fails exactly the cases listed for it, and that `run_all` panics on one. A case the crate's own
+tests call directly is `pub(crate)`.
 
 - **Level**: must.
 - **Why**:
   - A case left out of `run_all`, or an adapter that doesn't call it, is a promise no one checks.
 - **How to check**: partly automated.
-  - Lint: a case left out of `run_all` is dead code in the crate's build without its tests, even a
-    `pub(crate)` one its tests call, which `just check-lint` rejects.
+  - Lint: a case left out of `run_all` or `report_all` is dead code in the crate's build without its
+    tests, even a `pub(crate)` one its tests call, which `just check-lint` rejects.
   - Review: look for an adapter, fakes included, with no test calling `run_all`, and for a `pub`
     case or one under `#[expect(dead_code)]`, which the lint can't see.
 

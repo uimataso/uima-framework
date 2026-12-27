@@ -821,6 +821,29 @@ mod tests {
         ReportsWrongPayloadAsExpired,
     }
 
+    /// Every way the test key breaks, but for [`Break::AcceptsClaim`], one for each
+    /// registered claim.
+    #[cfg(feature = "testing")]
+    const BREAKS: &[Break] = &[
+        Break::TrimsSubject,
+        Break::RoundsTimesUp,
+        Break::Leeway,
+        Break::ReportsExpiredAsInvalid,
+        Break::ReportsPastGraceAsInvalid,
+        Break::ReportsNoGraceExpiryAsInvalid,
+        Break::AddsAField,
+        Break::ReportsEmptySubjectAsNotAnObject,
+        Break::RefusesBlankSubject,
+        Break::ReportsNonObjectAsEmptySubject,
+        Break::ReportsUnserializableAsNotAnObject,
+        Break::RefusesEmptyObject,
+        Break::MisnamesClaim,
+        Break::SignsPastYear9999,
+        Break::ReportsForgedAsExpired,
+        Break::ReportsForgedLapsedAsExpired,
+        Break::ReportsWrongPayloadAsExpired,
+    ];
+
     #[cfg(feature = "testing")]
     impl Break {
         /// The one contract case this break fails.
@@ -991,27 +1014,9 @@ mod tests {
         })
         .await;
 
-        let breaks = [
-            Break::TrimsSubject,
-            Break::RoundsTimesUp,
-            Break::Leeway,
-            Break::ReportsExpiredAsInvalid,
-            Break::ReportsPastGraceAsInvalid,
-            Break::ReportsNoGraceExpiryAsInvalid,
-            Break::AddsAField,
-            Break::ReportsEmptySubjectAsNotAnObject,
-            Break::RefusesBlankSubject,
-            Break::ReportsNonObjectAsEmptySubject,
-            Break::ReportsUnserializableAsNotAnObject,
-            Break::RefusesEmptyObject,
-            Break::MisnamesClaim,
-            Break::SignsPastYear9999,
-            Break::ReportsForgedAsExpired,
-            Break::ReportsForgedLapsedAsExpired,
-            Break::ReportsWrongPayloadAsExpired,
-        ];
-        for breaks in breaks
-            .into_iter()
+        for breaks in BREAKS
+            .iter()
+            .copied()
             .chain(REGISTERED_CLAIMS.map(Break::AcceptsClaim))
         {
             let report = contract::report_all(async move || Broken { key: key(), breaks }).await;
@@ -1025,7 +1030,7 @@ mod tests {
     async fn run_all_panics_on_a_broken_key() {
         let ran = tokio::spawn(contract::run_all(async || Broken {
             key: key(),
-            breaks: Break::TrimsSubject,
+            breaks: BREAKS[0],
         }))
         .await;
 

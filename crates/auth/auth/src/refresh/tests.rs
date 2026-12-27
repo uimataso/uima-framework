@@ -1043,6 +1043,10 @@ enum Break {
     WholeSeconds,
 }
 
+/// Every way a `Broken` store breaks.
+#[cfg(feature = "testing")]
+const BREAKS: &[Break] = &[Break::RotateForgets, Break::WholeSeconds];
+
 #[cfg(feature = "testing")]
 impl Break {
     /// The contract cases this break fails, in the order they run.
@@ -1131,7 +1135,7 @@ fn whole_seconds(at: Timestamp) -> Timestamp {
 #[cfg(feature = "testing")]
 #[tokio::test]
 async fn the_contract_fails_each_broken_store_in_the_cases_it_breaks() {
-    for breaks in [Break::RotateForgets, Break::WholeSeconds] {
+    for &breaks in BREAKS {
         let report = contract::report_all(async move || Broken {
             store: MemoryRefreshTokenStore::default(),
             breaks,
@@ -1147,7 +1151,7 @@ async fn the_contract_fails_each_broken_store_in_the_cases_it_breaks() {
 async fn run_all_panics_on_a_broken_store() {
     let ran = tokio::spawn(contract::run_all(async || Broken {
         store: MemoryRefreshTokenStore::default(),
-        breaks: Break::RotateForgets,
+        breaks: BREAKS[0],
     }))
     .await;
 

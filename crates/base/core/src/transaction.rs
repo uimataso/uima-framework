@@ -495,6 +495,16 @@ mod tests {
             FailedWriteDiscards,
         }
 
+        /// Every way a transaction breaks.
+        const BREAKS: &[Break] = &[
+            Break::CommitDiscards,
+            Break::RollbackKeeps,
+            Break::RollbackLocks,
+            Break::DropKeeps,
+            Break::DropLocks,
+            Break::FailedWriteDiscards,
+        ];
+
         /// Rows in memory.
         ///
         /// A transaction writes through to them and puts back the rows it started from
@@ -562,10 +572,6 @@ mod tests {
         }
 
         impl MemoryTx {
-            fn breaks(&self, way: Break) -> bool {
-                self.memory.breaks == Some(way)
-            }
-
             fn put_back(&mut self) {
                 if let Some(start) = self.start.take() {
                     *self.memory.rows.lock().unwrap() = start;
@@ -582,8 +588,8 @@ mod tests {
         impl Transaction for MemoryTx {
             async fn commit(mut self) -> Result<(), Failure> {
                 let failed = self.failed.load(Ordering::Relaxed);
-                if self.breaks(Break::CommitDiscards)
-                    || self.breaks(Break::FailedWriteDiscards) && failed
+                if matches!(self.memory.breaks, Some(Break::CommitDiscards))
+                    || matches!(self.memory.breaks, Some(Break::FailedWriteDiscards)) && failed
                 {
                     self.put_back();
                 }
@@ -592,10 +598,10 @@ mod tests {
             }
 
             async fn rollback(mut self) -> Result<(), Failure> {
-                if !self.breaks(Break::RollbackKeeps) {
+                if !matches!(self.memory.breaks, Some(Break::RollbackKeeps)) {
                     self.put_back();
                 }
-                if self.breaks(Break::RollbackLocks) {
+                if matches!(self.memory.breaks, Some(Break::RollbackLocks)) {
                     self.lock_written();
                 }
                 self.start = None;
@@ -605,11 +611,11 @@ mod tests {
 
         impl Drop for MemoryTx {
             fn drop(&mut self) {
-                if self.start.is_none() || self.breaks(Break::DropKeeps) {
+                if self.start.is_none() || matches!(self.memory.breaks, Some(Break::DropKeeps)) {
                     return;
                 }
                 self.put_back();
-                if self.breaks(Break::DropLocks) {
+                if matches!(self.memory.breaks, Some(Break::DropLocks)) {
                     self.lock_written();
                 }
             }
@@ -643,16 +649,7 @@ mod tests {
 
         #[tokio::test]
         async fn the_contract_fails_each_broken_transaction_in_the_cases_it_breaks() {
-            use Break::*;
-
-            for breaks in [
-                CommitDiscards,
-                RollbackKeeps,
-                RollbackLocks,
-                DropKeeps,
-                DropLocks,
-                FailedWriteDiscards,
-            ] {
+            for &breaks in BREAKS {
                 let report = contract::report_all(async move || Memory {
                     breaks: Some(breaks),
                     ..Memory::default()
@@ -682,7 +679,7 @@ mod tests {
         #[tokio::test]
         async fn each_run_all_panics_on_what_it_fails() {
             let ran = tokio::spawn(contract::run_all(async || Memory {
-                breaks: Some(Break::DropKeeps),
+                breaks: Some(BREAKS[0]),
                 ..Memory::default()
             }))
             .await;

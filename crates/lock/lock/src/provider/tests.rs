@@ -122,7 +122,7 @@ impl Broken {
 impl LockProvider for Broken {
     async fn try_acquire(&self, key: &LockKey, ttl: Ttl) -> PortResult<TryAcquire> {
         const ONE: LockKey = LockKey::from_static("one");
-        if self.breaks == Some(LongKeyFails) && key.as_str().len() > 50 {
+        if matches!(self.breaks, Some(LongKeyFails)) && key.as_str().len() > 50 {
             return Err(Failure::new(FailureKind::Other, anyhow!("too long")).into());
         }
         let (store_key, store_ttl) = match self.breaks {
@@ -131,7 +131,7 @@ impl LockProvider for Broken {
             Some(AcquireWholeSeconds) => (key, whole_seconds(ttl)),
             _ => (key, ttl),
         };
-        if self.breaks == Some(RacyAcquire) {
+        if matches!(self.breaks, Some(RacyAcquire)) {
             // Checks the key is free, then takes it later, so another can take it in between.
             let TryAcquire::Acquired(seen) = self.store.try_acquire(key, ttl).await? else {
                 return Ok(TryAcquire::Busy);
@@ -164,12 +164,12 @@ impl LockProvider for Broken {
             }
             (TryAcquire::Busy, _) => return Ok(TryAcquire::Busy),
         };
-        lease.key = if self.breaks == Some(WrongKey) {
+        lease.key = if matches!(self.breaks, Some(WrongKey)) {
             LockKey::new(format!("locks-{key}")).unwrap()
         } else {
             key.clone()
         };
-        lease.ttl = if self.breaks == Some(WrongTtl) {
+        lease.ttl = if matches!(self.breaks, Some(WrongTtl)) {
             Ttl::MAX
         } else {
             ttl
@@ -458,7 +458,7 @@ async fn the_contract_fails_each_broken_store_in_the_cases_it_breaks() {
 
 #[tokio::test(start_paused = true)]
 async fn run_all_panics_on_a_broken_store() {
-    let ran = tokio::spawn(contract::run_all(async || Broken::new(OneKey))).await;
+    let ran = tokio::spawn(contract::run_all(async || Broken::new(BREAKS[0]))).await;
 
     check!(ran.is_err_and(|error| error.is_panic()));
 }
