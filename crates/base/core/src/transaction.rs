@@ -679,22 +679,6 @@ mod tests {
                 "{report:?}"
             );
         }
-
-        #[tokio::test]
-        async fn each_run_all_panics_on_what_it_fails() {
-            let ran = tokio::spawn(contract::run_all(async || Memory {
-                breaks: Some(Break::ALL[0]),
-                ..Memory::default()
-            }))
-            .await;
-            check!(ran.is_err_and(|error| error.is_panic()));
-
-            let ran = tokio::spawn(concurrency::run_all(async || Memory::default())).await;
-            check!(ran.is_err_and(|error| error.is_panic()));
-
-            let ran = tokio::spawn(concurrent_writes::run_all(async || Memory::default())).await;
-            check!(ran.is_err_and(|error| error.is_panic()));
-        }
     }
 
     #[test]

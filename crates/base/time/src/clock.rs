@@ -143,13 +143,11 @@ mod tests {
         }
 
         let report = contract::report_all(async || Nanos).await;
-        let ran = tokio::spawn(contract::run_all(async || Nanos)).await;
 
         check!(
             report.failed() == ["now_is_to_the_microsecond"],
             "{report:?}"
         );
-        check!(ran.is_err_and(|error| error.is_panic()));
     }
 
     #[test]

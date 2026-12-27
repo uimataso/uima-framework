@@ -1147,18 +1147,6 @@ async fn the_contract_fails_each_broken_store_in_the_cases_it_breaks() {
 
 #[cfg(feature = "testing")]
 #[tokio::test]
-async fn run_all_panics_on_a_broken_store() {
-    let ran = tokio::spawn(contract::run_all(async || Broken {
-        store: MemoryRefreshTokenStore::default(),
-        breaks: Break::ALL[0],
-    }))
-    .await;
-
-    check!(ran.is_err_and(|error| error.is_panic()));
-}
-
-#[cfg(feature = "testing")]
-#[tokio::test]
 async fn the_memory_store_passes_the_contract() {
     contract::run_all(async || MemoryRefreshTokenStore::default()).await;
     contract::concurrency::run_all(async || MemoryRefreshTokenStore::default()).await;

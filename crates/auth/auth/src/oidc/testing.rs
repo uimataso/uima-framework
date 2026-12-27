@@ -144,13 +144,11 @@ mod tests {
             };
 
             let report = contract::report_all(taking_forged).await;
-            let ran = tokio::spawn(contract::run_all(taking_forged)).await;
 
             check!(
                 report.failed() == ["a_token_the_provider_didn_t_issue_is_invalid"],
                 "{report:?}"
             );
-            check!(ran.is_err_and(|error| error.is_panic()));
         }
     }
 

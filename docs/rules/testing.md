@@ -361,10 +361,7 @@ port has no `#[has_port]`.
 ### U-CONTRACT-RUN-ALL: Every adapter runs every case
 
 Every adapter of a port, fakes included, calls `run_all`, and every case is in `run_all`, or in the
-`report_all` it wraps. A contract whose crate tests it with broken implementations runs its cases in
-a `pub(crate) report_all`, which `run_all` wraps, so the tests check that each broken implementation
-fails exactly the cases listed for it, and that `run_all` panics on one. A case a test calls on its
-own, outside `report_all`, is `pub(crate)`.
+`report_all` it wraps (U-CONTRACT-BREAKS). A case a test calls on its own is `pub(crate)`.
 
 - **Level**: must.
 - **Why**:
@@ -374,6 +371,39 @@ own, outside `report_all`, is `pub(crate)`.
     tests, even a `pub(crate)` one its tests call, which `just check-lint` rejects.
   - Review: look for an adapter, fakes included, with no test calling `run_all`, and for a `pub`
     case or one under `#[expect(dead_code)]`, which the lint can't see.
+
+### U-CONTRACT-BREAKS: A contract's own tests check each break fails exactly its cases
+
+A contract its crate tests with broken implementations runs its cases in a `pub(crate) report_all`,
+which `run_all` wraps with `assert_all_passed`. The test of each broken implementation checks that
+`report_all`'s `failed()` is exactly the cases it fails, in the order they run. Several ways of
+breaking one are the variants of a `Break` enum, listed in `Break::ALL`, whose `fails` gives each
+one's cases.
+
+- **Level**: must.
+- **Why**:
+  - A break that fails several cases hides any one of them being emptied when the test checks only
+    that the run panicked. With refresh's `rotate_keeps_each_token_at_its_generation` emptied,
+    `RotateForgets` still failed seven other cases.
+  - A break that fails a case it isn't listed for shows too, so each list says what its break
+    catches.
+- **How to check**: partly automated.
+  - Lint: a variant left out of `Break::ALL` is never constructed, which `just check-lint` rejects,
+    as long as checks only match a break (`matches!`) and never build one. `Report` is
+    `#[must_use]`, so a `run_all` that drops it fails the lint too.
+  - Review: look for a test of a broken implementation that checks only that `run_all` panicked, or
+    a `Break` deriving `PartialEq`.
+- **Example**:
+
+  ```rust
+  // Bad: still passes with one of the cases `RotateForgets` fails emptied
+  let ran = tokio::spawn(contract::run_all(async move || Broken::new(breaks))).await;
+  check!(ran.is_err_and(|error| error.is_panic()));
+
+  // Good
+  let report = contract::report_all(async move || Broken::new(breaks)).await;
+  check!(report.failed() == breaks.fails(), "{breaks:?}: {report:?}");
+  ```
 
 ### U-CONTRACT-CAPABILITY: Cases for some adapters go in a capability module
 

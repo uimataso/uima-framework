@@ -67,6 +67,7 @@ Every rule in `docs/rules/` and `docs/architecture.md`, with its level and how i
 | U-HARNESS-PRIVATE     | A harness's fields are private                                          | must     | manual           | [testing.md](testing.md)              |
 | U-CONTRACT            | A port has a `contract` with `run_all`                                  | must     | manual           | [testing.md](testing.md)              |
 | U-CONTRACT-RUN-ALL    | Every adapter runs every case                                           | must     | partly automated | [testing.md](testing.md)              |
+| U-CONTRACT-BREAKS     | A contract's own tests check each break fails exactly its cases         | must     | partly automated | [testing.md](testing.md)              |
 | U-CONTRACT-CAPABILITY | Cases for some adapters go in a capability module                       | must     | manual           | [testing.md](testing.md)              |
 | U-MIGRATIONS-LOCK     | Lock the migrations                                                     | must     | partly automated | [testing.md](testing.md)              |
 | U-FW-ROLE             | A crate depends only on what its role allows                            | must     | partly automated | [architecture.md](../architecture.md) |

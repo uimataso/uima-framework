@@ -457,13 +457,6 @@ async fn the_contract_fails_each_broken_store_in_the_cases_it_breaks() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn run_all_panics_on_a_broken_store() {
-    let ran = tokio::spawn(contract::run_all(async || Broken::new(Break::ALL[0]))).await;
-
-    check!(ran.is_err_and(|error| error.is_panic()));
-}
-
-#[tokio::test(start_paused = true)]
 async fn the_contract_runs_every_case_and_passes_a_store_not_broken() {
     let stores = AtomicUsize::new(0);
 
