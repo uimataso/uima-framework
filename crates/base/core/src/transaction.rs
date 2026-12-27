@@ -614,12 +614,12 @@ mod tests {
         impl Break {
             /// Every way a transaction breaks.
             const ALL: &[Self] = &[
-                Break::CommitDiscards,
-                Break::RollbackKeeps,
-                Break::RollbackLocks,
-                Break::DropKeeps,
-                Break::DropLocks,
-                Break::FailedWriteDiscards,
+                Self::CommitDiscards,
+                Self::RollbackKeeps,
+                Self::RollbackLocks,
+                Self::DropKeeps,
+                Self::DropLocks,
+                Self::FailedWriteDiscards,
             ];
 
             /// The contract cases this break fails, in the order they run.
