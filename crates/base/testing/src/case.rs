@@ -107,7 +107,8 @@ impl<I> Drop for Cases<'_, I> {
     }
 }
 
-/// What each case of a run did, from [`Cases::into_report`].
+/// What each case of a run did, from [`Cases::into_report`]. See [`Cases`] for an
+/// example.
 #[derive(Debug)]
 #[must_use = "a report fails no test until it is asserted"]
 pub struct Report {

@@ -495,16 +495,6 @@ mod tests {
             FailedWriteDiscards,
         }
 
-        /// Every way a transaction breaks.
-        const BREAKS: &[Break] = &[
-            Break::CommitDiscards,
-            Break::RollbackKeeps,
-            Break::RollbackLocks,
-            Break::DropKeeps,
-            Break::DropLocks,
-            Break::FailedWriteDiscards,
-        ];
-
         /// Rows in memory.
         ///
         /// A transaction writes through to them and puts back the rows it started from
@@ -622,6 +612,16 @@ mod tests {
         }
 
         impl Break {
+            /// Every way a transaction breaks.
+            const ALL: &[Self] = &[
+                Break::CommitDiscards,
+                Break::RollbackKeeps,
+                Break::RollbackLocks,
+                Break::DropKeeps,
+                Break::DropLocks,
+                Break::FailedWriteDiscards,
+            ];
+
             /// The contract cases this break fails, in the order they run.
             fn fails(self) -> &'static [&'static str] {
                 match self {
@@ -649,7 +649,7 @@ mod tests {
 
         #[tokio::test]
         async fn the_contract_fails_each_broken_transaction_in_the_cases_it_breaks() {
-            for &breaks in BREAKS {
+            for &breaks in Break::ALL {
                 let report = contract::report_all(async move || Memory {
                     breaks: Some(breaks),
                     ..Memory::default()
@@ -679,7 +679,7 @@ mod tests {
         #[tokio::test]
         async fn each_run_all_panics_on_what_it_fails() {
             let ran = tokio::spawn(contract::run_all(async || Memory {
-                breaks: Some(BREAKS[0]),
+                breaks: Some(Break::ALL[0]),
                 ..Memory::default()
             }))
             .await;

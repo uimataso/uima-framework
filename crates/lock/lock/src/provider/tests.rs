@@ -43,35 +43,6 @@ enum Break {
     LongKeyFails,
 }
 
-/// Every way a `Broken` store breaks.
-const BREAKS: &[Break] = &[
-    WrongTtl,
-    NeverBusy,
-    OneKey,
-    UnlockKeeps,
-    NeverExpires,
-    ExtendForgets,
-    ExtendByMin,
-    ExtendRotated,
-    UnlockByKey,
-    WholeSeconds,
-    ExtendRevives,
-    RacyAcquire,
-    UnlockExpiredFails,
-    ExtendForever,
-    ExtendAdds,
-    BusyExtends,
-    WrongKey,
-    ExtendSaysLost,
-    UnlockLostFails,
-    ExtendAtOnceLoses,
-    AcquireWholeSeconds,
-    ExtendLateSaysLost,
-    ExtendByMax,
-    ExtendByKey,
-    LongKeyFails,
-];
-
 /// What became of a lease.
 #[derive(PartialEq, Eq)]
 enum Fate {
@@ -351,6 +322,35 @@ fn whole_seconds(ttl: Ttl) -> Ttl {
 }
 
 impl Break {
+    /// Every way a `Broken` store breaks.
+    const ALL: &[Self] = &[
+        WrongTtl,
+        NeverBusy,
+        OneKey,
+        UnlockKeeps,
+        NeverExpires,
+        ExtendForgets,
+        ExtendByMin,
+        ExtendRotated,
+        UnlockByKey,
+        WholeSeconds,
+        ExtendRevives,
+        RacyAcquire,
+        UnlockExpiredFails,
+        ExtendForever,
+        ExtendAdds,
+        BusyExtends,
+        WrongKey,
+        ExtendSaysLost,
+        UnlockLostFails,
+        ExtendAtOnceLoses,
+        AcquireWholeSeconds,
+        ExtendLateSaysLost,
+        ExtendByMax,
+        ExtendByKey,
+        LongKeyFails,
+    ];
+
     /// The contract cases this break fails, in the order they run.
     fn fails(self) -> &'static [&'static str] {
         match self {
@@ -449,7 +449,7 @@ impl Break {
 
 #[tokio::test(start_paused = true)]
 async fn the_contract_fails_each_broken_store_in_the_cases_it_breaks() {
-    for &breaks in BREAKS {
+    for &breaks in Break::ALL {
         let report = contract::report_all(async move || Broken::new(breaks)).await;
 
         check!(report.failed() == breaks.fails(), "{breaks:?}");
@@ -458,7 +458,7 @@ async fn the_contract_fails_each_broken_store_in_the_cases_it_breaks() {
 
 #[tokio::test(start_paused = true)]
 async fn run_all_panics_on_a_broken_store() {
-    let ran = tokio::spawn(contract::run_all(async || Broken::new(BREAKS[0]))).await;
+    let ran = tokio::spawn(contract::run_all(async || Broken::new(Break::ALL[0]))).await;
 
     check!(ran.is_err_and(|error| error.is_panic()));
 }
@@ -473,7 +473,7 @@ async fn the_contract_runs_every_case_and_passes_a_store_not_broken() {
     })
     .await;
 
-    let broken: HashSet<&str> = BREAKS
+    let broken: HashSet<&str> = Break::ALL
         .iter()
         .flat_map(|breaks| breaks.fails())
         .copied()
