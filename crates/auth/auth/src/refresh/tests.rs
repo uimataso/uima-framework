@@ -1141,7 +1141,7 @@ async fn the_contract_fails_each_broken_store_in_the_cases_it_breaks() {
         })
         .await;
 
-        check!(report.failed() == breaks.fails(), "{breaks:?}");
+        check!(report.failed() == breaks.fails(), "{breaks:?}: {report:?}");
     }
 }
 

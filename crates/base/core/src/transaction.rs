@@ -656,7 +656,7 @@ mod tests {
                 })
                 .await;
 
-                check!(report.failed() == breaks.fails(), "{breaks:?}");
+                check!(report.failed() == breaks.fails(), "{breaks:?}: {report:?}");
             }
         }
 
@@ -664,7 +664,10 @@ mod tests {
         #[tokio::test]
         async fn transactions_writing_through_fail_every_isolation_case() {
             let report = concurrency::report_all(async || Memory::default()).await;
-            check!(report.failed() == ["uncommitted_writes_are_unseen_outside"]);
+            check!(
+                report.failed() == ["uncommitted_writes_are_unseen_outside"],
+                "{report:?}"
+            );
 
             let report = concurrent_writes::report_all(async || Memory::default()).await;
             check!(
@@ -672,7 +675,8 @@ mod tests {
                     == [
                         "rollback_keeps_writes_made_outside",
                         "rollback_keeps_another_transactions_commit",
-                    ]
+                    ],
+                "{report:?}"
             );
         }
 

@@ -363,8 +363,8 @@ port has no `#[has_port]`.
 Every adapter of a port, fakes included, calls `run_all`, and every case is in `run_all`, or in the
 `report_all` it wraps. A contract whose crate tests it with broken implementations runs its cases in
 a `pub(crate) report_all`, which `run_all` wraps, so the tests check that each broken implementation
-fails exactly the cases listed for it, and that `run_all` panics on one. A case the crate's own
-tests call directly is `pub(crate)`.
+fails exactly the cases listed for it, and that `run_all` panics on one. A case a test calls on its
+own, outside `report_all`, is `pub(crate)`.
 
 - **Level**: must.
 - **Why**:

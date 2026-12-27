@@ -452,7 +452,7 @@ async fn the_contract_fails_each_broken_store_in_the_cases_it_breaks() {
     for &breaks in Break::ALL {
         let report = contract::report_all(async move || Broken::new(breaks)).await;
 
-        check!(report.failed() == breaks.fails(), "{breaks:?}");
+        check!(report.failed() == breaks.fails(), "{breaks:?}: {report:?}");
     }
 }
 
