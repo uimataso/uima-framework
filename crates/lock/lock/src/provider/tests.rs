@@ -14,7 +14,7 @@ use crate::testing::MemoryLockProvider;
 use Break::*;
 
 /// One way a `Broken` store gets locks wrong.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 enum Break {
     WrongTtl,
     NeverBusy,

@@ -485,7 +485,7 @@ mod tests {
         use crate::transaction::contract::{self, Probe, concurrency, concurrent_writes};
 
         /// One way a transaction breaks its contract.
-        #[derive(Debug, Clone, Copy, PartialEq)]
+        #[derive(Debug, Clone, Copy)]
         enum Break {
             CommitDiscards,
             RollbackKeeps,
